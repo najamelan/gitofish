@@ -40,7 +40,8 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 	//
 	// if git_dir is not set
 	//   if tree exists
-	//     - do useful things
+	//     - try to open it
+	//     - return repo
 	//   else create
 	//
 	if let Some(g) = git_dir
@@ -62,8 +63,58 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 			}
 
 			// We assume that tree is in a decent state, and if it is not, well when we operate on it it will throw errors then.
+			//
+			return Ok(repo);
 		}
 
+
+	}
+
+
+	if tree.exists() && !tree.is_dir()
+	{
+		return Err( anyhow!("tree: {tree:?} exists but is not a directory. Please inspect the file and remove manually or choose a different path." ) );
+	}
+
+	if !tree.exists()
+	{
+		return create_repo( args );
+	}
+
+
+	// tree exists and is a directory.
+	//
+
+	let repo =
+
+		if let Ok(repo) = Repository::open( tree ) { repo }
+
+		// it's an empty directory.
+		//
+		else
+		{
+			create_repo( args )?
+		}
+	;
+
+
+	// add gitolite remote if needed
+	//
+	let remote = format!( "{}@{}:{}", args.remote_user, args.gitolite_domain, args.repo );
+
+	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Some("gitolite") )
+	{
+		repo.remote( "gitolite", &remote )?;
+	}
+
+	Ok( repo )
+}
+
+
+fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
+{
+	if let Some(g) = args.gitdir
+	{
 		// Clone
 		// git clone --separate-git-dir git_dir tree
 		// set core.worktree
@@ -92,12 +143,13 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 		;
 
 		// Git clone does not set this automatically.
+		// libgit2 cannot set an OsString, only a string.
 		//
 		Command::new( "git" )
 			.current_dir( g )
 			.arg( "config"        )
 			.arg( "core.worktree" )
-			.arg( tree            )
+			.arg( args.tree       )
 			.status()
 			.context( format!( "setting core.workree in newly cloned repo {:?}", g ) )?
 		;
@@ -106,91 +158,33 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 		//
 		if args.remove_dot_git
 		{
-			std::fs::remove_file( tree.join(".git") )
+			std::fs::remove_file( args.tree.join(".git") )
 
-				.context( format!( "Removing .git in tree: {tree:?}" ) )?
+				.context( format!( "Removing .git in tree: {:?}", args.tree ) )?
 		}
-	}
 
-
-	//
-	if tree.exists() && !tree.is_dir()
-	{
-		return Err( anyhow!("tree: {tree:?} exists but is not a directory. Please inspect the file and remove manually or choose a different path." ) );
-	}
-
-	// If it exists but it's not a directory, for now error.
-	//
-	if let Some(g) = git_dir {
-	if g.exists() && !g.is_dir()
-	{
-		return Err( anyhow!( "git_dir: {g:?} exists but is not a directory. Please inspect the file and remove manually or choose a different path." ) );
-	}}
-
-
-	// tree doew not exist
-	//
-	if !tree.exists()
-	{
-		return task::create( tree, git_dir, args );
-	}
-
-
-	// tree exists and is a directory.
-	//
-	let uri = format!( "{}@localhost", std::env::var( "SUDO_USER" ).as_ref().expect( "sudo_user" ) );
-
-	let repo =
-
-		// if it's a repository
+		// return the repo
 		//
-		if let Ok(repo) = Repository::open( tree )
-		{
-			repo
-		}
-
-		// it's an empty directory.
-		//
-		else if tree.read_dir()?.next().is_none()
-		{
-			task::create( tree, git_dir, args )?
-		}
-
-		// it's not a repo, and it's not empty.
-		//
-		else
-		{
-			return Err( anyhow!( "Cannot use {tree:?} for ") );
-		}
-	;
-
-
-	// verify it has gitolite remote
-	//
-	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Some("gitolite") )
-	{
-		repo.remote( "gitolite", &uri )?;
+		return Repository::open( g ).context( "Opening git dir as repo at: {g:?}" );
 	}
-
-	Ok( repo )
 }
 
 
 
-pub fn remove_path( path: &Path ) -> std::io::Result<()>
-{
-	if path.exists()
-	{
-		if path.is_dir()
-		{
-			std::fs::remove_dir_all( path )?;
-		}
+// pub fn remove_path( path: &Path ) -> std::io::Result<()>
+// {
+// 	if path.exists()
+// 	{
+// 		if path.is_dir()
+// 		{
+// 			std::fs::remove_dir_all( path )?;
+// 		}
 
-		else
-		{
-			std::fs::remove_file( path )?;
-		}
-	}
+// 		else
+// 		{
+// 			std::fs::remove_file( path )?;
+// 		}
+// 	}
 
-	Ok(())
-}
+// 	Ok(())
+// }

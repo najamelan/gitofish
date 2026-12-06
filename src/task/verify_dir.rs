@@ -102,7 +102,7 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 	//
 	let remote = format!( "{}@{}:{}", args.remote_user, args.gitolite_domain, args.repo );
 
-	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Some("gitolite") )
+	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Ok(Some("gitolite")) )
 	{
 		repo.remote( "gitolite", &remote )?;
 	}

@@ -61,8 +61,8 @@ fn changed_file() -> DynResult<()>
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), commit.message() );
-	assert_eq!( Some( "gitofish" ), author.name()    );
+	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
 	// TODO: email
 
 	Ok(())
@@ -87,8 +87,8 @@ fn new_file() -> DynResult<()>
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), commit.message() );
-	assert_eq!( Some( "gitofish" ), author.name()    );
+	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
 
 	Ok(())
 }
@@ -112,8 +112,8 @@ fn rename_file() -> DynResult<()>
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), commit.message() );
-	assert_eq!( Some( "gitofish" ), author.name()    );
+	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
 
 	Ok(())
 }

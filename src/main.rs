@@ -61,9 +61,9 @@
 #![ allow( unused_imports, dead_code, missing_docs ) ]
 
 
-
 use
 {
+	anyhow::Context,
 	libgitofish::*,
 	tracing :: { info } ,
 	clap::Parser as _,
@@ -72,7 +72,7 @@ use
 
 
 
-fn main() -> Result<()>
+fn main() -> anyhow::Result<()>
 {
 	tracing_subscriber::fmt::Subscriber::builder()
 
@@ -98,7 +98,7 @@ fn main() -> Result<()>
 	}
 
 
-	let args = match args.validate().context( "Got invalid input arguments" )?;
+	let _args = args.validate().context( "Got invalid input arguments" )?;
 
 
 	// match args.command

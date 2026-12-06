@@ -113,7 +113,7 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 
 fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
 {
-	if let Some(g) = args.gitdir
+	if let Some(g) = &args.gitdir
 	{
 		// Clone
 		// git clone --separate-git-dir git_dir tree
@@ -147,9 +147,9 @@ fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
 		//
 		Command::new( "git" )
 			.current_dir( g )
-			.arg( "config"        )
-			.arg( "core.worktree" )
-			.arg( args.tree       )
+			.arg( "config"          )
+			.arg( "core.worktree"   )
+			.arg( args.tree.clone() )
 			.status()
 			.context( format!( "setting core.workree in newly cloned repo {:?}", g ) )?
 		;
@@ -167,6 +167,8 @@ fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
 		//
 		return Repository::open( g ).context( "Opening git dir as repo at: {g:?}" );
 	}
+
+	todo!()
 }
 
 

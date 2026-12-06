@@ -145,6 +145,29 @@ pub struct CliArgs
 }
 
 
+impl Default for CliArgs
+{
+	fn default() -> Self
+	{
+		Self
+		{
+			repo           : String::default(),
+			branch         : String::default(),
+			gitdir         : Option::default(),
+			log            : Option::default(),
+			log_level      : LogLvl::Info,
+			tree           : PathBuf::default(),
+			git_user       : String::default(),
+			owner          : String::default(),
+			remote_user    : String::default(),
+			gitolite_domain: String::default(),
+			remove_dot_git : bool::default(),
+			command        : Commands::PreGit{ mode: Mode::Read },
+		}
+	}
+}
+
+
 #[allow(variant_size_differences)]
 #[derive(Subcommand, Debug)]
 //

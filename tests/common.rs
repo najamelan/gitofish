@@ -75,7 +75,7 @@ impl TempRepo
 		CliArgs
 		{
 			branch: CliArgs::parse_ref( "deploy" )                           ,
-			remote: self.remote.to_str().expect( "path.to_str" ).to_string() ,
+			// remote: self.remote.to_str().expect( "path.to_str" ).to_string() ,
 			tree  : self.local.clone()                                       ,
 
 			..CliArgs::default()

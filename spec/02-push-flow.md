@@ -62,12 +62,17 @@ when the triggering gitolite operation ends.
    The comparison MUST use the bare repo's real current `deploy`, either by fetching first
    or with `ls-remote`, not a possibly stale remote-tracking ref.
 
-**CREATE(repo).** Runs on the first push to `deploy`.
+**CREATE(repo, new).** Runs on the first push to `deploy`, in the deploy step.
 1. The tree directory MUST NOT exist, or MUST be an empty directory. An empty directory keeps
    its owner and modes, so admins can pre-create the web root.
-2. Clone the bare repo into the tree with a remote named `gitolite`, recursively including
-   all submodules, with the git dir at `GTF_GITDIR` if that is set. Each submodule also has
-   its remote named `gitolite`.
+2. The bare repo has no refs yet at this point, so it cannot be cloned (X-3). Instead:
+   - `git init --separate-git-dir=<GTF_GITDIR> <tree>`;
+   - `git remote add gitolite gitolite:<repo>`;
+   - `branch.deploy.remote = gitolite` and `branch.deploy.merge = refs/heads/deploy`, so
+     that relative submodule URLs resolve against gitolite (X-4).
+
+   DEPLOY then fetches `new` and checks it out. Submodules are initialised from it, and
+   their remotes are named `gitolite` as well.
 3. If `GTF_REMOVE_DOT_GIT` is set, delete the `.git` gitfile in the tree and in every
    submodule. From then on, gitofish passes `--git-dir` and `--work-tree` explicitly on every
    git command, and walks the submodules itself instead of using `git submodule foreach`.
@@ -162,7 +167,10 @@ until the first operation has finished completely, including DEPLOY.
   - **Why not `pre-receive`:** it runs *before* gitolite's `update` hook, so it would deploy
     pushes that gitolite is about to deny.
 - **Making `new` available to the tree:** the tree fetches the commit by id over the normal
-  gitolite remote (`git fetch gitolite <new>`), as the file owner. No bundle is needed. The bare
+  gitolite remote (`git fetch gitolite <new>`), as the file owner. No bundle is needed.
+  This needs **protocol v2** (`protocol.version=2`, and `ssh.variant=ssh` for the remote
+  wrapper), because on the first push the bare repo has no refs at all (X-2). Verified under
+  gitolite (§91.1). The bare
   repo sets `uploadpack.allowAnySHA1InWant = true`, because `new` is not yet reachable from any
   ref. This fetch goes through gitolite, which runs PRE_GIT for it. Loop avoidance MUST skip it,
   and it MUST NOT try to take the repo lock, which the developer's operation already holds.

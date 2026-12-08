@@ -181,7 +181,7 @@ gitcontent ALL = (content) NOPASSWD: /usr/local/lib/gitofish/gitofish
 
 # The file owner talks to gitolite without SSH (T6). It is the gitolite user `content`.
 #
-Defaults!/usr/local/lib/gitolite/src/gitolite-shell env_keep += SSH_ORIGINAL_COMMAND
+Defaults!/usr/local/lib/gitolite/src/gitolite-shell env_keep += "SSH_ORIGINAL_COMMAND SSH_CONNECTION GIT_PROTOCOL"
 content    ALL = (gitcontent) NOPASSWD: /usr/local/lib/gitolite/src/gitolite-shell content
 
 # Join a runtime group (only groups allowed by the configuration), takes the repo name.
@@ -201,11 +201,18 @@ named in its sudo rule (`content`). gitofish recognises its own operations by th
 which the installer configures. No naming convention between system users and gitolite
 users is needed.
 
-## 5.5 To check in the VM
+**The remote wrapper** (`/usr/local/lib/gitofish/remote`, `root:gitofish 0750`). It is the
+file owner's `core.sshCommand`, used together with `ssh.variant=ssh` and
+`protocol.version=2`. git calls it as `remote [options] <host> <command>`. It:
+1. runs `cd /` (X-8);
+2. sets `SSH_ORIGINAL_COMMAND` to the last argument, and `SSH_CONNECTION` to
+   `127.0.0.1 0 127.0.0.1 0` (X-1);
+3. runs `exec sudo -n -u gitcontent <gitolite>/src/gitolite-shell content`.
 
-- **T6:** gitolite-shell run through sudo: `HOME` and the gitolite environment of the hosting
-  user, `SSH_ORIGINAL_COMMAND` passing, and a git remote (`ext::` or a wrapper) that git
-  accepts for fetch and push.
-- **T3:** setgid inheritance through `git checkout`, including new subdirectories and
-  submodules.
-- **T4:** the runtime group can read a file in the tree but cannot list `/srv/gitofish`.
+The host part of the remote URL (`gitolite:<repo>`) is ignored. Relative submodule URLs
+resolve to the same form.
+
+## 5.5 Checked in the VM
+
+T3, T4 and T6 were verified on 2026-12-08 (§91.1). Not checked yet: `GTF_REMOVE_DOT_GIT`
+together with submodules, and the `join-runtime-group` helper.

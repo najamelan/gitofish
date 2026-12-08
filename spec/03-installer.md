@@ -84,15 +84,19 @@ detailed pass.
    1. Create the hosting user: a system user with a home and `/bin/sh` (gitolite needs a
       shell). Make it a member of `gitolite` and `gitofishlog`.
    2. Create the file owner if it does not exist (`content`; `root` exists).
-   3. Generate the file owner's SSH key. Write its `~/.ssh/config` for `localhost`, and set its
-      git identity.
-   4. Write the hosting user's `.gitolite.rc` from the template (the `UMASK`, `LOCAL_CODE`
-      pointing to gitofish, PRE_GIT and POST_GIT triggers, `GIT_CONFIG_KEYS`).
+   3. (No SSH key, ssh config or `.gitconfig` for the file owner: T6, T8.)
+   4. Write the hosting user's `.gitolite.rc` from the template: the `UMASK`, `LOCAL_CODE`
+      pointing to gitofish's gitolite dir (that is how the common hooks reach every repo), the
+      PRE_GIT and POST_GIT triggers, and `GIT_CONFIG_KEYS` allowing
+      `uploadpack\.allowAnySHA1InWant` (X-9).
    5. Write `gitolite.conf`, including the access rules that gitofish manages (§3.4).
    6. Run `gitolite setup -pk <admin key>` as the hosting user.
-   7. Add the file owner's key to gitolite.
-   8. Per repo: set `uploadpack.allowAnySHA1InWant` (P8) and install the
-      `reference-transaction` hook through gitolite's common hooks.
+   7. The file owner needs no key (T6). Its gitolite user name is fixed by its sudo rule.
+   8. Per repo (also for repos added later, by gitofish rather than the installer):
+      - set `uploadpack.allowAnySHA1InWant` (P8);
+      - point `HEAD` at the deploy branch (X-5: gitolite creates repos with `HEAD → master`,
+        and clones of a deploy-only repo would check out nothing);
+      - the `reference-transaction` hook comes from gitolite's common hooks.
 5. **etc module (later):** etckeeper setup and the first push of `/etc`.
 
 The VM snapshot `installed` (§4.3) is taken after these steps, using the test configuration.

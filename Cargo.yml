@@ -28,14 +28,14 @@ package:
   version       : 0.1.0
   name          : gitofish
   authors       : [ Naja Melan <najamelan@autistici.org> ]
-  description   : UPDATE ME
+  description   : "Deploy with git push through gitolite: the server side of gitofish."
   documentation : https://docs.rs/gitofish
   repository    : https://github.com/najamelan/gitofish
   readme        : README.md
   keywords      : []
   categories    : []
   license       : Unlicense
-  edition       : '2018'
+  edition       : '2024'
   resolver      : '2'
   exclude       : [ benches ]
   default-run   : gitofish
@@ -57,9 +57,6 @@ bin:
   - path: src/main.rs
     name: gitofish
 
-  - path: src/test.rs
-    name: gitofish_test
-
 lib:
 
   name: libgitofish
@@ -73,32 +70,29 @@ features:
 
 dependencies:
 
-  # Public dependencies (bump major if changing any version number here)
-  # Means we use types from these crates in our public API.
-  #
-
-
   # Private dependencies
   #
   anyhow            : ^1
-  clap              : { version: ^4, default-features: false, features: [derive, std, cargo, help, usage] }
-  config_crate      : { version: ^0.15, package: config }
+  clap              : { version: ^4, default-features: false, features: [derive, std, cargo, help, usage, error-context] }
   const_format      : ^0.2
-#  envy              : ^0.4
   git-version       : ^0.3
-  git2              : ^0.21
-#  git-repository    : ^0.7
-  hostname          : ^0.4
-  once_cell         : ^1
-  serde             : ^1
-  strum             : { version: ^0.28, features: [derive] }
+  nix               : { version: ^0.30, features: [fs, process, user] }
+  serde             : { version: ^1, features: [derive] }
+  serde_norway      : ^0.9
   tracing           : ^0.1
-  tracing-subscriber: { version: ^0.3, features: [fmt, local-time], default-features: false }
+  tracing-journald  : ^0.3
+  tracing-subscriber: { version: ^0.3, default-features: false, features: [fmt, std, registry] }
+
+  # No ssh, no https: all traffic to gitolite goes through gitofish's own transport, which runs the
+  # remote wrapper (spec §2.4). That also keeps OpenSSL and libssh2 out of the static build (§91 X-17).
+  #
+  git2: { version: ^0.21, default-features: false, features: [vendored-libgit2] }
+
 
 dev-dependencies:
 
   pretty_assertions : ^1
-  tempdir           : ^0.3
+  tempfile          : ^3
 
 
 build-dependencies:

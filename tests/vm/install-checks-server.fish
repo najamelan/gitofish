@@ -139,6 +139,7 @@ mode  /etc/gitofish/runtime-groups        "644 root:root"
 is    "runtime group allowlist"            ( string match --invert --regex '^#' < /etc/gitofish/runtime-groups | string join ' ' | string collect --allow-empty ) "www-data web-*"
 mode  /etc/gitofish/gitofish.yml          "640 root:gitofish"
 check "server commits by content@gitofish" grep --quiet 'email: "content@gitofish"' /etc/gitofish/gitofish.yml
+check "the default parent of the git dirs" grep --quiet --extended-regexp '^git_dirs: +/var/lib/gitofish$' /etc/gitofish/gitofish.yml
 
 refuse "no log file: gitofish logs to the journal (T2)" test -e /var/log/gitofish.log
 

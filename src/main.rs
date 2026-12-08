@@ -1,104 +1,77 @@
-// We can be called from PRE_GIT or post-receive
+//! The gitofish server binary. See the library documentation and spec/ for what it does.
 //
-// Gitofish always works with one preconfigured branch (default=deploy). It ignores all other branches.
-//
-// In pre git we need to make sure that gitolite get's synced with the file system.
-// In post receive we try to update the file system from gitolite, without merging.
-//
-// It all needs to work with submodules.
-//
-// On the server, in the ideal scenario, the working dir is always clean. As data only
-// comes in through git, a non clean working dir means files have changed on the server,
-// that is not by the dev pushing a deploy.
-//
-// exit codes. On PRE_GIT, we can stop the operation with a non-zero which will be propagated
-// to the user.
-// On post receive however, the data is already received and the remote client will always exit
-// 0. We can print error messages however.
-//
-// Scenario:
-// - User does fetch or push to gitolite. In PRE_GIT, using GL_OPTION_GTF_USER, GL_OPTION_GTF_GITDIR
-//   and GL_OPTION_GTF_TREE, we verify the repository exists on disk and is initialized. If not it is
-//   created in an empty directory with no commits.
-//
-// - If it does exist, require clean working dir or:
-//   - we add all/commit-all
-//   - run GL_OPTION_GTF_POST_CHECKOUT scripts (usually permission scripts)
-//   - verify clean or commit
-//   - and push-all --force to gitolite.
-//
-// - if this was a fetch operation, user will now receive the exact state of the files on disk.
-//
-// - if it is a push operation. gitolite will now proceed to receive the update. If pre git commited/pushed,
-//   it will reject the push from the dev because remotes don't do merges. The developer however has merge
-//   rights, so they can push merge commits as well as force push. When the dev force pushes without first
-//   merging in the work from the server, gitolite will accept, but the checkout on disk will not. There is
-//   never a rewrite of history on the checked out files. This is to prevent any tampering.
-//
-// - In post-receive. We first verify working dir is clean, otherwise commit-all again and push-force.
-//   If files have changed since PRE_GIT, the pull --fast-forward will fail.
-//
-#![ forbid( unsafe_code                        ) ]
-#![ allow ( clippy::suspicious_else_formatting ) ]
-
-#![ warn
-(
-	anonymous_parameters          ,
-	missing_copy_implementations  ,
-	missing_debug_implementations ,
-	missing_docs                  ,
-	nonstandard_style             ,
-	rust_2018_idioms              ,
-	single_use_lifetimes          ,
-	trivial_casts                 ,
-	trivial_numeric_casts         ,
-	unreachable_pub               ,
-	unused_extern_crates          ,
-	unused_qualifications         ,
-	variant_size_differences      ,
-)]
-
-#![ allow( unused_imports, dead_code, missing_docs ) ]
-
+#![ deny( unsafe_code ) ]
 
 use
 {
-	anyhow      :: Context     ,
-	clap        :: Parser as _ ,
-	libgitofish :: *           ,
-	tracing     :: info        ,
+	anyhow         :: Context as _                                   ,
+	clap           :: Parser  as _                                   ,
+	libgitofish    :: { run::run, transport, CliArgs, ServerConfig } ,
+	nix::sys::stat :: { umask, Mode                                } ,
+	std::process   :: ExitCode                                       ,
 };
 
 
 
-fn main() -> anyhow::Result<()>
+fn main() -> ExitCode
 {
-	tracing_subscriber::fmt::Subscriber::builder()
+	logging();
 
-		.with_timer( tracing_subscriber::fmt::time::LocalTime::rfc_3339() )
-		// .json()
-		// .with_max_level(tracing::Level::TRACE)
-		// .with_env_filter( "trace,polling=warn,async_io=warn,async_std::warn" )
-		//.with_writer( writer )
-		.init();
-
+	// Created files: owner rw, group r, others nothing. With the setgid tree directory this gives the
+	// runtime group read access and nothing to anyone else (spec §5.4).
+	//
+	umask( Mode::from_bits_truncate(0o027) );
 
 	let args = CliArgs::parse();
 
-	println!( "args: {:#?}\n", args );
+	match start( args )
+	{
+		Ok(()) => ExitCode::SUCCESS,
 
-	// If this is an empty string, it's unset in the env variable that we get passed in.
-	// This is not a repository managed by gitofish.
+		// stderr reaches the developer through gitolite: this line is all they learn about the failure,
+		// so it carries the whole chain of causes.
+		//
+		Err(e) =>
+		{
+			tracing::error!( "{e:#}" );
+			eprintln!( "gitofish: {e:#}" );
+
+			ExitCode::FAILURE
+		}
+	}
+}
+
+
+
+fn start( args: CliArgs ) -> anyhow::Result<()>
+{
+	// sudo keeps the caller's working directory, which the file owner may not be allowed to enter
+	// (spec §91 X-8).
 	//
-	if args.tree.as_path().as_os_str().is_empty() { std::process::exit(0) }
+	std::env::set_current_dir("/").context( "cd /" )?;
 
-	let _args = args.validate().context( "Got invalid input arguments" )?;
+	libgitofish::isolate_from_git_config()?;
 
-	// match args.command
-	// {
-	// 	Commands::PreGit{..} => task::pre_git( &args ),
-	// 	Commands::PostReceive{..} => task::post_receive( &args ),
-	// };
+	let config = ServerConfig::load( &args.config )?;
 
-	Ok(())
+	transport::register( config.remote_wrapper() )?;
+
+	run( args, &config )
+}
+
+
+
+/// Log to the journal (spec §5.3 T2), as `gitofish`. Without a journal (tests, containers), log to
+/// stderr instead.
+//
+fn logging()
+{
+	use tracing_subscriber::{ prelude::*, registry };
+
+
+	match tracing_journald::layer()
+	{
+		Ok ( journal ) => registry().with( journal.with_syslog_identifier( "gitofish".into() ) )           .init() ,
+		Err( _       ) => registry().with( tracing_subscriber::fmt::layer().with_writer(std::io::stderr) ) .init() ,
+	}
 }

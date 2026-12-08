@@ -14,14 +14,20 @@ Rules:
 
 - **Host tests never need sudo**, and never touch anything outside their temp directory.
 - If a test needs a second user, it belongs in L3.
-- L2 needs the git logic of the binary to be callable without sudo and with a path as the
-  gitolite remote. The production code path for everything else MUST be the same.
+- L2 needs the git logic of the binary to be callable without sudo and without gitolite. The
+  production code path MUST be the same, the transport included: the tree's remote is a
+  `gitofish://` URL as on a server, but the remote wrapper is a stand-in that runs
+  `git-upload-pack`/`git-receive-pack` directly on a bare repo. A path remote is not an option:
+  libgit2's transport for paths can't fetch a commit no ref points to, which DEPLOY depends on.
+- A developer's push is simulated the way the deploy hook sees it: the commit is in the bare
+  repo's object store, DEPLOY runs, and only then does the bare repo's branch move.
 - Every path (install dir, log file, lock dir) MUST be configurable.
 - L2 creates its repos in a fresh temp dir on tmpfs (`$XDG_RUNTIME_DIR` or `/dev/shm`) per
   test, and deletes it afterwards.
-- In L2, git's global and system config and the user's hooks are disabled
-  (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, an empty template dir). The
-  developer's machine has a global pre-commit hook that would otherwise interfere.
+- In L2, git's global and system config and the user's hooks are disabled. The binary ignores
+  them itself (§2.4, libgit2 runs no hooks); the stand-in wrapper runs git with
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`. The developer's machine has a global
+  pre-commit hook that would otherwise interfere.
 - **No web server or PHP in the VM.** gitofish deploys files; serving them is out of its
   scope. Permission tests check access as the relevant users directly.
 

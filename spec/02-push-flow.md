@@ -83,6 +83,10 @@ when the triggering gitolite operation ends.
 
 **DEPLOY(repo, new).** Runs when a developer's push to `deploy` has been authorised by
 gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is in §2.4).
+0. Check that the tree's `deploy` is at `old`; anything else fails the push (P6). Then run SYNC
+   step 2: the runtime user is not held by the lock, so files may have changed since PRE_GIT's
+   SYNC. If a server commit is made, **fail the push**, as in H5: POST_GIT's SYNC pushes the server
+   commit, and the developer fetches and merges it. Deploying over the changes would lose them.
 1. In the tree: `git fetch gitolite <new>`, then fast-forward `deploy` to `new`. Every step of
    DEPLOY names the commit by its **hash** (`new`, `old`), never by a branch name of the bare
    repo. During DEPLOY, the bare repo's `deploy` still points to `old`. This is a fast-forward by construction, because SYNC ran under the same lock.
@@ -92,7 +96,9 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
 3. In each submodule, point `deploy` at the checked-out commit and check `deploy` out. Earlier
    (older) commits are allowed; see Q4 in the "Answered" list.
 4. Run FIX-PERMISSIONS.
-5. Run SYNC steps 2 and 3, so that P3 holds after the deploy.
+5. Run SYNC step 2. Not step 3: the push can't happen here, because the transaction this runs in
+   holds the bare repo's `deploy` (it is locked until the hook returns). POST_GIT's SYNC pushes a
+   commit made here, under the same lock, so that P3 holds after the operation.
 
 **From the first change to the tree on (step 1's checkout), any error restores the tree and
 its submodules to `old`** and fails the push (P8, X-15). On the first push there is no `old`:
@@ -109,7 +115,9 @@ execute.
 Each scenario lists the triggers in order:
 - the PRE_GIT trigger runs before git starts;
 - the *deploy step* (§2.4) runs after gitolite has authorised a push, before the ref update;
-- the POST_GIT trigger runs after git has finished.
+- the POST_GIT trigger runs after git has finished: SYNC, then UNLOCK. Its SYNC is a no-op
+  unless something changed during the operation or DEPLOY committed (DEPLOY step 5). It is not
+  repeated in each scenario below.
 
 **H1. First push of a new repo.**
 1. The admin adds the repo with its `GTF_*` options to `gitolite.conf` and pushes
@@ -197,7 +205,12 @@ until the first operation has finished completely, including DEPLOY.
 - **Loop avoidance:** the file owner's own pushes (SYNC step 3) also pass through gitolite.
   They MUST NOT trigger gitofish. In addition, they happen while the lock is held. They are
   recognised by the fixed gitolite user of the file owner (§5.4).
+- **No git configuration but the repos' own.** The binary makes libgit2 ignore the system,
+  XDG and global git configuration (`/etc/gitconfig`, `~/.gitconfig`): what gitofish commits and
+  checks out must not depend on settings an admin made for other purposes. The file owner has no
+  home and no `.gitconfig` anyway (T8).
 - **Lock span:** the lock is taken in gitolite's PRE_GIT trigger and released in its POST_GIT
   trigger. POST_GIT runs after every git operation, including fetches and rejected pushes.
   These are separate processes, so the lock is a lock file that records the gitolite
-  transaction (`GL_TID`). A lock whose owner process is gone is stale.
+  transaction (`GL_TID`): `<git_dirs>/<repo>.lock`, by default `/var/lib/gitofish/<repo>.lock`
+  (Q58), next to the git dir and private to the file owner. A lock whose owner process is gone is stale.

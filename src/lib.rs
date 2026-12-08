@@ -1,8 +1,19 @@
-#![ cfg_attr( nightly, feature(doc_cfg)                  ) ]
-#![ doc = include_str!( "../README.md" )                   ]
-#![ doc     ( html_root_url = "https://docs.rs/gitofish" ) ]
-#![ forbid  ( unsafe_code                                ) ]
-#![ allow   ( clippy::suspicious_else_formatting         ) ]
+//! The gitofish server binary: keeps a deployed work tree and its gitolite repo in sync.
+//!
+//! gitolite calls it, as the file owner, from three places (spec §2):
+//!
+//! - the PRE_GIT trigger, before every git operation: SYNC, so the developer never works against a
+//!   stale view of the server ([`sync`]);
+//! - the `reference-transaction` hook, in the `prepared` state of a push to the deploy branch: DEPLOY,
+//!   before the ref moves, so that a failed deploy fails the push ([`deploy`]);
+//! - the POST_GIT trigger, after every git operation: SYNC again, then release the lock.
+//!
+//! All git work in the tree is done with libgit2. The only way to the bare repos is through gitolite,
+//! with gitofish's own transport ([`transport`]).
+//
+#![ doc  ( html_root_url = "https://docs.rs/gitofish" ) ]
+#![ deny ( unsafe_code                                ) ]
+#![ allow( clippy::suspicious_else_formatting         ) ]
 
 #![ warn
 (
@@ -21,13 +32,62 @@
 	variant_size_differences      ,
 )]
 
-#![ allow( unused_imports, dead_code, missing_docs ) ]
+pub mod cli       ;
+pub mod config    ;
+pub mod deploy    ;
+pub mod run       ;
+pub mod sync      ;
+pub mod target    ;
+pub mod transport ;
 
-pub mod cli_arg ;
-pub mod git     ;
-pub mod task    ;
+pub use
+{
+	cli    :: { CliArgs, Command, RepoArgs  } ,
+	config :: { Identity, ServerConfig      } ,
+	deploy :: deploy                          ,
+	sync   :: { sync, Relation, SyncOutcome } ,
+	target :: Target                          ,
+};
 
-pub use cli_arg::*;
+
+/// The name of the tree's remote that points to its gitolite repo, also in submodules.
+//
+pub const REMOTE: &str = "gitolite";
+
+
+/// Make libgit2 read no git configuration but the repos' own: not the system's (`/etc/gitconfig`),
+/// not a global or XDG one. What gitofish commits and checks out must not depend on settings an admin
+/// made for other purposes (spec §5.3 T8 already gives the file owner no `.gitconfig`). It also keeps
+/// the tests independent of the developer's own configuration.
+///
+/// Call once, at the start, before any repo is opened: libgit2's options are global to the process.
+//
+pub fn isolate_from_git_config() -> anyhow::Result<()>
+{
+	use anyhow :: Context as _                           ;
+	use git2   :: { opts::set_search_path, ConfigLevel } ;
+
+
+	for level in [
+		ConfigLevel::System,
+		ConfigLevel::XDG,
+		ConfigLevel::Global,
+		ConfigLevel::ProgramData,
+	]
+	{
+		// SAFETY: called once at the start, before any other thread or any use of libgit2.
+		//
+		#[ allow( unsafe_code ) ]
+		//
+		unsafe {
+			set_search_path( level, "" )
+
+		}.context( "isolating libgit2 from the git configuration" )?;
+	}
+
+
+	Ok(())
+}
 
 
 
@@ -37,19 +97,13 @@ mod import
 {
 	pub(crate) use
 	{
-		anyhow          :: { anyhow, Context as _                                                          } ,
-		clap            :: { crate_version, Parser as ClapParser, Subcommand                               } ,
-		config_crate    :: { Config as ConfigCrate, ConfigError                                            } ,
-		git2            :: Repository                                                                        ,
-		git_version     :: git_version                                                                       ,
-		once_cell::sync :: Lazy                                                                              ,
-		serde           :: Deserialize                                                                       ,
-		std             :: { ffi::OsString, path::{ Path, PathBuf }, process::Command, sync::mpsc::channel } ,
-		tracing         :: { debug, error, error_span, info, span, trace, warn                             } ,
+		anyhow :: { anyhow, bail, Context as _, Result } ,
+		serde  :: Deserialize                            ,
+		std    :: { fs, io, path::{ Path, PathBuf }    } ,
+
+		git2 :: { build::CheckoutBuilder, BranchType, Direction, IndexAddOption, Oid, PushOptions } ,
+		git2 :: { RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions    } ,
+
+		tracing :: { debug, info, warn } ,
 	};
-
-
-	#[ cfg( test ) ]
-	//
-	pub(crate) use pretty_assertions::assert_eq;
 }

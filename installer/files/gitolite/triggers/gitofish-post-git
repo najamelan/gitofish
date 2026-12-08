@@ -1,7 +1,8 @@
 #!/usr/bin/fish --no-config
 #
 # gitolite POST_GIT trigger (spec §2.4, lock span): runs after every git operation, including
-# fetches and rejected pushes. The binary releases the lock that PRE_GIT took.
+# fetches and rejected pushes. The binary runs SYNC, which also pushes what a deploy committed (the
+# deploy hook can't push: its transaction holds the ref), then releases the lock that PRE_GIT took.
 #
 # Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
 
@@ -11,5 +12,10 @@ test "$GL_USER" = @FILE_OWNER@; and exit 0
 cd /
 
 exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish post-git \
-	--repo        $GL_REPO \
-	--transaction $GL_TID
+	--repo           $GL_REPO                          \
+	--transaction    $GL_TID                           \
+	--tree           $GL_OPTION_GTF_TREE               \
+	--git-dir        "$GL_OPTION_GTF_GITDIR"           \
+	--branch         "$GL_OPTION_GTF_BRANCH"           \
+	--runtime-group  "$GL_OPTION_GTF_RUNTIME_GROUP"    \
+	--remove-dot-git "$GL_OPTION_GTF_REMOVE_DOT_GIT"

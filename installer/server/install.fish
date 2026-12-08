@@ -515,6 +515,7 @@ function step_server_config
 		"gitofish_dir: $gtf_path_gitofish" \
 		"hosting_user: $gtf_hosting_user" \
 		"file_owner:   $gtf_file_owner" \
+		"git_dirs:     $gtf_path_git_dirs" \
 		"" \
 		"# The author of server commits (B2)." \
 		"#" \

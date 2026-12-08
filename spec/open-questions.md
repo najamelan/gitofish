@@ -73,6 +73,10 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q58 → §2.4.** The lock file is `/var/lib/gitofish/<repo>.lock`.
+- **Q59 → §3.3.** The server configuration stays YAML (`/etc/gitofish/gitofish.yml`).
+- **Q61.** The Rust port starts fresh; the old sketch (git2 with ssh, post-receive, log file) is
+  in git history.
 - **Q57 → §2.4, §91.2.** The binary uses libgit2 (with its own transport to gitolite), not the
   git command line. Verified in the VM.
 - **Q22 → §4.** The host is the dev machine; one VM is the server.

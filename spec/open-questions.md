@@ -1,0 +1,97 @@
+# Open questions
+
+When a question is answered, the answer moves into the spec section named next to it, and the
+question moves to "Answered" at the bottom. `F-n` refers to the findings in
+`90-fish-version.md`.
+
+## Happy path: needed now
+
+(none left)
+
+## Features: decide before implementation
+
+- **Q10.** Should detection also run without a git operation (timer + alert)?
+- **Q11.** Post-deploy actions beyond permissions (composer, cache clear, service reload):
+  should they be in scope?
+
+## etc and homes
+
+- **Q14.** Home directories as a module: which users, and are they deployed through the etc
+  instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
+  be excluded?
+- **Q15.** etckeeper's automatic commits from a package-manager hook: SYNC pushes them like a
+  server commit, so the developer has to merge them. Is that intended?
+- **Q16.** A bad push to `/etc` can break sudo or sshd. Should `pre-receive` validate such
+  files (`visudo -c`, `sshd -t`)?
+
+## Installer
+
+- **Q17.** Installer form: (a) a binary on the dev machine that does everything over SSH; (b)
+  a `curl | sh` script on the server plus a local configurator; (c) both? I recommend (a).
+- **Q18.** Supported distros. Gitolite from the distro package, or a pinned upstream tag?
+- **Q20.** Should gitofish generate or validate the gitolite access rules for managed repos
+  (F-11)?
+- **Q21.** Should install be idempotent so it can be re-run? Upgrade and uninstall: in scope?
+
+## Test environment
+
+- **Q47 (4.3).** Rebuild snapshots automatically, by storing a hash of their inputs, or
+  manually with a command?
+
+## Deferred to the failure pass (§6)
+
+- **Q25.** A failed deploy: the push is rejected (P8). How the tree is restored to `old`.
+- **Q28.** A tree that disappears after it was deployed.
+- **Q29.** Stale git locks.
+- **Q6.** Loop avoidance: recognise the file owner's pushes by gitolite key name or by
+  system user name.
+- **Q30.** Submodule URLs outside this gitolite **(design: probably must be relative)**.
+- **Q31.** A failing permissions script.
+- **Q32.** Rebuilding the index on every SYNC.
+- **Q34.** Restricting the file owner's key to localhost.
+- **Q9.** Who owns the git dir.
+
+## Answered
+
+- **A1 → P1.** Many repos, each with its own work tree.
+- **A2.** The work tree is a separate clone.
+- **A3 → P2.** A change is anything git can detect and commit.
+- **B1.** Both gitolite triggers and git hooks are used.
+- **B2.** The commit author is configured up front.
+- **`main` → P1.** The branch is called `main`, not `master`.
+- **Q1 → P1.** Other branches are allowed, governed by `gitolite.conf`, and never deployed.
+- **Q2 → P3.** The deployed files are the truth; force-syncing the bare repo is a feature.
+- **Q3 → P5.** Rights are always limited as much as possible.
+- **Q4 → DEPLOY 3.** A pointer to an older submodule commit is allowed (fish does the same).
+- **Q5 → CREATE 1.** An existing tree directory makes creation fail (see Q5b).
+- **Q7 → P7.** A second operation waits.
+- **Q8 → CREATE 3.** `REMOVE_DOT_GIT` hides from the code in the tree that it is in a git repo.
+- **Q13.** Separate gitolite instances per hosting user stay.
+- **Q19.** Per-repo config stays as gitolite options.
+- **Q22 → §4.** The host is the dev machine; one VM is the server.
+- **Q23 → §4.2.** The current Debian stable (13). The box is Q45.
+- **Q41.** Gitolite tests run in the VM, not on the host.
+- **Q42 → §4.1.** No web server or PHP in the VM. gitofish is not website-specific.
+- **Q43 → §4.2.** One distro during development; others maybe at release time.
+- **Q44 → §4.3.** Snapshot `clean` for iterations; a from-scratch run MUST work too.
+- **Q24 → §4.1, §4.4.** Host tests never need sudo; anything multi-user runs in the VM. The
+  end-to-end tests are driven from the host.
+- **Q45 → §4.2.** `bento/debian-13.1` on VirtualBox.
+- **Q46 → §4.3.** Snapshots `provisioned` (after `apt full-upgrade`) and `installed`.
+- **Q27 → P6.** A fetch also fails when SYNC fails.
+- **Q33 → §5.1.** Upload directories are not tracked and must not be executable.
+- **Q35 → SYNC 3, F-17.** Push only when the tree is ahead or diverged; this is the original
+  fish rule (`76d1e9f`), lost in `d86b115`.
+- **Q36 → DEPLOY 2.** Removed submodules are deleted from the tree.
+- **Q37 → 2.4.** Lock from PRE_GIT to POST_GIT, with `GL_TID` for stale detection. This is
+  new; fish had no lock.
+- **Q26 → CREATE 3.** All `.git` gitfiles are removed; gitofish passes the repo explicitly.
+- **Q5b → CREATE 1.** An empty pre-existing directory is allowed.
+- **Q12 → SYNC 2.** The commit message stays; the commit already lists the files.
+- **Q39 → FIX-PERMISSIONS.** Permissions, including upload directories, are the root-owned
+  script's job.
+- **Q40 → P8.** A failed checkout fails the push: the deploy happens before the ref update.
+- **Q38 → §5.1.** The tightest permissions that work: in practice `r` on PHP files and `x` on
+  directories.
+- **Rust scope → §1.5.** The Rust binary replaces the gitofish server parts (hooks and
+  scripts), with a subcommand per role. Gitolite stays as it is.

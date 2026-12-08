@@ -177,8 +177,8 @@ until the first operation has finished completely, including DEPLOY.
 - **Quarantine:** since git 2.11, refs cannot be updated from inside `pre-receive`. Syncing
   in gitolite's PRE_GIT trigger, before `git-receive-pack` starts, avoids this.
 - **Loop avoidance:** the file owner's own pushes (SYNC step 3) also pass through gitolite.
-  They MUST NOT trigger gitofish. In addition, they happen while the lock is held. How they
-  are recognised (gitolite key name or system user name) is decided in the detailed pass.
+  They MUST NOT trigger gitofish. In addition, they happen while the lock is held. They are
+  recognised by the fixed gitolite user of the file owner (§5.4).
 - **Lock span:** the lock is taken in gitolite's PRE_GIT trigger and released in its POST_GIT
   trigger. POST_GIT runs after every git operation, including fetches and rejected pushes.
   These are separate processes, so the lock is a lock file that records the gitolite

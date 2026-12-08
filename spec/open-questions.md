@@ -29,12 +29,9 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q25.** A failed deploy: the push is rejected (P8). How the tree is restored to `old`.
 - **Q28.** A tree that disappears after it was deployed.
 - **Q29.** Stale git locks.
-- **Q6.** Loop avoidance: recognise the file owner's pushes by gitolite key name or by
-  system user name.
 - **Q30.** Submodule URLs outside this gitolite **(design: probably must be relative)**.
 - **Q31.** A failing permissions script.
 - **Q32.** Rebuilding the index on every SYNC.
-- **Q34.** Restricting the file owner's key to localhost.
 - **Q9.** Who owns the git dir.
 
 ## Answered
@@ -69,6 +66,13 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q54 → §3.1.** The phase 1 installer is fish; phase 2 is probably Rust.
 - **Q47 → §4.3, `ci/vm.fish`.** Snapshots are rebuilt automatically when a hash of their inputs
   changes.
+- **T1–T10 → §5.3, §5.4.** Tightest permissions first; relax only when tests show the need.
+- **T9 → §5.4.** One file owner (`content`) for now; per-repo owners later.
+- **Q6 → §5.4.** Loop avoidance through the fixed gitolite user named in the sudo rule (T6).
+- **Q34 → §5.3 T6.** There is no file owner key any more.
+- **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
+  by an allowlist.
+- **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
 - **Q22 → §4.** The host is the dev machine; one VM is the server.
 - **Q23 → §4.2.** The current Debian stable (13). The box is Q45.
 - **Q41.** Gitolite tests run in the VM, not on the host.

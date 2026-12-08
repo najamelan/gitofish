@@ -73,6 +73,10 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q62 → §2.1 P3.** A diverged submodule is force-pushed like any repo, even when that drops
+  submodule commits the developer pushed but hasn't deployed yet. Intended: the developer has the
+  work locally. The server repos serve to deploy, always in sync with the checkout, and other
+  branches serve the developer as a backup if they want one.
 - **Q58 → §2.4.** The lock file is `/var/lib/gitofish/<repo>.lock`.
 - **Q59 → §3.3.** The server configuration stays YAML (`/etc/gitofish/gitofish.yml`).
 - **Q61.** The Rust port starts fresh; the old sketch (git2 with ssh, post-receive, log file) is

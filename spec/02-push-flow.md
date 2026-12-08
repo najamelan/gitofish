@@ -26,6 +26,9 @@ in `06-failures-and-hardening.md` (deferred).
   - For **submodules**, being ahead is the normal workflow: the developer pushes the
     submodule repo before the superproject. The superproject's pointer records exactly what
     is deployed.
+  - A **diverged** submodule is force-pushed too (Q62), even when that drops submodule commits
+    the developer pushed but hasn't deployed yet: the developer has them locally, and other
+    branches remain for keeping work on the server.
 - **P8. Deploy or reject.** A push to `deploy` is deployed after gitolite has authorised it,
   but before `deploy` is updated in the bare repo. If the deploy fails, gitofish restores the
   tree to `old`, `deploy` stays where it was, and the developer's `git push` fails with the

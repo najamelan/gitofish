@@ -7,28 +7,32 @@ in `06-failures-and-hardening.md` (deferred).
 
 - **P1. One branch, one tree.** A gitolite repo is managed by gitofish if, and only if, its
   gitolite options name a work tree (`GTF_TREE`). Each managed repo deploys exactly one
-  branch, `main`, to exactly one work tree. Multiple deploy targets are multiple repos, which
+  branch, the *deploy branch*, to exactly one work tree.
+  - The deploy branch is set per repo with the gitolite option `GTF_BRANCH` and defaults to
+    `deploy`. That keeps it apart from `main`, which people may already use for something
+    else. The fish hooks already documented this default. Elsewhere in this spec, `deploy`
+    stands for the configured deploy branch. Multiple deploy targets are multiple repos, which
   the developer can add as multiple remotes.
   - Other branches MAY exist in the bare repo, subject to the rules in `gitolite.conf`. They
     are never deployed and never synced.
 - **P2. What counts as a change.** A server change is anything that `git add --all` followed
   by `git commit` would record, in the tree or in any submodule.
 - **P3. The deployed files are the truth.** Whenever the tree holds commits that the bare
-  repo's `main` lacks (a server commit), gitofish force-pushes the tree's `main` over the
+  repo's `deploy` lacks (a server commit), gitofish force-pushes the tree's `deploy` over the
   bare repo. Any developer commits that diverge from it are dropped from the bare repo.
   When the tree has nothing new, nothing is pushed.
-  - For the **superproject**, the bare repo can never be ahead of the tree. A push to `main`
+  - For the **superproject**, the bare repo can never be ahead of the tree. A push to `deploy`
     is deployed *before* the ref is updated, and the push fails if the deploy fails (P8).
   - For **submodules**, being ahead is the normal workflow: the developer pushes the
     submodule repo before the superproject. The superproject's pointer records exactly what
     is deployed.
-- **P8. Deploy or reject.** A push to `main` is deployed after gitolite has authorised it,
-  but before `main` is updated in the bare repo. If the deploy fails, gitofish restores the
-  tree to `old`, `main` stays where it was, and the developer's `git push` fails with the
+- **P8. Deploy or reject.** A push to `deploy` is deployed after gitolite has authorised it,
+  but before `deploy` is updated in the bare repo. If the deploy fails, gitofish restores the
+  tree to `old`, `deploy` stays where it was, and the developer's `git push` fails with the
   error.
-- **P4. Only fast-forwards from developers.** A developer can only advance `main` by a
+- **P4. Only fast-forwards from developers.** A developer can only advance `deploy` by a
   fast-forward that contains every server commit. Gitolite enforces this: the developer has
-  no rewind right on `main`.
+  no rewind right on `deploy`.
 - **P5. Least privilege.** Every user gets the smallest set of rights that makes the flow
   work.
 - **P6. Fail closed.** If gitofish cannot establish P3, the triggering fetch or push fails.
@@ -45,20 +49,20 @@ when the triggering gitolite operation ends.
 
 **SYNC(repo).** Makes P3 true before a developer operation.
 1. If the tree does not exist yet, there is nothing to sync. This is the state before the
-   first push to `main`.
+   first push to `deploy`.
 2. In each repo, deepest first, if anything is to be committed:
    - run `git add --all`;
    - run `git commit` with the configured author and the message
      `SECURITY: New/Modified files appeared on server`. The commit itself lists the files.
-3. In each repo, deepest first: compare the tree's `main` with the bare repo's `main`:
-   - *equal*, or *behind* (the bare repo contains the tree's `main`): push nothing;
-   - *ahead* (the tree contains the bare repo's `main`): `git push gitolite main:main`;
-   - *diverged*: `git push --force gitolite main:main`.
+3. In each repo, deepest first: compare the tree's `deploy` with the bare repo's `deploy`:
+   - *equal*, or *behind* (the bare repo contains the tree's `deploy`): push nothing;
+   - *ahead* (the tree contains the bare repo's `deploy`): `git push gitolite deploy:deploy`;
+   - *diverged*: `git push --force gitolite deploy:deploy`.
 
-   The comparison MUST use the bare repo's real current `main`, either by fetching first
+   The comparison MUST use the bare repo's real current `deploy`, either by fetching first
    or with `ls-remote`, not a possibly stale remote-tracking ref.
 
-**CREATE(repo).** Runs on the first push to `main`.
+**CREATE(repo).** Runs on the first push to `deploy`.
 1. The tree directory MUST NOT exist, or MUST be an empty directory. An empty directory keeps
    its owner and modes, so admins can pre-create the web root.
 2. Clone the bare repo into the tree with a remote named `gitolite`, recursively including
@@ -70,15 +74,15 @@ when the triggering gitolite operation ends.
    DEPLOY must also delete the `.git` gitfiles of newly added submodules.
 4. Run FIX-PERMISSIONS.
 
-**DEPLOY(repo, new).** Runs when a developer's push to `main` has been authorised by
-gitolite, but before `main` is updated in the bare repo (P8; the mechanism is in §2.4).
-1. In the tree: `git fetch gitolite <new>`, then fast-forward `main` to `new`. Every step of
+**DEPLOY(repo, new).** Runs when a developer's push to `deploy` has been authorised by
+gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is in §2.4).
+1. In the tree: `git fetch gitolite <new>`, then fast-forward `deploy` to `new`. Every step of
    DEPLOY names the commit by its **hash** (`new`, `old`), never by a branch name of the bare
-   repo. During DEPLOY, the bare repo's `main` still points to `old`. This is a fast-forward by construction, because SYNC ran under the same lock.
+   repo. During DEPLOY, the bare repo's `deploy` still points to `old`. This is a fast-forward by construction, because SYNC ran under the same lock.
 2. Update **all** submodules, recursively, to exactly the commits that the superproject
    records. Initialise submodules that were newly added. For submodules that were removed,
    delete their files from the tree and their git dirs.
-3. In each submodule, point `main` at the checked-out commit and check `main` out. Earlier
+3. In each submodule, point `deploy` at the checked-out commit and check `deploy` out. Earlier
    (older) commits are allowed; see Q4 in the "Answered" list.
 4. Run FIX-PERMISSIONS.
 5. Run SYNC steps 2 and 3, so that P3 holds after the deploy.
@@ -99,11 +103,11 @@ Each scenario lists the triggers in order:
 **H1. First push of a new repo.**
 1. The admin adds the repo with its `GTF_*` options to `gitolite.conf` and pushes
    `gitolite-admin`.
-2. The developer runs `git push <remote> main`.
+2. The developer runs `git push <remote> deploy`.
 3. PRE_GIT: LOCK, then SYNC (nothing to do: no tree yet).
 4. gitolite authorises the push. Deploy step (§2.4): CREATE from `new`, then DEPLOY
    (DEPLOY steps 1–3 are no-ops right after the clone).
-5. git updates `main`. Result: the tree contains `main`, and the bare repo's `main` equals the
+5. git updates `deploy`. Result: the tree contains `deploy`, and the bare repo's `deploy` equals the
    tree.
 
 **H2. Fetch, server unchanged.** PRE_GIT: LOCK, SYNC (nothing to commit, so the force-push is a
@@ -112,26 +116,26 @@ no-op). git serves the fetch.
 **H3. Fetch, server changed.** PRE_GIT: LOCK, SYNC (a server commit is made and pushed). The
 developer fetches the server commit and sees exactly what changed.
 
-**H4. Push to `main`, server unchanged, fast-forward.** PRE_GIT: LOCK, SYNC (no-op).
-gitolite authorises. Deploy step: DEPLOY. git updates `main`. The developer sees a success
+**H4. Push to `deploy`, server unchanged, fast-forward.** PRE_GIT: LOCK, SYNC (no-op).
+gitolite authorises. Deploy step: DEPLOY. git updates `deploy`. The developer sees a success
 message.
 
-**H5. Push to `main`, server changed.**
+**H5. Push to `deploy`, server changed.**
 1. PRE_GIT: LOCK, SYNC (a server commit is made and pushed).
 2. The developer's push is no longer a fast-forward. Gitolite rejects it, and the developer
    sees git's non-fast-forward error.
 3. The developer fetches (H3), inspects and merges locally, then pushes again (H4).
 
-**H6. Push to `main` that bumps a submodule pointer.**
+**H6. Push to `deploy` that bumps a submodule pointer.**
 1. The developer pushes the submodule repo. It has no `GTF_TREE`, so gitofish does nothing,
-   and the submodule's `main` in gitolite is now ahead of the deployed commit.
+   and the submodule's `deploy` in gitolite is now ahead of the deployed commit.
 2. The developer pushes the superproject. SYNC: the submodule tree is clean and behind its
    bare repo, so nothing is pushed (SYNC 3).
 3. DEPLOY moves the submodule to the new commit. This commit is reachable in the
    submodule's bare repo, because the developer pushed it in step 1.
 
-**H7. Push to a branch other than `main`.** PRE_GIT: LOCK, SYNC (yes, also here, so that the
-developer's view of `main` is never stale). git accepts if `gitolite.conf` allows it. Nothing
+**H7. Push to a branch other than `deploy`.** PRE_GIT: LOCK, SYNC (yes, also here, so that the
+developer's view of `deploy` is never stale). git accepts if `gitolite.conf` allows it. Nothing
 is deployed.
 
 **H8. A push to the `gitolite-admin` repo, or to a repo without `GTF_TREE`.** gitofish does
@@ -147,7 +151,7 @@ until the first operation has finished completely, including DEPLOY.
   hooks.
   - At that point, gitolite's `update` hook (access check, rewind check, VREFs) has already
     passed, the received objects have left quarantine and sit in the bare repo's object
-    store, and `main` is locked but not yet moved. If the hook exits non-zero, git aborts the
+    store, and `deploy` is locked but not yet moved. If the hook exits non-zero, git aborts the
     ref update, and the developer's `git push` exits non-zero.
   - The hook ignores the `committed` and `aborted` states, and transactions caused by the
     file owner's own pushes (loop avoidance).
@@ -165,7 +169,7 @@ until the first operation has finished completely, including DEPLOY.
 - **Prototype (2026-12-08, git 2.56.1, without gitolite, `file://` instead of SSH).** A
   `reference-transaction` hook fetched `new` by id into a separate clone, fast-forwarded it,
   and simulated a failed deploy:
-  - The tree was reset to `old`, and the bare repo's `main` stayed at `old`.
+  - The tree was reset to `old`, and the bare repo's `deploy` stayed at `old`.
   - The developer's `git push` exited with 128 and showed the hook's message, followed by
     `in 'prepared' phase, update aborted by the reference-transaction hook`.
   - The fetch by id also worked without `allowAnySHA1InWant` (protocol v2). We set it anyway

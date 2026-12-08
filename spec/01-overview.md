@@ -20,7 +20,7 @@ an attacker or by an admin editing files by hand.
 
 - The **deployed files are the truth**: after every gitofish operation the bare repo
   mirrors exactly what is on disk, so a fetch shows the developer what is on the server.
-- Developers can only push **fast-forward** updates to `main`.
+- Developers can only push **fast-forward** updates to `deploy`.
 - Before every fetch and push, the server commits any change in the work tree (including in
   submodules) and publishes it in the bare repo. A push that does not contain that commit
   is therefore not a fast-forward, and it is **rejected**.
@@ -50,7 +50,7 @@ anything. gitofish should still make that as hard and as visible as is cheap to 
 | server commit | A commit created by gitofish on the server to record changes in the work tree.  |
 | file owner    | The system user that owns a work tree and runs git in it (`GTF_USER`).          |
 | hosting user  | The system user under which a gitolite instance runs (e.g. `gitcontent`).       |
-| deploy branch | `main`: the one branch of a repo that is deployed to its work tree.              |
+| deploy branch | `deploy`: the one branch of a repo that is deployed to its work tree.              |
 | runtime user  | The user the deployed code runs as (e.g. the php-fpm pool user). It is NOT the file owner, and has minimal rights. |
 | module        | An optional feature of gitofish (web project, etc, user homes, …).              |
 

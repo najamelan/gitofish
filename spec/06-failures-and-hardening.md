@@ -16,7 +16,7 @@ the details go to the log. Q27 asks whether this catalogue is complete and right
 |-----|-------------|--------------------------------------------------------------------------|-------------------|
 | E1  | sync        | The tree does not exist                                                  | Fine before the first push (nothing to sync, P3 trivially holds: the bare repo is empty or not deployed yet). **[open]** Q28: if the tree is missing but has been deployed before, it is an error. |
 | E2  | sync        | The git dir is missing or corrupt, or not a valid clone (§2.4)           | Fail. Needs an admin. |
-| E3  | sync        | `main` is not checked out (other branch, detached HEAD), in the tree or a submodule | Fail. Someone ran git by hand on the server. |
+| E3  | sync        | `deploy` is not checked out (other branch, detached HEAD), in the tree or a submodule | Fail. Someone ran git by hand on the server. |
 | E4  | sync        | A file is not readable by the file owner (fish tests 4 and 6: root-owned, mode 600) | Fail. gitofish cannot record it, so it cannot describe the server. |
 | E5  | sync        | A stale `index.lock` or another git lock                                 | Fail. Q29: should gitofish remove locks older than N minutes? |
 | E6  | sync        | A nested git repo appears in the tree (a directory with its own `.git` that is not a known submodule) | Fail. `git add` would record only a gitlink, so its content would be invisible to the developer. This is a hiding technique. |

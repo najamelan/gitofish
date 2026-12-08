@@ -14,7 +14,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q11.** Post-deploy actions beyond permissions (composer, cache clear, service reload):
   should they be in scope?
 
-## etc and homes
+## etc and homes (later modules)
 
 - **Q14.** Home directories as a module: which users, and are they deployed through the etc
   instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
@@ -23,20 +23,6 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
   server commit, so the developer has to merge them. Is that intended?
 - **Q16.** A bad push to `/etc` can break sudo or sshd. Should `pre-receive` validate such
   files (`visudo -c`, `sshd -t`)?
-
-## Installer
-
-- **Q17.** Installer form: (a) a binary on the dev machine that does everything over SSH; (b)
-  a `curl | sh` script on the server plus a local configurator; (c) both? I recommend (a).
-- **Q18.** Supported distros. Gitolite from the distro package, or a pinned upstream tag?
-- **Q20.** Should gitofish generate or validate the gitolite access rules for managed repos
-  (F-11)?
-- **Q21.** Should install be idempotent so it can be re-run? Upgrade and uninstall: in scope?
-
-## Test environment
-
-- **Q47 (4.3).** Rebuild snapshots automatically, by storing a hash of their inputs, or
-  manually with a command?
 
 ## Deferred to the failure pass (§6)
 
@@ -58,7 +44,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **A3 → P2.** A change is anything git can detect and commit.
 - **B1.** Both gitolite triggers and git hooks are used.
 - **B2.** The commit author is configured up front.
-- **`main` → P1.** The branch is called `main`, not `master`.
+- **Deploy branch → P1.** `GTF_BRANCH`, default `deploy` (not `main`, which people may already use).
 - **Q1 → P1.** Other branches are allowed, governed by `gitolite.conf`, and never deployed.
 - **Q2 → P3.** The deployed files are the truth; force-syncing the bare repo is a feature.
 - **Q3 → P5.** Rights are always limited as much as possible.
@@ -68,6 +54,21 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q8 → CREATE 3.** `REMOVE_DOT_GIT` hides from the code in the tree that it is in a git repo.
 - **Q13.** Separate gitolite instances per hosting user stay.
 - **Q19.** Per-repo config stays as gitolite options.
+- **Q18 → §3.3.2.** Gitolite from GitHub, pinned (`v3.6.15` + commit hash).
+- **Q20 → §3.4.** gitofish manages all access rules.
+- **Q21 → §3.** Re-running the installer, upgrade and uninstall: not for now.
+- **Q17 → §3.** Phase 1: config file + keys up front, as in fish. Phase 2: an interactive
+  installer.
+- **Q48 → §3.1.** The installer runs on the dev machine and does as much as possible over SSH.
+- **Q49 → §3.2.** The configuration is YAML.
+- **Q50 → §3.2.** The installer does not rename the server; the test VM's hostname comes from Vagrant.
+- **Q51 → §3.2.** Modules are optional; phase 1 is `content` only.
+- **Q53 → §3.5.** The server binary is a static musl build.
+- **Q52 → §3.4.** Broken access rules in a `gitolite-admin` push produce a warning, never a
+  rejection.
+- **Q54 → §3.1.** The phase 1 installer is fish; phase 2 is probably Rust.
+- **Q47 → §4.3, `ci/vm.fish`.** Snapshots are rebuilt automatically when a hash of their inputs
+  changes.
 - **Q22 → §4.** The host is the dev machine; one VM is the server.
 - **Q23 → §4.2.** The current Debian stable (13). The box is Q45.
 - **Q41.** Gitolite tests run in the VM, not on the host.

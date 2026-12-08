@@ -54,10 +54,11 @@ iterations never repeat slow steps:
 | `installed` | gitofish installed by the installer with the test configuration | installer run | push-flow (e2e) tests |
 
 - A test run restores the snapshot it starts from.
-- A snapshot is rebuilt when what it depends on changes: `provisioned` when the
-  provisioning changes, and `installed` when the installer or the installed server parts
-  change. **[open]** Q47: automatic (a hash of the inputs is stored with the snapshot) or
-  manual?
+- A snapshot is rebuilt automatically when what it depends on changes. Its name carries a
+  hash of its inputs (`provisioned-<hash>`), which `ci/vm.fish` checks:
+  - `provisioned` depends on every file in `vm/`;
+  - `installed` depends on the installer, the installed server parts and the test
+    configuration.
 - **From scratch:** the same suite also runs from nothing (`vagrant destroy`, `up`, provision,
   install). This MUST always work, but is not needed on every iteration (e.g. before merging
   and before a release).

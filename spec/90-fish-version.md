@@ -2,7 +2,7 @@
 
 **This file only describes existing behaviour; it is not part of the spec.** It
 records what the fish version (`../../gitofish.shell`) does, so that the spec sections can
-refer to it. The fish version uses `master`; the spec uses `main`. "F-n" numbers are findings that we still have to rule on.
+refer to it. The fish version uses `master`; the spec uses `deploy` (P1). "F-n" numbers are findings that we still have to rule on.
 
 Source state: last commit `6b80813` plus uncommitted changes. The last three commits
 already replace the fish logic with calls to the Rust binary
@@ -122,6 +122,12 @@ in the last commit ("Disable etc for now").
   server commits.**
 - etc: `etckeeper init` and an initial commit, then
   `git remote add gitolite gitetc@localhost:etc` and force-push into gitolite.
+
+### Rust remnants
+
+The fish repo's `conf/gitofish.yml` is a broken symlink to the Rust repo's `gitofish.yml`:
+`branch: deploy`, `logfile: /vagrant/gitofish.log`. The Rust port seems to have moved the
+deploy branch to `deploy`. The spec keeps `deploy` as the default (P1).
 
 ## 90.4 Test environment
 

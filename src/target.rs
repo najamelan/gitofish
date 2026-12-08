@@ -1,6 +1,6 @@
 //! A managed repo: everything gitofish needs to know about one tree and its gitolite repo.
 //
-use crate::{ import::*, transport, ServerConfig };
+use crate::{ import::*, permissions::PermissionScript, transport, ServerConfig };
 
 
 /// One managed repo (spec §2.1 P1): a gitolite repo, its deploy branch, and the tree it is deployed to.
@@ -37,6 +37,10 @@ pub struct Target
 	/// (`GTF_REMOVE_DOT_GIT`).
 	//
 	pub remove_dot_git: bool,
+
+	/// The permission script of FIX-PERMISSIONS, run when it exists (spec §2.2, T10).
+	//
+	pub permissions: Option<PermissionScript>,
 
 	/// The repo's lock file (spec §2.4, Q58): `<git_dirs>/<name>.lock`, next to the default git dirs and
 	/// private to the file owner, also when `GTF_GITDIR` puts the git dir elsewhere.
@@ -78,12 +82,13 @@ impl Target
 
 		let target = Self
 		{
-			name          : args.repo.clone()                                              ,
-			tree          : args.tree.clone()                                              ,
-			runtime_group : Some( args.runtime_group.clone() ).filter( |g| !g.is_empty() ) ,
-			remove_dot_git: args.remove_dot_git                                            ,
-			remote_url    : transport::url( &args.repo )                                   ,
-			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )        ,
+			name          : args.repo.clone()                                                           ,
+			tree          : args.tree.clone()                                                           ,
+			runtime_group : Some( args.runtime_group.clone() ).filter( |g| !g.is_empty() )              ,
+			remove_dot_git: args.remove_dot_git                                                         ,
+			remote_url    : transport::url( &args.repo )                                                ,
+			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )                     ,
+			permissions   : Some( PermissionScript::sudo( config.permissions_dir.join( &args.repo ) ) ) ,
 			git_dir ,
 			branch  ,
 		};

@@ -132,8 +132,20 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	checkout( &root.repo, &target.branch, new, mode )?;
 	submodule::align( root, &target.branch, mode, before )?;
 
-	// FIX-PERMISSIONS (step 4): later.
+	let nodes = finish( target )?;
 
+	sync::commit_all( &nodes, &target.branch, identity )?;
+
+	Ok(())
+}
+
+
+
+/// After every change to the tree, deploy or restore: CREATE step 3 (`GTF_REMOVE_DOT_GIT`) and
+/// FIX-PERMISSIONS (CREATE step 4, DEPLOY step 4). Returns the repos of the tree, as they are now.
+//
+fn finish( target: &Target ) -> Result< Vec<Node> >
+{
 	let nodes = submodule::walk( target.open()?, &target.name )?;
 
 
@@ -143,9 +155,9 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	}
 
 
-	sync::commit_all( &nodes, &target.branch, identity )?;
+	if let Some( script ) = &target.permissions { script.run()?; }
 
-	Ok(())
+	Ok( nodes )
 }
 
 
@@ -159,13 +171,7 @@ fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 
 	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
 	submodule::align( root, &target.branch, Mode::Restore, &now )?;
-
-
-	if target.remove_dot_git
-	{
-		submodule::remove_gitfiles( &submodule::walk( target.open()?, &target.name )? )?;
-	}
-
+	finish( target )?;
 
 	Ok(())
 }

@@ -144,6 +144,28 @@ dev -C $work/web/css fetch -q origin
 eq  "the submodule repo has the server commit" ( dev -C $work/web/css log -1 --format=%s origin/deploy ) "SECURITY: New/Modified files appeared on server"
 eq  "the superproject records it" ( dev -C $work/web ls-tree origin/deploy css | string split --fields 3 ' ' | string split \t )[1] ( dev -C $work/web/css rev-parse origin/deploy )
 
+echo "== FIX-PERMISSIONS: the admin's script runs as root through sudo, a failure rejects the push"
+ok  "merge the server commits" dev -C $work/web merge -q --no-edit origin/deploy
+printf '%s\n' '#!/usr/bin/fish --no-config' \
+	"chmod 0600 $T/index.html" \
+	"echo (count \$argv) (id -u) >> /root/permissions.log" \
+	"test -e $T/fail; and exit 1" \
+	true > $work/permissions
+$ssh default sudo install --mode=0700 /dev/stdin /etc/gitofish/permissions/website < $work/permissions
+echo v6 > $work/web/index.html; dev -C $work/web add index.html; dev -C $work/web commit -qm web6
+ok  "push" dev -C $work/web push -q origin deploy
+eq  "tree v6" ( root cat $T/index.html ) v6
+eq  "the script set the mode" ( root stat --format=%a $T/index.html ) 600
+eq  "it ran as root without arguments" ( root tail -n 1 /root/permissions.log ) "0 0"
+echo v7 > $work/web/index.html; touch $work/web/fail; dev -C $work/web add index.html fail; dev -C $work/web commit -qm web7
+nok "a failing script rejects the push" dev -C $work/web push -q origin deploy
+eq  "tree back to v6" ( root cat $T/index.html ) v6
+nok "no fail file" root test -e $T/fail
+eq  "the script ran again after the restore" ( root cat /root/permissions.log | count ) 3
+eq  "the mode is restored too" ( root stat --format=%a $T/index.html ) 600
+dev -C $work/web reset -q --hard HEAD~1
+root rm /etc/gitofish/permissions/website
+
 echo "== the journal has gitofish's log"
 ok  "journal entries" test ( root journalctl -t gitofish --no-pager -o cat | count ) -gt 0
 

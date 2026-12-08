@@ -122,10 +122,20 @@ submodules the failed deploy added are removed, those it removed come back from 
 the failed tree is left as it is, and the push fails.
 
 **FIX-PERMISSIONS(repo).** Restores ownership and modes that git does not track:
-`etckeeper init` for etc, otherwise the configured `GTF_POST_CHECKOUT` script, run as root.
-gitofish does not know about permissions itself. The root-owned script is responsible for
-all of them, including the upload directories that the runtime user may write but must not
-execute.
+`etckeeper init` for etc (later), otherwise the admin's script `/etc/gitofish/permissions/<repo>`
+(T10), when it exists. gitofish does not know about permissions itself. The root-owned script
+is responsible for all of them, including the upload directories that the runtime user may
+write but must not execute.
+- It runs after every change to the tree: after DEPLOY's steps 1–3 (and CREATE), and after the
+  restore of `old`, so `old` gets its permissions back too.
+- As root through `sudo -n`, never waiting for a password; **without arguments** and with the
+  environment cleared (only a fixed `PATH`), from `/`. The sudoers rule allows exactly
+  `<script> ""`.
+- Its stdout and stderr go to gitofish's stderr, which reaches the developer's push output;
+  never stdout, which is the git protocol stream in a gitolite trigger.
+- A script that fails fails the deploy: the tree is restored to `old` (P8), and the script runs
+  again for `old`.
+- Without a script there is nothing to do: with T3's defaults it is often not needed.
 
 ## 2.3 Scenarios
 

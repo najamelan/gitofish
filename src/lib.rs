@@ -32,23 +32,25 @@
 	variant_size_differences      ,
 )]
 
-pub mod cli       ;
-pub mod config    ;
-pub mod deploy    ;
-pub mod lock      ;
-pub mod run       ;
-pub mod submodule ;
-pub mod sync      ;
-pub mod target    ;
-pub mod transport ;
+pub mod cli         ;
+pub mod config      ;
+pub mod deploy      ;
+pub mod lock        ;
+pub mod permissions ;
+pub mod run         ;
+pub mod submodule   ;
+pub mod sync        ;
+pub mod target      ;
+pub mod transport   ;
 
 pub use
 {
-	cli    :: { CliArgs, Command, RepoArgs            } ,
-	config :: { Identity, ServerConfig                } ,
-	deploy :: deploy                                    ,
-	sync   :: { sync, Relation, RepoSync, SyncOutcome } ,
-	target :: Target                                    ,
+	cli         :: { CliArgs, Command, RepoArgs            } ,
+	config      :: { Identity, ServerConfig                } ,
+	deploy      :: deploy                                    ,
+	permissions :: PermissionScript                          ,
+	sync        :: { sync, Relation, RepoSync, SyncOutcome } ,
+	target      :: Target                                    ,
 };
 
 

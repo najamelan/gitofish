@@ -304,6 +304,7 @@ impl Fixture
 			branch        : "deploy".into()                                 ,
 			runtime_group : Some( own_group() )                             ,
 			remove_dot_git: false                                           ,
+			permissions   : None                                            ,
 			remote_url    : transport::url( &name )                         ,
 			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
 			name                                                            ,

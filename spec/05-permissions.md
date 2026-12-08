@@ -216,5 +216,7 @@ through sudo.
 
 ## 5.5 Checked in the VM
 
-T3, T4 and T6 were verified on 2026-12-08 (§91.1). Not checked yet: `GTF_REMOVE_DOT_GIT`
-together with submodules, and the `join-runtime-group` helper.
+T3, T4 and T6 were verified on 2026-12-08 (§91.1). T10 was verified on 2026-12-09 in the push
+flow test (§4.4): the file owner runs `/etc/gitofish/permissions/<repo>` through `sudo -n` as
+root, without arguments. `GTF_REMOVE_DOT_GIT` together with submodules is covered by the L2
+tests (`tests/dot_git.rs`), not yet in the VM. Not checked yet: the `join-runtime-group` helper.

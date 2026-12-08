@@ -1,0 +1,73 @@
+#!/usr/bin/fish --no-config
+#
+# Root helper: add the file owner to the runtime group of a repo (spec §5.4, Q55).
+#
+# The file owner must be in a repo's runtime group to give the tree to that group. It calls this
+# through sudo when it creates a tree whose group it is not in yet.
+#
+# Security: this runs as root on request of the file owner, so it trusts nothing the caller says
+# except which repo it is about:
+#
+# - the group is read from gitolite's configuration of that repo, not taken from the caller;
+# - the group must be in the allowlist /etc/gitofish/runtime-groups (exact names or globs);
+# - groups that grant root-equivalent rights are refused even when allowlisted.
+#
+# Usage: join-runtime-group <repo>
+#
+# Installed by the gitofish installer. Placeholders: @GITOLITE_DIR@, @HOSTING_USER@, @FILE_OWNER@.
+
+function die
+	echo "join-runtime-group: $argv" >&2
+	logger --tag gitofish "join-runtime-group refused: $argv"
+	exit 1
+end
+
+cd /
+
+test (count $argv) -eq 1; or die "usage: join-runtime-group <repo>"
+
+set --local repo $argv[1]
+
+# The same pattern as the installer accepts for repo names: no slashes, no option-like names.
+#
+string match --quiet --regex '^[A-Za-z0-9][A-Za-z0-9._-]*$' -- $repo; or die "invalid repo name '$repo'"
+
+
+# Ask gitolite, as the hosting user who owns its configuration.
+#
+set --local group ( sudo --non-interactive --set-home --user=@HOSTING_USER@ \
+	@GITOLITE_DIR@/src/gitolite git-config $repo gitolite-options.ENV.GTF_RUNTIME_GROUP )
+
+or die "repo '$repo' has no GTF_RUNTIME_GROUP in gitolite"
+
+test (count $group) -eq 1; or die "repo '$repo': ambiguous GTF_RUNTIME_GROUP"
+
+
+# Keep this list in sync with DENIED_GROUPS in installer/lib/config.py.
+#
+set --local denied root sudo wheel adm admin shadow disk kmem tty docker lxd libvirt kvm systemd-journal staff src operator
+
+contains -- $group $denied; and die "group '$group' grants root-equivalent rights, never allowed"
+
+set --local allowed false
+
+for pattern in ( string match --invert --regex '^\s*(#|$)' < /etc/gitofish/runtime-groups )
+
+	string match --quiet -- ( string trim $pattern ) $group; and set allowed true
+
+end
+
+test $allowed = true; or die "group '$group' is not in /etc/gitofish/runtime-groups"
+
+getent group $group > /dev/null; or die "group '$group' does not exist"
+
+
+if contains -- $group ( id --groups --name @FILE_OWNER@ | string split ' ' )
+
+	exit 0
+
+end
+
+usermod --append --groups $group @FILE_OWNER@; or die "usermod failed for group '$group'"
+
+logger --tag gitofish "added @FILE_OWNER@ to group $group for repo $repo"

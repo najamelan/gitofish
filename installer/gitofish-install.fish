@@ -1,0 +1,137 @@
+#!/usr/bin/fish
+#
+# gitofish installer, phase 1 (spec §3): run on the dev machine.
+#
+#   installer/gitofish-install.fish <config.yml>
+#
+# Does as much as possible from here, over SSH, to prepare for the interactive installer of phase 2
+# (spec §3.1, Q48):
+#
+# 1. validate the configuration and the admins' keys locally, before touching the server;
+# 2. make sure the server has fish, which the server side of the installer is written in;
+# 3. upload a stage directory: the configuration as fish variables, the keys, the files to install;
+# 4. run installer/server/install.fish there as root, through sudo;
+# 5. remove the stage directory from the server again.
+#
+# Requirements:
+#
+# - here:   fish, python3 with PyYAML (to read the YAML configuration), ssh, ssh-keygen, tar;
+# - server: SSH access as a user that may run `sudo` without a password (`sudo -n`). Phase 1 can't
+#           ask for a password: sudo runs without a terminal.
+#
+# See installer/example.yml for the configuration.
+
+set --local installer ( realpath ( status dirname ) )
+
+
+function die
+	set_color --bold red
+	echo " ◉ gitofish-install: $argv" >&2
+	set_color normal
+	exit 1
+end
+
+
+if test ( count $argv ) -ne 1; or contains -- $argv[1] -h --help
+
+	sed --quiet '3,22p' ( status filename ) | string replace --regex '^# ?' ''
+	exit 2
+
+end
+
+set --local config_file $argv[1]
+
+for cmd in python3 ssh ssh-keygen tar
+	command --query $cmd; or die "$cmd is required on this machine"
+end
+
+python3 -I -c 'import yaml' 2>/dev/null; or die "python3 needs PyYAML to read the configuration (e.g. package python-yaml)"
+
+
+# 1. Validate. The stage directory is private: it holds the configuration and keys.
+#
+set --local stage ( mktemp --directory --tmpdir gitofish-install.XXXXXX ); or die "mktemp"
+
+function cleanup --on-event fish_exit --inherit-variable stage
+	rm -rf $stage
+end
+
+python3 -I $installer/lib/config.py $config_file > $stage/config.fish; or exit 1
+
+source $stage/config.fish
+
+mkdir $stage/keydir
+
+for i in ( seq ( count $gtf_admin_name ) )
+
+	# One line, a valid public key: gitolite would refuse it later, on the server, with less context.
+	#
+	test ( count ( string match --invert '' < $gtf_admin_key[$i] ) ) -eq 1         ; or die "$gtf_admin_key[$i]: a public key file has exactly one line"
+	ssh-keygen -l -f $gtf_admin_key[$i] > /dev/null 2>&1                           ; or die "$gtf_admin_key[$i]: not a valid ssh public key"
+	string match --quiet --regex 'PRIVATE KEY' < $gtf_admin_key[$i]               ; and die "$gtf_admin_key[$i]: this is a private key"
+
+	cp $gtf_admin_key[$i] $stage/keydir/$gtf_admin_name[$i].pub
+
+end
+
+cp -r $installer/server $installer/files $stage/
+
+if test -n "$gtf_binary"
+	cp $gtf_binary $stage/binary
+end
+
+
+# The ssh command for every step. BatchMode: never hang on a password prompt.
+#
+set --local ssh ssh -o BatchMode=yes
+
+test -n "$gtf_ssh_config"; and set ssh $ssh -F $gtf_ssh_config
+
+set ssh $ssh $gtf_ssh_host
+
+$ssh true; or die "can't reach the server with: $ssh"
+
+$ssh sudo --non-interactive true; or die "the ssh user can't run sudo without a password on the server"
+
+
+# 2. fish on the server. This is the one command that isn't fish: there is no fish yet. The
+#    package manager is detected, like in install.fish.
+#
+# ssh hands the command to the login shell of the ssh user, which may be anything (fish on the test VM),
+# so run sh explicitly. The script has no single quotes: those mean the same in sh and fish.
+#
+set --local bootstrap \
+	"command -v fish >/dev/null && exit 0" \
+	"if command -v apt-get >/dev/null; then" \
+	"  sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -q update >/dev/null &&" \
+	"  sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -q -y install fish >/dev/null" \
+	"elif command -v dnf >/dev/null; then" \
+	"  sudo -n dnf -q -y install fish" \
+	"else" \
+	"  echo no supported package manager found >&2; exit 1" \
+	"fi"
+
+$ssh "sh -c '"( string join \n $bootstrap )"'"
+or die "installing fish on the server failed"
+
+
+# 3. Upload. mktemp on the server gives a directory only the ssh user can read; root reads it
+#    through sudo.
+#
+set --local remote_stage ( $ssh mktemp --directory --tmpdir gitofish-install.XXXXXX ); or die "mktemp on the server"
+
+tar --create --directory=$stage . | $ssh tar --extract --directory=$remote_stage
+or die "uploading to $remote_stage"
+
+
+# 4. Install.
+#
+$ssh sudo --non-interactive fish $remote_stage/server/install.fish $remote_stage
+set --local result $status
+
+
+# 5. The stage holds the configuration: don't leave it behind, also not on failure.
+#
+$ssh rm -rf $remote_stage
+
+exit $result

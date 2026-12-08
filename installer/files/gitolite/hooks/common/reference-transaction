@@ -1,0 +1,28 @@
+#!/usr/bin/fish --no-config
+#
+# git reference-transaction hook: the deploy step (spec P8, §2.4).
+#
+# gitolite links every file of LOCAL_CODE/hooks/common into every repo, so this runs for all of them,
+# as the hosting user, inside git-receive-pack. Only the `prepared` state matters: gitolite's update
+# hook has accepted the push, the refs are locked but not moved yet, and a non-zero exit here aborts
+# the update so that the developer's push fails when the deploy fails.
+#
+# stdin: `<old> <new> <ref>` lines, passed on to the binary unchanged; it picks the deploy branch.
+#
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+
+test "$argv[1]" = prepared; or exit 0
+set --query GL_OPTION_GTF_TREE; or exit 0
+test "$GL_USER" = @FILE_OWNER@; and exit 0
+
+cd /
+
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish deploy \
+	--repo          $GL_REPO                          \
+	--user          $GL_USER                          \
+	--transaction   $GL_TID                           \
+	--tree          $GL_OPTION_GTF_TREE               \
+	--git-dir       "$GL_OPTION_GTF_GITDIR"           \
+	--branch        "$GL_OPTION_GTF_BRANCH"           \
+	--runtime-group "$GL_OPTION_GTF_RUNTIME_GROUP"    \
+	--remove-dot-git "$GL_OPTION_GTF_REMOVE_DOT_GIT"

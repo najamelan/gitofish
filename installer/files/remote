@@ -1,0 +1,26 @@
+#!/usr/bin/fish --no-config
+#
+# The file owner's way into gitolite, without SSH (spec §5.3 T6, §5.4).
+#
+# git runs this as its `core.sshCommand` (with `ssh.variant=ssh`): `remote [options] <host> <command>`.
+# Instead of connecting anywhere, it does what sshd's `command=` in authorized_keys would do: run
+# gitolite-shell as the hosting user, with the file owner's fixed gitolite name. Nothing outside this
+# machine can use it, and there is no key that could be stolen.
+#
+# Installed by the gitofish installer from installer/files/remote. Placeholders filled in at install:
+# @GITOLITE_DIR@, @HOSTING_USER@, @FILE_OWNER@.
+
+# sudo keeps our working directory, which the hosting user usually may not enter (§91 X-8).
+#
+cd /
+
+# gitolite-shell refuses to run unless SSH_CONNECTION is set, as sshd would (§91 X-1). It also ends
+# up in gitolite's log as the origin of the connection.
+#
+set --export SSH_CONNECTION       "127.0.0.1 0 127.0.0.1 0"
+set --export SSH_ORIGINAL_COMMAND $argv[-1]
+
+# The host and the ssh options git passes are ignored on purpose: there is only one gitolite here.
+# GIT_PROTOCOL (protocol v2) passes through sudo, see the sudoers file (§91 X-2).
+#
+exec sudo --non-interactive --user=@HOSTING_USER@ @GITOLITE_DIR@/src/gitolite-shell @FILE_OWNER@

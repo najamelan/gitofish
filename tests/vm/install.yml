@@ -1,0 +1,24 @@
+# Configuration the VM tests install with (ci/vm.fish installed). tests/vm/install-checks.fish
+# hardcodes what it expects from this file: change both together.
+#
+# vm/.state/ is written by ci/vm.fish: the ssh config for the VM and the admin key of this run.
+
+server:
+
+  host:       default
+  ssh_config: ../../vm/.state/ssh_config
+
+content:
+
+  admins:
+
+    - name: admin
+      key:  ../../vm/.state/admin.pub
+
+  repos:
+
+    - name:          website
+      runtime_group: www-data
+
+    - name:   css
+      deploy: false

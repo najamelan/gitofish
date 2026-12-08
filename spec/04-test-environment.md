@@ -65,7 +65,27 @@ iterations never repeat slow steps:
 
 ## 4.4 Test driver
 
-All layers are Rust tests in the `gitofish` crate. L3 (end-to-end) tests are opt-in
-(`#[ignore]`, or behind a cargo feature) and are driven entirely from the host:
-- the developer side is real `git push`/`git fetch` on the host, against the VM;
-- server-side setup and checks are SSH commands into the VM (`stat`, `sudo -u … test -r`, …).
+**The language of a test follows what it tests.** Tests of Rust code are Rust tests; checks
+that files, users, modes and configuration are in place are fish scripts, like the installer
+that puts them there.
+
+- **L1, L2:** Rust tests in the `gitofish` crate.
+- **Installer checks:** `ci/vm.fish test-install` restores (or builds) the `installed`
+  snapshot and runs `tests/vm/install-checks.fish`, which:
+  - uploads `tests/vm/install-checks-server.fish` and runs it as root in the VM: packages,
+    gitolite's commit, modes and owners of every path in §5.4, users and groups, sudoers (what
+    each user may and may not run, checked with `sudo --list`), the rc as gitolite reads it
+    (`query-rc`), the access rules (`gitolite access`), the `GTF_*` options, `HEAD`, the hook
+    links, the remote wrapper, and `join-runtime-group`;
+  - then checks from the host, as the developer: over real SSH with the admin key, clone
+    gitolite-admin, and see that git operations on a managed repo reach the gitofish binary.
+  The expected values are written out in the checks, from the test configuration and the spec,
+  not read from the installer: the checks are an independent description of the result.
+  Output: one `PASS`/`FAIL` line per check; the exit status is the number of failures.
+- **Push-flow (e2e) tests:** L3, from the `installed` snapshot. They are driven from the host:
+  the developer side is real `git push`/`git fetch` on the host, against the VM; server-side
+  setup and checks are SSH commands into the VM. Whether they are Rust or fish is decided when
+  they are written, by the same rule.
+- `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
+  `git`: the developer `admin` talking to gitolite) and the admin key of the current
+  `installed` snapshot. The key is generated when that snapshot is built, never committed.

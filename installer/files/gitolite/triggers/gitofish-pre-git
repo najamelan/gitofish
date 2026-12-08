@@ -1,0 +1,37 @@
+#!/usr/bin/fish --no-config
+#
+# gitolite PRE_GIT trigger (spec §2.2): runs before every git operation, after gitolite's first
+# access check. gitolite calls it as the hosting user with:
+#
+#   PRE_GIT <repo> <user> <R|W> any <git-upload-pack|git-receive-pack|git-upload-archive>
+#
+# It only hands over to the gitofish binary, as the file owner. The binary takes the lock and runs
+# SYNC. The command line of the binary is provisional until the Rust port defines it.
+#
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+
+# A repo without a tree is not managed (P1), e.g. a repo only used as submodule.
+#
+set --query GL_OPTION_GTF_TREE; or exit 0
+
+# Loop avoidance: the file owner's own fetches and pushes (SYNC, DEPLOY) also pass through gitolite
+# under its fixed gitolite name. They happen inside an operation that already holds the lock.
+#
+test "$GL_USER" = @FILE_OWNER@; and exit 0
+
+# sudo resets the environment, so everything goes as arguments (spec §5.3 T1). And it keeps our
+# working directory, which the file owner may not enter (§91 X-8).
+#
+cd /
+
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish pre-git \
+	--repo          $GL_REPO                          \
+	--user          $GL_USER                          \
+	--access        $argv[4]                          \
+	--verb          $argv[6]                          \
+	--transaction   $GL_TID                           \
+	--tree          $GL_OPTION_GTF_TREE               \
+	--git-dir       "$GL_OPTION_GTF_GITDIR"           \
+	--branch        "$GL_OPTION_GTF_BRANCH"           \
+	--runtime-group "$GL_OPTION_GTF_RUNTIME_GROUP"    \
+	--remove-dot-git "$GL_OPTION_GTF_REMOVE_DOT_GIT"

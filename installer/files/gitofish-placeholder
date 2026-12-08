@@ -1,0 +1,11 @@
+#!/usr/bin/fish --no-config
+#
+# Placeholder for the gitofish server binary, installed when the configuration names no binary.
+#
+# The hooks and triggers call the binary for every git operation on a managed repo. Until the Rust
+# binary exists, this refuses all of them: refusing is safe, letting a push through without the
+# server sync would not be (spec P6, fail closed).
+#
+echo "gitofish: the gitofish server binary is not installed yet, refusing '$argv[1]'" >&2
+logger --tag gitofish "placeholder binary refused: $argv"
+exit 1

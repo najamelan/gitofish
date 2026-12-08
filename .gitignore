@@ -8,3 +8,5 @@
 
 # Vagrant state of the test VM
 /vm/.vagrant/
+/vm/.state/
+__pycache__/

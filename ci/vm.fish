@@ -2,24 +2,48 @@
 #
 # Manage the test VM and its snapshots. See spec/04-test-environment.md §4.3.
 #
-# Usage: ci/vm.fish provisioned   # make sure the VM runs in the `provisioned` state
-#        ci/vm.fish status        # show the VM and its snapshots
-#        ci/vm.fish destroy       # remove the VM entirely (from scratch next time)
+# Usage: ci/vm.fish provisioned    # make sure the VM runs in the `provisioned` state (fresh server)
+#        ci/vm.fish installed      # make sure the VM runs in the `installed` state (gitofish installed)
+#        ci/vm.fish test-install   # `installed`, then run the install checks (tests/vm/install-checks.fish)
+#        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
+#        ci/vm.fish status         # show the VM and its snapshots
+#        ci/vm.fish destroy        # remove the VM entirely (from scratch next time)
 #
-# Snapshots are named after the hash of their inputs, e.g. `provisioned-1a2b3c4d`.
-# When the inputs change, the VM is rebuilt from scratch and a new snapshot is saved.
+# Snapshots are named after a hash of their inputs, e.g. `provisioned-1a2b3c4d`. When an input changes,
+# the stage is rebuilt and a new snapshot is saved:
 #
+# - provisioned: every file in vm/. Rebuilding it destroys the VM, so all snapshots go with it.
+# - installed:   the provisioned snapshot it starts from, installer/, tests/vm/install.yml.
+#
+# vm/.state/ (not in git) holds what the host needs to talk to the VM: the ssh config, and the admin key
+# of the current `installed` snapshot. The key is generated when that snapshot is built, so it never
+# leaves this machine and every installation gets its own.
+
 set --local repo ( realpath ( status dirname )/.. )
 
 set --export VAGRANT_CWD $repo/vm
 
+set --global state $repo/vm/.state
 
-# Hash of the files a stage depends on.
+
+# Hash of the files a stage depends on, plus any extra strings (e.g. the name of the snapshot it
+# starts from).
 #
 function inputs_hash --argument-names repo
 
 	pushd $repo
-		sha256sum $argv[2..] | sha256sum | string sub --length 8
+		begin
+			sha256sum $argv[2..]
+		end | sha256sum | string sub --length 8
+	popd
+
+end
+
+
+function files_under --argument-names repo dir
+
+	pushd $repo
+		find $dir -type f -not -path 'vm/.vagrant/*' -not -path 'vm/.state/*' | sort
 	popd
 
 end
@@ -41,22 +65,47 @@ function vm_exists
 end
 
 
+# The ssh config for the host: `default` is the vagrant user (sudo), `git` is the admin developer,
+# talking to gitolite on the same forwarded port.
+#
+function ssh_config
+
+	mkdir -p $state; chmod 0700 $state
+
+	set --local config ( vagrant ssh-config ); or return 1
+
+	set --local host_ip  ( string match --regex --groups-only '^\s*HostName\s+(\S+)' -- $config )
+	set --local port     ( string match --regex --groups-only '^\s*Port\s+(\S+)'     -- $config )
+
+	printf '%s\n' $config \
+		"" \
+		"Host git" \
+		"  HostName $host_ip" \
+		"  Port $port" \
+		"  User gitcontent" \
+		"  IdentityFile $state/admin" \
+		"  IdentitiesOnly yes" \
+		"  StrictHostKeyChecking no" \
+		"  UserKnownHostsFile /dev/null" \
+		"  LogLevel ERROR" > $state/ssh_config
+
+end
+
+
 function provisioned --argument-names repo
 
-	# Every file in vm/ is an input, except vagrant's own state.
-	#
-	set --local inputs ( pushd $repo; find vm -type f -not -path 'vm/.vagrant/*' | sort; popd )
-	set --local name   provisioned-( inputs_hash $repo $inputs )
+	set --global provisioned_name provisioned-( inputs_hash $repo ( files_under $repo vm ) )
 
-	if vm_exists; and contains -- $name ( snapshots )
+	if vm_exists; and contains -- $provisioned_name ( snapshots )
 
-		echo "Restoring snapshot $name"
-		vagrant snapshot restore --no-provision $name
+		echo "Restoring snapshot $provisioned_name"
+		vagrant snapshot restore --no-provision $provisioned_name; or return 1
+		ssh_config
 		return
 
 	end
 
-	echo "No snapshot $name, building it from scratch."
+	echo "No snapshot $provisioned_name, building it from scratch."
 
 	vagrant destroy --force   ; or return 1
 	vagrant up --provision    ; or return 1
@@ -65,20 +114,66 @@ function provisioned --argument-names repo
 	#
 	vagrant reload            ; or return 1
 
-	vagrant snapshot save $name
+	vagrant snapshot save $provisioned_name; or return 1
+
+	ssh_config
+
+end
+
+
+function installed --argument-names repo
+
+	# Make sure the provisioned snapshot is current first: installed depends on it.
+	#
+	set --global provisioned_name provisioned-( inputs_hash $repo ( files_under $repo vm ) )
+
+	set --local inputs ( files_under $repo installer ) tests/vm/install.yml
+	set --local name   installed-( begin; echo $provisioned_name; inputs_hash $repo $inputs; end | string join - | sha256sum | string sub --length 8 )
+
+	if test -f $state/admin.snapshot; and test ( cat $state/admin.snapshot ) = $name; and vm_exists; and contains -- $name ( snapshots )
+
+		echo "Restoring snapshot $name"
+		vagrant snapshot restore --no-provision $name; or return 1
+		ssh_config
+		return
+
+	end
+
+	echo "No snapshot $name (or no admin key for it), building it."
+
+	provisioned $repo; or return 1
+
+	# A fresh admin key for this installation.
+	#
+	rm -f $state/admin $state/admin.pub $state/admin.snapshot
+	ssh-keygen -q -t ed25519 -N "" -C "admin@gitofish-test" -f $state/admin; or return 1
+
+	$repo/installer/gitofish-install.fish $repo/tests/vm/install.yml; or return 1
+
+	# Remove older installed snapshots: they belong to keys we no longer have.
+	#
+	for old in ( snapshots | string match 'installed-*' )
+		vagrant snapshot delete $old
+	end
+
+	vagrant snapshot save $name; or return 1
+	echo $name > $state/admin.snapshot
 
 end
 
 
 switch "$argv[1]"
 
-	case provisioned; provisioned $repo
-	case status     ; vagrant status; snapshots
-	case destroy    ; vagrant destroy --force
+	case provisioned ; provisioned $repo
+	case installed   ; installed   $repo
+	case test-install; installed   $repo; and $repo/tests/vm/install-checks.fish
+	case ssh-config  ; ssh_config
+	case status      ; vagrant status; snapshots
+	case destroy     ; vagrant destroy --force
 
 	case '*'
 
-		sed -n '3,7p' ( status filename )
+		sed -n '5,10p' ( status filename )
 		exit 1
 
 end

@@ -1,0 +1,97 @@
+# Example configuration of the gitofish installer, phase 1 (spec §3.2).
+#
+#   installer/gitofish-install.fish installer/example.yml
+#
+# Every key is shown. Keys marked "default" can be left out; the value shown is the default.
+# Relative file paths are relative to this file.
+
+
+# How to reach the server: an ssh host, as you would pass it to `ssh`. The ssh user must be able to
+# run sudo without a password.
+#
+server:
+
+  host: admin@server.example.org
+
+  # Optional ssh config file to use instead of ~/.ssh/config.
+  #
+  # ssh_config: ssh_config
+
+  # The host name used in the default email of server commits. Default: the server's hostname.
+  # The installer never renames the server.
+  #
+  # host_name: server.example.org
+
+
+# The gitofish server binary (a static build, spec §3.5). Default: none, which installs a placeholder
+# that refuses every git operation on managed repos, until the binary is installed.
+#
+# binary: ../target/x86_64-unknown-linux-musl/release/gitofish
+
+
+# Where things go on the server (spec §5.4). Default:
+#
+# paths:
+#   gitolite: /usr/local/lib/gitolite    # gitolite itself, pinned by the installer
+#   gitofish: /usr/local/lib/gitofish    # the binary, its helpers, gitolite's LOCAL_CODE
+#   bin:      /usr/local/bin             # symlink to gitolite
+#   git_dirs: /var/lib/gitofish          # the git dirs of the trees, private to the file owner
+#   trees:    /srv/gitofish              # the default parent of the trees
+
+
+# Groups the installer creates. Default:
+#
+# groups:
+#   gitolite: gitolite     # may run gitolite: the hosting users
+#   gitofish: gitofish     # may run gitofish: the file owner
+
+
+# Groups the file owner may join so it can give a tree to the runtime user (exact names or globs,
+# spec §5.4). Groups with root-equivalent rights (sudo, disk, docker, …) are always refused.
+# Default:
+#
+# runtime_groups: [ www-data, web-* ]
+
+
+# The content module: websites and other projects (the only module of phase 1).
+#
+content:
+
+  # Default: gitcontent, /home/gitcontent, content.
+  #
+  # hosting_user: gitcontent        # runs this gitolite instance
+  # hosting_home: /home/gitcontent
+  # file_owner:   content           # owns the trees and git dirs; also its fixed gitolite name
+
+  # The author of server commits. Default: the file owner, <file owner>@<host name>.
+  #
+  # identity:
+  #   name:  content
+  #   email: content@server.example.org
+
+  # Developers with full rights in gitolite-admin, and the developer rights of spec §3.4 on the repos.
+  # At least one. `key` is their ssh public key.
+  #
+  admins:
+
+    - name: alice
+      key:  ~/.ssh/id_ed25519.pub
+
+  # The repos created at install. More can be added later in gitolite-admin.
+  #
+  repos:
+
+    - name:          website
+      runtime_group: www-data          # required: the group of the user that runs the code
+
+      # Default: <paths.trees>/<name>, <paths.git_dirs>/<name>.git, deploy, false.
+      #
+      # tree:           /srv/gitofish/website
+      # git_dir:        /var/lib/gitofish/website.git
+      # branch:         deploy
+      # remove_dot_git: false          # delete the .git file in the tree (spec §2.2 CREATE)
+
+    # A repo used only as a submodule of a deployed repo: the access rules, but no tree.
+    #
+    - name:   css
+      deploy: false

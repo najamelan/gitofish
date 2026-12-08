@@ -4,12 +4,12 @@
 //! push, the pushed objects are in the bare repo, but its deploy branch still points to `old`. An
 //! error here fails the developer's push, so the tree and the bare repo stay in step.
 //
-use crate::{ import::*, sync, Identity, Target, REMOTE };
+use crate::{ import::*, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
 
 
 
-/// Deploy `new` to the tree of `target`. `old` is the commit the bare repo's deploy branch points to,
-/// or zero on the first push.
+/// Deploy `new` to the tree of `target`, with all its submodules. `old` is the commit the bare repo's
+/// deploy branch points to, or zero on the first push.
 ///
 /// Every step names commits by hash, never by a branch of the bare repo: during the deploy, the bare
 /// repo's branch still points to `old`.
@@ -24,61 +24,73 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 		false => create( target )? ,
 	};
 
+	let root = Node
+	{
+		repo                       ,
+		path : String::new()       ,
+		label: target.name.clone() ,
+	};
+
 	// A tree whose deploy branch has no commit yet: created just now, or by a first deploy that failed.
 	// There is nothing to keep or to restore.
 	//
-	let fresh = repo.find_reference( &target.branch_ref() ).is_err();
+	let fresh = root.repo.find_reference( &target.branch_ref() ).is_err();
 
 
 	if !fresh
 	{
-		check_at_old( &repo, target, old )?;
+		check_at_old( &root.repo, target, old )?;
 
 		// The runtime user isn't held by gitofish's lock: files may have changed since SYNC ran in
-		// PRE_GIT. Commit them and refuse the push, as in H5: POST_GIT pushes the server commit, and the
-		// developer fetches and merges it. Deploying over them would lose them.
+		// PRE_GIT, in any repo of the tree. Commit them and refuse the push, as in H5: POST_GIT pushes
+		// the server commits, and the developer fetches and merges them. Deploying over them would lose
+		// them.
 		//
-		if let Some( commit ) = sync::commit_changes( &repo, target, identity )?
+		let nodes = submodule::walk( target.open()?, &target.name )?;
+
+		if sync::commit_all( &nodes, &target.branch, identity )?.iter().any( Option::is_some )
 		{
-			bail!( "files changed on the server during the push, committed as {commit}: fetch, merge and push again" );
+			bail!( "files changed on the server during the push and are committed now: fetch, merge and push again" );
 		}
 	}
 
 
-	sync::fetch_commit( &repo, target, new )?;
+	sync::fetch_commit( &root, new )?;
 
 
-	if !fresh && !repo.graph_descendant_of( new, old )?
+	if !fresh && !root.repo.graph_descendant_of( new, old )?
 	{
 		bail!( "{new} is not a fast-forward of {old}: refusing to deploy it" );
 	}
 
 
+	// The submodules of old: those new no longer has are removed.
+	//
+	let before = submodule::list( &root.repo )?;
+
+
 	// From the first change to the tree on, any error restores old (§91 X-15).
 	//
-	let result = apply( &repo, target, identity, new, fresh );
+	let Err( error ) = apply( &root, target, identity, new, fresh, &before )
 
-
-	if let Err( error ) = result
+	else
 	{
-		if fresh
-		{
-			return Err( error.context( format!( "deploying {new} to a new tree (left as it is)" ) ) );
-		}
+		info!( "{}: deployed {new}", target.name );
+		return Ok(());
+	};
 
 
-		return match checkout( &repo, target, old, Mode::Restore )
-		{
-			Ok(()) => Err( error.context( format!( "deploying {new}, the tree is restored to {old}" ) ) ),
-
-			Err( undo ) => Err( error.context( format!( "deploying {new}, and restoring the tree to {old} failed too: {undo:#}" ) ) )
-		};
+	if fresh
+	{
+		return Err( error.context( format!( "deploying {new} to a new tree (left as it is)" ) ) );
 	}
 
 
-	info!( "{}: deployed {new}", target.name );
-
-	Ok(())
+	match restore( &root, target, old )
+	{
+		Ok ( ()   ) => Err( error.context( format!( "deploying {new}, the tree is restored to {old}"                        ) ) ) ,
+		Err( undo ) => Err( error.context( format!( "deploying {new}, and restoring the tree to {old} failed too: {undo:#}" ) ) ) ,
+	}
 }
 
 
@@ -106,26 +118,37 @@ fn check_at_old( repo: &Repository, target: &Target, old: Oid ) -> Result<()>
 
 
 
-/// The deploy steps that change the tree: DEPLOY steps 1–5, without the push of SYNC step 3.
+/// The deploy steps that change the tree: DEPLOY steps 1–3 and 5, without the push of SYNC step 3.
 ///
 /// That push can't happen here: the bare repo's deploy branch is locked by the transaction this hook
 /// runs in. A commit made in step 5 is pushed by SYNC in the POST_GIT trigger, under the same lock.
 //
-fn apply( repo: &Repository, target: &Target, identity: &Identity, new: Oid, fresh: bool ) -> Result<()>
+fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bool, before: &[submodule::Sub] )
+
+	-> Result<()>
 {
-	checkout
-	(
-		repo                                           ,
-		target                                         ,
-		new                                            ,
-		if fresh { Mode::Fresh } else { Mode::Deploy } ,
-	)?;
+	let mode = if fresh { Mode::Fresh } else { Mode::Deploy };
 
-	// Submodules (step 2, 3), FIX-PERMISSIONS (step 4) and GTF_REMOVE_DOT_GIT: later.
+	checkout( &root.repo, &target.branch, new, mode )?;
+	submodule::align( root, &target.branch, mode, before )?;
 
-	sync::commit_changes( repo, target, identity )?;
+	// FIX-PERMISSIONS (step 4) and GTF_REMOVE_DOT_GIT: later.
+
+	sync::commit_all( &submodule::walk( target.open()?, &target.name )?, &target.branch, identity )?;
 
 	Ok(())
+}
+
+
+/// Back to `old`, submodules included: those the failed deploy added are removed, those it removed come
+/// back from gitolite.
+//
+fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
+{
+	let now = submodule::list( &root.repo ).unwrap_or_default();
+
+	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
+	submodule::align( root, &target.branch, Mode::Restore, &now )
 }
 
 
@@ -134,14 +157,14 @@ fn apply( repo: &Repository, target: &Target, identity: &Identity, new: Oid, fre
 //
 #[ derive( Debug, Clone, Copy, PartialEq, Eq ) ]
 //
-enum Mode
+pub(crate) enum Mode
 {
 	/// A deploy over a synced tree: never overwrite a change that isn't committed. Such a change
 	/// appeared after SYNC; the checkout fails, and with it the push.
 	//
 	Deploy,
 
-	/// A tree without commits: whatever is in it came from a failed first deploy. Overwrite.
+	/// A repo without commits: whatever is in it came from a failed first deploy. Overwrite.
 	//
 	Fresh,
 
@@ -154,10 +177,11 @@ enum Mode
 
 /// Check out `oid` and point the deploy branch at it, with HEAD on the deploy branch.
 //
-fn checkout( repo: &Repository, target: &Target, oid: Oid, mode: Mode ) -> Result<()>
+pub(crate) fn checkout( repo: &Repository, branch: &str, oid: Oid, mode: Mode ) -> Result<()>
 {
 	let commit      = repo.find_commit(oid)?;
 	let mut builder = CheckoutBuilder::new();
+	let branch_ref  = format!( "refs/heads/{branch}" );
 
 
 	match mode
@@ -182,13 +206,13 @@ fn checkout( repo: &Repository, target: &Target, oid: Oid, mode: Mode ) -> Resul
 	repo
 
 		.checkout_tree( commit.as_object(), Some( &mut builder ) )
-		.with_context( || format!( "checking out {oid} in {}", target.tree.display() ) )?;
+		.with_context( || format!( "checking out {oid} in {}", repo.workdir().unwrap_or( repo.path() ).display() ) )?;
 
 
 	// `Repository::branch( …, force )` refuses to move the branch HEAD is on; a reference can (§91 X-14).
 	//
-	repo.reference( &target.branch_ref(), oid, true, "gitofish: deploy" )?;
-	repo.set_head( &target.branch_ref() )?;
+	repo.reference( &branch_ref, oid, true, "gitofish: deploy" )?;
+	repo.set_head( &branch_ref )?;
 
 	Ok(())
 }

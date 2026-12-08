@@ -40,8 +40,8 @@ fn sync_without_tree()
 	let f       = Fixture::new();
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.committed, None );
-	assert_eq!( outcome.relation, None );
+	assert_eq!( outcome.committed(), None );
+	assert_eq!( outcome.relation(), None );
 	assert!( !f.target.tree.exists() );
 }
 
@@ -130,9 +130,9 @@ fn sync_unchanged()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.committed, None                    );
-	assert_eq!( outcome.relation , Some( Relation::Equal ) );
-	assert_eq!( f.bare_deploy()  , Some( c1              ) );
+	assert_eq!( outcome.committed(), None                    );
+	assert_eq!( outcome.relation() , Some( Relation::Equal ) );
+	assert_eq!( f.bare_deploy()    , Some( c1              ) );
 }
 
 
@@ -151,11 +151,11 @@ fn sync_commits_and_pushes_server_changes()
 	fs::remove_file( f.path("gone.txt") ).expect( "rm" );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
-	let commit  = outcome.committed.expect( "a server commit" );
+	let commit  = outcome.committed().expect( "a server commit" );
 
-	assert_eq!( outcome.relation, Some( Relation::Ahead ) );
-	assert_eq!( f.bare_deploy() , Some( commit          ) );
-	assert_eq!( f.tree_deploy() , commit                  );
+	assert_eq!( outcome.relation(), Some( Relation::Ahead ) );
+	assert_eq!( f.bare_deploy()   , Some( commit          ) );
+	assert_eq!( f.tree_deploy()   , commit                  );
 
 	let repo = f.target.open().expect( "open" );
 	let c    = repo.find_commit( commit ).expect( "commit" );
@@ -174,8 +174,8 @@ fn sync_commits_and_pushes_server_changes()
 	//
 	let again = sync( &f.target, &identity() ).expect( "sync again" );
 
-	assert_eq!( again.committed, None                  );
-	assert_eq!( again.relation , Some(Relation::Equal) );
+	assert_eq!( again.committed(), None                  );
+	assert_eq!( again.relation() , Some(Relation::Equal) );
 }
 
 
@@ -194,7 +194,7 @@ fn sync_ignores_ignored_files()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.committed, None );
+	assert_eq!( outcome.committed(), None );
 }
 
 
@@ -220,8 +220,8 @@ fn deploy_fast_forward()
 
 	let outcome = sync( &f.target, &identity() ).expect( "post-git sync" );
 
-	assert_eq!( outcome.committed, None                  );
-	assert_eq!( outcome.relation , Some(Relation::Equal) );
+	assert_eq!( outcome.committed(), None                  );
+	assert_eq!( outcome.relation() , Some(Relation::Equal) );
 }
 
 
@@ -250,7 +250,7 @@ fn deploy_refuses_late_server_changes()
 	//
 	let outcome = sync( &f.target, &identity() ).expect( "post-git sync" );
 
-	assert_eq!( outcome.relation, Some(Relation::Ahead) );
+	assert_eq!( outcome.relation(), Some(Relation::Ahead) );
 	assert_eq!( f.bare_deploy(), Some( f.tree_deploy() ) );
 	assert_ne!( f.tree_deploy(), c1 );
 }
@@ -289,8 +289,8 @@ fn failed_deploy_restores_old()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.committed, None                  );
-	assert_eq!( outcome.relation , Some(Relation::Equal) );
+	assert_eq!( outcome.committed(), None                  );
+	assert_eq!( outcome.relation() , Some(Relation::Equal) );
 }
 
 
@@ -328,9 +328,9 @@ fn sync_behind_pushes_nothing()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.relation, Some( Relation::Behind ) );
-	assert_eq!( f.bare_deploy() , Some( c2               ) );
-	assert_eq!( f.tree_deploy() , c1                       );
+	assert_eq!( outcome.relation(), Some( Relation::Behind ) );
+	assert_eq!( f.bare_deploy()   , Some( c2               ) );
+	assert_eq!( f.tree_deploy()   , c1                       );
 }
 
 
@@ -350,7 +350,7 @@ fn sync_diverged_force_pushes()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.relation                 , Some( Relation::Diverged ) );
+	assert_eq!( outcome.relation()               , Some( Relation::Diverged ) );
 	assert_eq!( f.bare_deploy()                  , Some( f.tree_deploy()    ) );
 	assert_eq!( f.read( "index.html" ).as_deref(), Some( "server change"    ) );
 }

@@ -100,13 +100,16 @@ impl SmartSubtransport for Gitolite
 
 		check_repo_name( repo ).map_err( |e| Error::from_str( &e.to_string() ) )?;
 
+
 		let verb = match action
 		{
 			Service::UploadPackLs  |
 			Service::UploadPack   => "git-upload-pack",
+
 			Service::ReceivePackLs  |
 			Service::ReceivePack   => "git-receive-pack"
 		};
+
 
 		let wrapper = WRAPPER.get().ok_or_else( || Error::from_str( "gitofish transport: not registered" ) )?;
 

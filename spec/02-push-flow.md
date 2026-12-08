@@ -84,7 +84,7 @@ when the triggering gitolite operation ends.
 **DEPLOY(repo, new).** Runs when a developer's push to `deploy` has been authorised by
 gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is in §2.4).
 0. Check that the tree's `deploy` is at `old`; anything else fails the push (P6). Then run SYNC
-   step 2: the runtime user is not held by the lock, so files may have changed since PRE_GIT's
+   step 2, in every repo of the tree: the runtime user is not held by the lock, so files may have changed since PRE_GIT's
    SYNC. If a server commit is made, **fail the push**, as in H5: POST_GIT's SYNC pushes the server
    commit, and the developer fetches and merges it. Deploying over the changes would lose them.
 1. In the tree: `git fetch gitolite <new>`, then fast-forward `deploy` to `new`. Every step of
@@ -93,6 +93,17 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
 2. Update **all** submodules, recursively, to exactly the commits that the superproject
    records. Initialise submodules that were newly added. For submodules that were removed,
    delete their files from the tree and their git dirs.
+   - A submodule's git dir is `<parent git dir>/modules/<name>`. gitofish opens it there, with the
+     work tree set explicitly, never through the `.git` gitfile in the tree (which
+     `GTF_REMOVE_DOT_GIT` deletes).
+   - A new submodule is created like CREATE, not cloned: init its git dir, add the remote
+     `gitolite`, **fetch the recorded commit by hash** and check it out. The commit need not be on
+     any branch of the submodule's repo.
+   - **The submodule URL must resolve to `gitofish://gitolite/<repo>`** (a relative URL like
+     `../css`). Anything else in `.gitmodules` (a path on the server, another host) fails the
+     deploy: the file owner only ever fetches through gitolite.
+   - Submodule names and paths must be relative paths without `..`: gitofish creates and deletes
+     directories by them.
 3. In each submodule, point `deploy` at the checked-out commit and check `deploy` out. Earlier
    (older) commits are allowed; see Q4 in the "Answered" list.
 4. Run FIX-PERMISSIONS.
@@ -101,7 +112,8 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
    commit made here, under the same lock, so that P3 holds after the operation.
 
 **From the first change to the tree on (step 1's checkout), any error restores the tree and
-its submodules to `old`** and fails the push (P8, X-15). On the first push there is no `old`:
+its submodules to `old`** and fails the push (P8, X-15). The restore uses step 2 with `old`:
+submodules the failed deploy added are removed, those it removed come back from gitolite. On the first push there is no `old`:
 the failed tree is left as it is, and the push fails.
 
 **FIX-PERMISSIONS(repo).** Restores ownership and modes that git does not track:

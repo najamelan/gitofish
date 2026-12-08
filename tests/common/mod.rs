@@ -123,52 +123,177 @@ pub fn identity() -> Identity
 }
 
 
+/// A bare repo served by the test transport, like a gitolite repo. Stops being served on drop.
+//
+pub struct Served
+{
+	/// Its name in `gitofish://gitolite/<name>` URLs.
+	//
+	pub name: String,
+
+	/// The repo.
+	//
+	pub repo: Repository,
+}
+
+
+
+impl Served
+{
+	/// A fresh bare repo in `dir`, with HEAD on `deploy` and `allowAnySHA1InWant` (as the installer
+	/// sets them). Its name is `<base>-<n>`: unique, as all tests of a process share the transport.
+	//
+	pub fn new( base: &str, dir: &Path ) -> Self
+	{
+		static COUNT: AtomicUsize = AtomicUsize::new(0);
+
+		let name = format!( "{base}-{}", COUNT.fetch_add( 1, Ordering::Relaxed ) );
+		let repo = Repository::init_bare( dir.join( format!( "{name}.git" ) ) ).expect( "init bare" );
+
+		repo.set_head( "refs/heads/deploy" ).expect( "HEAD → deploy" );
+		repo.config().expect( "config" ).set_bool( "uploadpack.allowAnySHA1InWant", true ).expect( "allowAnySHA1InWant" );
+
+		std::os::unix::fs::symlink( repo.path(), served().join( format!( "{name}.git" ) ) ).expect( "serve bare" );
+
+		Self { name, repo }
+	}
+
+
+	/// A developer commit in this repo's object store, not on any branch: what the deploy hook sees
+	/// during a push. See [`commit_in`].
+	//
+	pub fn commit( &self, parents: &[Oid], files: &[(&str, &str)], submodules: &[(&str, Oid)] ) -> Oid
+	{
+		commit_in( &self.repo, parents, files, submodules )
+	}
+
+
+	/// Move the deploy branch, as a developer's push does.
+	//
+	pub fn move_deploy( &self, to: Oid )
+	{
+		self.repo.reference( "refs/heads/deploy", to, true, "test: push" ).expect( "move deploy" );
+	}
+
+
+	/// The deploy branch.
+	//
+	pub fn deploy( &self ) -> Option<Oid>
+	{
+		self.repo.refname_to_id( "refs/heads/deploy" ).ok()
+	}
+}
+
+
+
+impl Drop for Served
+{
+	fn drop( &mut self )
+	{
+		let _ = fs::remove_file( served().join( format!( "{}.git", self.name ) ) );
+	}
+}
+
+
+
+/// A commit in `repo`'s object store, on no branch. `files` and `submodules` (path and commit) make up
+/// the whole tree.
+//
+pub fn commit_in( repo: &Repository, parents: &[Oid], files: &[(&str, &str)], submodules: &[(&str, Oid)] ) -> Oid
+{
+	let mut index = git2::Index::new().expect( "index" );
+
+	let entry = |path: &str, mode: u32, id: Oid, size: usize| git2::IndexEntry
+	{
+		ctime         : git2::IndexTime::new( 0, 0 ) ,
+		mtime         : git2::IndexTime::new( 0, 0 ) ,
+		dev           : 0                            ,
+		ino           : 0                            ,
+		mode                                         ,
+		uid           : 0                            ,
+		gid           : 0                            ,
+		file_size     : size as u32                  ,
+		id                                           ,
+		flags         : 0                            ,
+		flags_extended: 0                            ,
+		path          : path.as_bytes().to_vec()     ,
+	};
+
+
+	for (path, contents) in files
+	{
+		let blob = repo.blob( contents.as_bytes() ).expect( "blob" );
+
+		index.add( &entry( path, 0o100644, blob, contents.len() ) ).expect( "add file" );
+	}
+
+
+	// A submodule is a gitlink: an entry of mode 160000 that names a commit of another repo.
+	//
+	for (path, commit) in submodules
+	{
+		index.add( &entry( path, 0o160000, *commit, 0 ) ).expect( "add gitlink" );
+	}
+
+
+	let tree      = repo.find_tree( index.write_tree_to( repo ).expect("tree") ).expect( "find tree" );
+	let signature = Signature::now( "dev", "dev@test" ).expect( "signature" );
+
+	let parents = parents.iter().map( |p| repo.find_commit( *p ).expect( "parent" ) ).collect::<Vec<_>>();
+	let parents = parents.iter().collect::<Vec<_>>();
+
+	repo.commit( None, &signature, &signature, "dev commit", &tree, &parents ).expect( "commit" )
+}
+
+
+
+/// The contents of a `.gitmodules` for submodules given as (path, repo name): relative URLs, as
+/// gitofish requires (`../<repo>`), name = path.
+//
+pub fn gitmodules( submodules: &[(&str, &str)] ) -> String
+{
+	submodules
+
+		.iter()
+		.map( |(path, repo)| format!( "[submodule \"{path}\"]\n\tpath = {path}\n\turl = ../{repo}\n" ) )
+		.collect()
+}
+
+
+
 /// A bare repo, a target, and the developer's view of the bare repo.
 //
 pub struct Fixture
 {
-	/// Removed on drop.
+	/// The developer's gitolite repo. Before `dir`: dropped first.
 	//
-	pub dir: TempDir,
+	pub served: Served,
 
-	/// The developer's gitolite repo.
+	/// The developer's gitolite repo (= `served.repo`).
 	//
 	pub bare: Repository,
 
 	/// The managed repo.
 	//
 	pub target: Target,
-}
 
-
-impl Drop for Fixture
-{
-	fn drop( &mut self )
-	{
-		let _ = fs::remove_file( served().join( format!( "{}.git", self.target.name ) ) );
-	}
+	/// Removed on drop.
+	//
+	pub dir: TempDir,
 }
 
 
 
 impl Fixture
 {
-	/// A fresh bare repo with HEAD on `deploy` and `allowAnySHA1InWant` (as the installer sets them),
-	/// and a target without tree. Each fixture gets its own repo name, as they share the transport.
+	/// A fresh bare repo and a target without tree.
 	//
 	pub fn new() -> Self
 	{
-		static COUNT: AtomicUsize = AtomicUsize::new(0);
-
-		let served = served();
-		let name   = format!( "website-{}", COUNT.fetch_add( 1, Ordering::Relaxed ) );
 		let dir    = tempfile::Builder::new().prefix( "gitofish-fixture-" ).tempdir_in( ram_or_tmp() ).expect( "temp dir" );
-		let bare   = Repository::init_bare( dir.path().join("bare.git") ).expect( "init bare" );
-
-		bare.set_head( "refs/heads/deploy" ).expect( "HEAD → deploy" );
-		bare.config().expect( "config" ).set_bool( "uploadpack.allowAnySHA1InWant", true ).expect( "allowAnySHA1InWant" );
-
-		std::os::unix::fs::symlink( bare.path(), served.join( format!( "{name}.git" ) ) ).expect( "serve bare" );
+		let served = Served::new( "website", dir.path() );
+		let bare   = Repository::open_bare( served.repo.path() ).expect( "open bare" );
+		let name   = served.name.clone();
 
 		fs::create_dir( dir.path().join("git") ).expect( "parent of the git dirs" );
 
@@ -184,53 +309,33 @@ impl Fixture
 			name                                                            ,
 		};
 
-		Self { dir, bare, target }
+		Self { served, bare, target, dir }
 	}
 
 
 
-	/// A developer commit in the bare repo's object store, not on any branch: what the deploy hook
-	/// sees during a push. `files` replaces the whole tree; `None` contents delete nothing, there is
-	/// simply no such file.
+	/// Another served repo, e.g. for a submodule.
+	//
+	pub fn add_repo( &self, base: &str ) -> Served
+	{
+		Served::new( base, self.dir.path() )
+	}
+
+
+	/// A developer commit in the bare repo, on no branch: see [`commit_in`].
 	//
 	pub fn dev_commit( &self, parents: &[Oid], files: &[(&str, &str)] ) -> Oid
 	{
-		let mut index = git2::Index::new().expect( "index" );
-
-
-		for (path, contents) in files
-		{
-			let blob = self.bare.blob( contents.as_bytes() ).expect( "blob" );
-
-			let entry = git2::IndexEntry
-			{
-				ctime         : git2::IndexTime::new( 0, 0 ) ,
-				mtime         : git2::IndexTime::new( 0, 0 ) ,
-				dev           : 0                            ,
-				ino           : 0                            ,
-				mode          : 0o100644                     ,
-				uid           : 0                            ,
-				gid           : 0                            ,
-				file_size     : contents.len() as u32        ,
-				id            : blob                         ,
-				flags         : 0                            ,
-				flags_extended: 0                            ,
-				path          : path.as_bytes().to_vec()     ,
-			};
-
-			index.add( &entry ).expect( "add to index" );
-		}
-
-
-		let tree      = self.bare.find_tree( index.write_tree_to( &self.bare ).expect("tree") ).expect( "find tree" );
-		let signature = Signature::now( "dev", "dev@test" ).expect( "signature" );
-
-		let parents = parents.iter().map( |p| self.bare.find_commit( *p ).expect( "parent" ) ).collect::<Vec<_>>();
-		let parents = parents.iter().collect::<Vec<_>>();
-
-		self.bare.commit( None, &signature, &signature, "dev commit", &tree, &parents ).expect( "commit" )
+		commit_in( &self.bare, parents, files, &[] )
 	}
 
+
+	/// A developer commit in the bare repo with submodules: see [`commit_in`].
+	//
+	pub fn dev_commit_with( &self, parents: &[Oid], files: &[(&str, &str)], submodules: &[(&str, Oid)] ) -> Oid
+	{
+		commit_in( &self.bare, parents, files, submodules )
+	}
 
 
 	/// The end of a successful push: the bare repo's deploy branch moves.

@@ -1,11 +1,13 @@
-//! SYNC (spec §2.2): make the bare repo show exactly what is deployed (P3).
+//! SYNC (spec §2.2): make the bare repos show exactly what is deployed (P3).
 //!
-//! 1. Commit whatever changed in the tree (P2): server changes are recorded, never lost or hidden.
-//! 2. Compare the tree's deploy branch with the bare repo's, and push when the tree has something the
-//!    bare repo lacks, force-pushing when they diverged: the deployed files are the truth.
+//! 1. In each repo of the tree, deepest first, commit whatever changed (P2): server changes are
+//!    recorded, never lost or hidden. Deepest first, so that a parent records the new commits of its
+//!    submodules.
+//! 2. In each repo, compare its deploy branch with its gitolite repo's, and push when the tree has
+//!    something the bare repo lacks, force-pushing when they diverged: the deployed files are the truth.
 //
-use crate     :: { import::*, Identity, Target, REMOTE } ;
-use std::cell :: RefCell                                 ;
+use crate     :: { import::*, submodule::{ self, Node }, Identity, Target, REMOTE } ;
+use std::cell :: RefCell                                                            ;
 
 
 /// The message of server commits. The commit itself lists the files.
@@ -13,25 +15,76 @@ use std::cell :: RefCell                                 ;
 pub const MESSAGE: &str = "SECURITY: New/Modified files appeared on server";
 
 
-/// What SYNC did.
+/// What SYNC did, per repo.
 //
-#[ derive( Debug, Clone, Copy, PartialEq, Eq ) ]
+#[ derive( Debug, Clone, PartialEq, Eq, Default ) ]
 //
 pub struct SyncOutcome
 {
+	/// Each repo of the tree, deepest first, the superproject last. Empty when there is no tree yet.
+	//
+	pub repos: Vec<RepoSync>,
+}
+
+
+/// What SYNC did in one repo.
+//
+#[ derive( Debug, Clone, PartialEq, Eq ) ]
+//
+pub struct RepoSync
+{
+	/// The path of the repo in the tree, `""` for the superproject.
+	//
+	pub path: String,
+
 	/// The server commit made, if anything had changed.
 	//
 	pub committed: Option<Oid>,
 
-	/// How the tree's deploy branch related to the bare repo's, before any push. `None` when there is
-	/// no tree yet.
+	/// How its deploy branch related to its gitolite repo's, before any push.
 	//
-	pub relation: Option<Relation>,
+	pub relation: Relation,
 }
 
 
 
-/// How the tree's deploy branch relates to the bare repo's (spec §2.2 SYNC step 3).
+impl SyncOutcome
+{
+	/// The superproject's result, `None` when there was no tree.
+	//
+	pub fn root( &self ) -> Option<&RepoSync>
+	{
+		self.repos.last()
+	}
+
+
+	/// The superproject's server commit.
+	//
+	pub fn committed( &self ) -> Option<Oid>
+	{
+		self.root().and_then( |r| r.committed )
+	}
+
+
+	/// The superproject's relation to its gitolite repo, `None` when there was no tree.
+	//
+	pub fn relation( &self ) -> Option<Relation>
+	{
+		self.root().map( |r| r.relation )
+	}
+
+
+	/// The result of the repo at `path` in the tree (`""`: the superproject).
+	//
+	pub fn get( &self, path: &str ) -> Option<&RepoSync>
+	{
+		self.repos.iter().find( |r| r.path == path )
+	}
+}
+
+
+
+/// How a repo's deploy branch relates to its gitolite repo's (spec §2.2 SYNC step 3).
 //
 #[ derive( Debug, Clone, Copy, PartialEq, Eq ) ]
 //
@@ -60,7 +113,7 @@ pub enum Relation
 
 
 
-/// SYNC one repo (submodules: later, spec §2.2 "deepest first").
+/// SYNC a tree and all its submodules.
 ///
 /// Before the first deploy there is no git dir: nothing to sync.
 //
@@ -70,32 +123,57 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 	{
 		debug!( "sync {}: no git dir yet, nothing to sync", target.name );
 
-		return Ok( SyncOutcome { committed: None, relation: None } );
+		return Ok( SyncOutcome::default() );
 	}
 
 
-	let repo      = target.open()?;
-	let committed = commit_changes( &repo, target, identity )?;
-	let relation  = push_if_needed( &repo, target )?;
+	let nodes     = submodule::walk( target.open()?, &target.name )?;
+	let committed = commit_all( &nodes, &target.branch, identity )?;
+	let mut repos = Vec::with_capacity( nodes.len() );
 
-	Ok( SyncOutcome { committed, relation: Some( relation ) } )
+
+	for (node, committed) in nodes.iter().zip( committed )
+	{
+		let relation = push_if_needed( node, &target.branch )?;
+
+		repos.push( RepoSync
+		{
+			path     : node.path.clone() ,
+			committed                    ,
+			relation                     ,
+		});
+	}
+
+
+	Ok( SyncOutcome { repos } )
 }
 
 
 
-/// SYNC step 2: commit everything `git add --all` would record (P2). Returns the new commit, if any.
-///
-/// The tree must be on the deploy branch: anything else means someone changed the repo by hand, and
-/// gitofish refuses to guess (P6).
+/// SYNC step 2 in each repo, deepest first. Returns the server commit of each repo, in the same order.
 //
-pub(crate) fn commit_changes( repo: &Repository, target: &Target, identity: &Identity ) -> Result< Option<Oid> >
+pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity ) -> Result<Vec< Option<Oid> >>
 {
-	let head = repo.head().context( "reading HEAD of the tree" )?;
+	nodes.iter().map( |node| commit_changes( node, branch, identity ) ).collect()
+}
 
 
-	if head.name().ok() != Some( target.branch_ref().as_str() )
+
+/// SYNC step 2 in one repo: commit everything `git add --all` would record (P2). Returns the new
+/// commit, if any.
+///
+/// The repo must be on the deploy branch: anything else means someone changed it by hand, and gitofish
+/// refuses to guess (P6).
+//
+pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -> Result< Option<Oid> >
+{
+	let repo = &node.repo;
+	let head = repo.head().with_context( || format!( "reading HEAD of {}", node.label ) )?;
+
+
+	if head.name().ok() != Some( format!( "refs/heads/{branch}" ).as_str() )
 	{
-		bail!( "the tree of '{}' is not on branch '{}'", target.name, target.branch );
+		bail!( "{} is not on branch '{branch}'", node.label );
 	}
 
 
@@ -111,7 +189,7 @@ pub(crate) fn commit_changes( repo: &Repository, target: &Target, identity: &Ide
 
 
 	// add_all adds new and modified files, update_all records deletions: together `git add --all`.
-	// Both respect .gitignore.
+	// Both respect .gitignore. A submodule is recorded at the commit its HEAD points to.
 	//
 	let mut index = repo.index()?;
 
@@ -123,7 +201,8 @@ pub(crate) fn commit_changes( repo: &Repository, target: &Target, identity: &Ide
 	let parent = head.peel_to_commit()?;
 
 
-	// The status can report changes that record nothing, e.g. a file mode git doesn't track.
+	// The status can report changes that record nothing: a file mode git doesn't track, or a submodule
+	// with changes of its own, which its own commit records.
 	//
 	if tree.id() == parent.tree_id()
 	{
@@ -133,50 +212,66 @@ pub(crate) fn commit_changes( repo: &Repository, target: &Target, identity: &Ide
 
 	let signature = Signature::now( &identity.name, &identity.email )?;
 
-	let id = repo.commit( Some("HEAD"), &signature, &signature, MESSAGE, &tree, &[&parent] )?;
+	let id = repo.commit
+	(
+		Some("HEAD") ,
+		&signature   ,
+		&signature   ,
+		MESSAGE      ,
+		&tree        ,
+		&[&parent]   ,
+	)?;
 
-	warn!( "{}: files changed on the server, committed as {id}", target.name );
+	warn!( "{}: files changed on the server, committed as {id}", node.label );
 
 	Ok( Some(id) )
 }
 
 
 
-/// SYNC step 3: push the tree's deploy branch when the bare repo lacks something of it.
+/// SYNC step 3: push the deploy branch when the bare repo lacks something of it.
 ///
 /// The comparison uses the bare repo's real current branch, listed from the remote, never a
 /// possibly stale remote-tracking ref.
 //
-fn push_if_needed( repo: &Repository, target: &Target ) -> Result<Relation>
+fn push_if_needed( node: &Node, branch: &str ) -> Result<Relation>
 {
+	let repo = &node.repo;
+
+
 	let local = repo
 
-		.find_branch( &target.branch, BranchType::Local )?
+		.find_branch( branch, BranchType::Local )?
 		.get()
 		.target()
-		.ok_or_else( || anyhow!( "branch '{}' of the tree is a symbolic ref", target.branch ) )?;
+		.ok_or_else( || anyhow!( "branch '{branch}' of {} is a symbolic ref", node.label ) )?;
 
 
-	let bare     = remote_branch( repo, target )?;
-	let relation = relation( repo, target, local, bare )?;
+	let branch_ref = format!( "refs/heads/{branch}" );
+	let bare       = remote_branch( node, &branch_ref )?;
+	let relation   = relation( node, local, bare )?;
 
-	debug!( "sync {}: tree {local}, bare {bare:?}: {relation:?}", target.name );
+	debug!( "sync {}: tree {local}, bare {bare:?}: {relation:?}", node.label );
+
 
 	let refspec = match relation
 	{
 		Relation::Equal   |
 		Relation::Behind => return Ok( relation ),
+
 		Relation::Ahead   |
-		Relation::Absent   => format!( "{0}:{0}" , target.branch_ref() ) ,
-		Relation::Diverged => format!( "+{0}:{0}", target.branch_ref() ) ,
+		Relation::Absent => format!( "{branch_ref}:{branch_ref}" ),
+
+		Relation::Diverged => format!( "+{branch_ref}:{branch_ref}" )
 	};
 
-	push( repo, target, &refspec )?;
+
+	push( node, &refspec )?;
 
 
 	if relation == Relation::Diverged
 	{
-		warn!( "{}: the deploy branch had diverged from the deployed files, force-pushed", target.name );
+		warn!( "{}: the deploy branch had diverged from the deployed files, force-pushed", node.label );
 	}
 
 
@@ -187,14 +282,13 @@ fn push_if_needed( repo: &Repository, target: &Target ) -> Result<Relation>
 
 /// The commit the bare repo's deploy branch points to, if it has one.
 //
-fn remote_branch( repo: &Repository, target: &Target ) -> Result< Option<Oid> >
+fn remote_branch( node: &Node, branch_ref: &str ) -> Result< Option<Oid> >
 {
-	let mut remote = repo.find_remote( REMOTE )?;
+	let mut remote = node.repo.find_remote( REMOTE )?;
 
-	remote.connect( Direction::Fetch ).with_context( || format!( "connecting to gitolite for '{}'", target.name ) )?;
+	remote.connect( Direction::Fetch ).with_context( || format!( "connecting to gitolite for {}", node.label ) )?;
 
-	let wanted = target.branch_ref();
-	let oid    = remote.list()?.iter().find( |head| head.name() == wanted ).map( |head| head.oid() );
+	let oid = remote.list()?.iter().find( |head| head.name() == branch_ref ).map( |head| head.oid() );
 
 	remote.disconnect()?;
 
@@ -206,8 +300,11 @@ fn remote_branch( repo: &Repository, target: &Target ) -> Result< Option<Oid> >
 /// Work out the [`Relation`]. When the bare repo's commit is not in the tree, fetch it: it may be
 /// ahead (a submodule) or have diverged, and only the commit graph can tell.
 //
-fn relation( repo: &Repository, target: &Target, local: Oid, bare: Option<Oid> ) -> Result<Relation>
+fn relation( node: &Node, local: Oid, bare: Option<Oid> ) -> Result<Relation>
 {
+	let repo = &node.repo;
+
+
 	let Some( bare ) = bare
 
 	else
@@ -224,7 +321,7 @@ fn relation( repo: &Repository, target: &Target, local: Oid, bare: Option<Oid> )
 
 	if !repo.odb()?.exists( bare )
 	{
-		fetch_commit( repo, target, bare )?;
+		fetch_commit( node, bare )?;
 	}
 
 
@@ -243,18 +340,13 @@ fn relation( repo: &Repository, target: &Target, local: Oid, bare: Option<Oid> )
 /// Fetch one commit by hash (spec §2.4). It needs no ref on the bare repo: with
 /// `uploadpack.allowAnySHA1InWant` gitolite serves it even before any ref points to it (§91 X-11).
 //
-pub(crate) fn fetch_commit( repo: &Repository, target: &Target, oid: Oid ) -> Result<()>
+pub(crate) fn fetch_commit( node: &Node, oid: Oid ) -> Result<()>
 {
-	let mut remote = repo.find_remote( REMOTE )?;
+	let mut remote = node.repo.find_remote( REMOTE )?;
 
+	remote.fetch( &[oid.to_string()], None, None ).with_context( || format!( "fetching {oid} for {}", node.label ) )?;
 
-	remote
-
-		.fetch( &[oid.to_string()], None, None )
-		.with_context( || format!( "fetching {oid} from '{}'", target.name ) )?;
-
-
-	repo.find_commit(oid).with_context( || format!( "commit {oid} of '{}' after fetching it", target.name ) )?;
+	node.repo.find_commit(oid).with_context( || format!( "commit {oid} of {} after fetching it", node.label ) )?;
 
 	Ok(())
 }
@@ -264,7 +356,7 @@ pub(crate) fn fetch_commit( repo: &Repository, target: &Target, oid: Oid ) -> Re
 /// Push one refspec. libgit2 reports a ref the server refused through a callback, not as an error of
 /// `push`: collect it and fail.
 //
-fn push( repo: &Repository, target: &Target, refspec: &str ) -> Result<()>
+fn push( node: &Node, refspec: &str ) -> Result<()>
 {
 	let rejected = RefCell::new( None );
 	let mut cb   = RemoteCallbacks::new();
@@ -288,21 +380,18 @@ fn push( repo: &Repository, target: &Target, refspec: &str ) -> Result<()>
 		let mut options = PushOptions::new();
 		options.remote_callbacks(cb);
 
-		repo
+		node
 
+			.repo
 			.find_remote(  REMOTE                          )?
 			.push       ( &[refspec], Some( &mut options ) )
-			.with_context( || format!( "pushing {refspec} to '{}'", target.name ) )?;
+			.with_context( || format!( "pushing {refspec} for {}", node.label ) )?;
 	}
 
 
-	if let Some( reason ) = rejected.into_inner()
-	{
-		bail!( "gitolite refused the push of '{}': {reason}", target.name );
-	}
+	if let Some( reason ) = rejected.into_inner() { bail!( "gitolite refused the push of {}: {reason}", node.label ); }
 
-
-	info!( "{}: pushed {refspec}", target.name );
+	info!( "{}: pushed {refspec}", node.label );
 
 	Ok(())
 }

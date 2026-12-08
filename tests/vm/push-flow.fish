@@ -118,6 +118,32 @@ eq  "tree = bare" ( as_content git --git-dir=$G rev-parse deploy ) $landed
 eq  "tree has the winner's file" ( root cat $T/race.txt | string match --regex '^dev[12]$' | count ) 1
 eq  "lock released" ( root cat $L | string collect ) ""
 
+echo "== H6 submodules"
+dev -C $work/web pull -q --no-rebase --no-edit origin deploy
+dev init -q -b deploy $work/css
+echo 'body{}' > $work/css/style.css; dev -C $work/css add . ; dev -C $work/css commit -qm css1
+ok  "push css (not deployed itself)" dev -C $work/css push -q git:css deploy
+ok  "add the submodule" dev -C $work/web submodule add -q -b deploy ../css css
+dev -C $work/web commit -qm "add css"
+ok  "push website with the submodule" dev -C $work/web push -q origin deploy
+eq  "tree has css/style.css" ( root cat $T/css/style.css ) 'body{}'
+eq  "the submodule is on deploy" ( as_content git --git-dir=$G/modules/css symbolic-ref HEAD ) refs/heads/deploy
+eq  "its remote is gitolite" ( as_content git --git-dir=$G/modules/css remote get-url gitolite ) gitofish://gitolite/css
+
+echo 'body{color:red}' > $work/web/css/style.css; dev -C $work/web/css commit -qam css2
+ok  "push css2" dev -C $work/web/css push -q origin deploy
+dev -C $work/web commit -qam "bump css"
+ok  "push the bumped pointer" dev -C $work/web push -q origin deploy
+eq  "tree has css2" ( root cat $T/css/style.css ) 'body{color:red}'
+
+as_content "sh -c 'echo hacked > $T/css/style.css'"
+echo v5 > $work/web/index.html; dev -C $work/web commit -qam web5
+nok "a server change in the submodule rejects the next push" dev -C $work/web push -q origin deploy
+dev -C $work/web fetch -q origin
+dev -C $work/web/css fetch -q origin
+eq  "the submodule repo has the server commit" ( dev -C $work/web/css log -1 --format=%s origin/deploy ) "SECURITY: New/Modified files appeared on server"
+eq  "the superproject records it" ( dev -C $work/web ls-tree origin/deploy css | string split --fields 3 ' ' | string split \t )[1] ( dev -C $work/web/css rev-parse origin/deploy )
+
 echo "== the journal has gitofish's log"
 ok  "journal entries" test ( root journalctl -t gitofish --no-pager -o cat | count ) -gt 0
 

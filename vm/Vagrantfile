@@ -1,0 +1,48 @@
+# The test server for gitofish end to end tests. See spec/04-test-environment.md.
+#
+# Don't run vagrant directly for the test workflow, use ci/vm.fish, which takes care of the
+# snapshots.
+#
+Vagrant.configure( '2' ) do |config|
+
+	# Debian stable, pinned to a point release. Provisioning upgrades it anyway.
+	#
+	config.vm.box              = 'bento/debian-13.1'
+	config.vm.box_check_update = false
+	config.vm.hostname         = 'gitofish'
+
+
+	# The VM plays a freshly rented server. Tests talk to it over ssh only,
+	# so no shared folder.
+	#
+	config.vm.synced_folder '.', '/vagrant', disabled: true
+
+
+	config.vm.provider 'virtualbox' do |vb|
+
+		vb.name         = 'gitofish-test'
+		vb.memory       = 2048
+		vb.cpus         = 2
+
+		# Use a base box and clone it after destroy
+		#
+		vb.linked_clone = true
+
+	end
+
+
+	# Avoid the spam
+	#
+	config.vm.post_up_message = nil
+
+
+	# The box has no fish, so the first step installs it. Everything after that is fish.
+	#
+	config.vm.provision 'fish', type: 'shell', inline: 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install --assume-yes fish'
+	# Convenience aliases for interactive debugging in the VM (from the fish version).
+	#
+	config.vm.provision 'aliases', type: 'file', source: 'nerd.config.fish', destination: '/tmp/nerd.fish'
+
+	config.vm.provision 'main', type: 'shell', path: 'provision.fish'
+
+end

@@ -181,20 +181,33 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 
 	options.include_untracked( true ).recurse_untracked_dirs( true ).include_ignored( false );
 
+	let mut index = repo.index()?;
+	let gitlinks  = submodule::moved_gitlinks( repo, &index )?;
 
-	if repo.statuses( Some( &mut options ) )?.is_empty()
+
+	if    gitlinks.is_empty()
+	   && repo.statuses( Some( &mut options ) )?.is_empty()
 	{
 		return Ok( None );
 	}
 
 
 	// add_all adds new and modified files, update_all records deletions: together `git add --all`.
-	// Both respect .gitignore. A submodule is recorded at the commit its HEAD points to.
+	// Both respect .gitignore.
 	//
-	let mut index = repo.index()?;
-
 	index.add_all( ["*"], IndexAddOption::DEFAULT, None )?;
 	index.update_all( ["*"], None )?;
+
+
+	// A submodule is recorded at the commit its HEAD points to. add_all does that only through the
+	// submodule's `.git` gitfile, which GTF_REMOVE_DOT_GIT deletes: set them here, from the git dirs.
+	//
+	for entry in gitlinks
+	{
+		index.add( &entry )?;
+	}
+
+
 	index.write()?;
 
 	let tree   = repo.find_tree( index.write_tree()? )?;
@@ -212,15 +225,7 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 
 	let signature = Signature::now( &identity.name, &identity.email )?;
 
-	let id = repo.commit
-	(
-		Some("HEAD") ,
-		&signature   ,
-		&signature   ,
-		MESSAGE      ,
-		&tree        ,
-		&[&parent]   ,
-	)?;
+	let id = repo.commit( Some("HEAD"), &signature, &signature, MESSAGE, &tree, &[&parent] )?;
 
 	warn!( "{}: files changed on the server, committed as {id}", node.label );
 

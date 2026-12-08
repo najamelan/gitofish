@@ -79,9 +79,11 @@ when the triggering gitolite operation ends.
    their remotes are named `gitolite` as well. Their URLs resolve to
    `gitofish://gitolite/<submodule repo>` (X-16).
 3. If `GTF_REMOVE_DOT_GIT` is set, delete the `.git` gitfile in the tree and in every
-   submodule. From then on, gitofish passes `--git-dir` and `--work-tree` explicitly on every
-   git command, and walks the submodules itself instead of using `git submodule foreach`.
-   DEPLOY must also delete the `.git` gitfiles of newly added submodules.
+   submodule, after every DEPLOY (newly added submodules included) and after a restore. Only a
+   file is deleted: a `.git` directory fails the deploy (P6). gitofish never needs the gitfiles:
+   it opens every repo through its git dir, and walks the submodules itself. When it commits, it
+   records each submodule at its HEAD read from the submodule's git dir, because libgit2's
+   `add_all` only sees a submodule's HEAD through its gitfile (found in the L2 tests).
 4. Run FIX-PERMISSIONS.
 
 **DEPLOY(repo, new).** Runs when a developer's push to `deploy` has been authorised by

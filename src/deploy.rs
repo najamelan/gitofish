@@ -132,12 +132,22 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	checkout( &root.repo, &target.branch, new, mode )?;
 	submodule::align( root, &target.branch, mode, before )?;
 
-	// FIX-PERMISSIONS (step 4) and GTF_REMOVE_DOT_GIT: later.
+	// FIX-PERMISSIONS (step 4): later.
 
-	sync::commit_all( &submodule::walk( target.open()?, &target.name )?, &target.branch, identity )?;
+	let nodes = submodule::walk( target.open()?, &target.name )?;
+
+
+	if target.remove_dot_git
+	{
+		submodule::remove_gitfiles( &nodes )?;
+	}
+
+
+	sync::commit_all( &nodes, &target.branch, identity )?;
 
 	Ok(())
 }
+
 
 
 /// Back to `old`, submodules included: those the failed deploy added are removed, those it removed come
@@ -148,7 +158,16 @@ fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 	let now = submodule::list( &root.repo ).unwrap_or_default();
 
 	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
-	submodule::align( root, &target.branch, Mode::Restore, &now )
+	submodule::align( root, &target.branch, Mode::Restore, &now )?;
+
+
+	if target.remove_dot_git
+	{
+		submodule::remove_gitfiles( &submodule::walk( target.open()?, &target.name )? )?;
+	}
+
+
+	Ok(())
 }
 
 

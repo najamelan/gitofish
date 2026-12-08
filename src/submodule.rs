@@ -343,3 +343,86 @@ fn remove( parent: &Node, sub: &Sub ) -> Result<()>
 
 	Ok(())
 }
+
+
+
+/// CREATE step 3 (`GTF_REMOVE_DOT_GIT`): delete the `.git` gitfile in the work tree of every repo, so
+/// code running in the tree can't tell it is in a git repo. gitofish never needs them: it opens every
+/// repo through its git dir.
+///
+/// Only a file is deleted. A `.git` directory would be a repo someone made by hand: refuse (P6).
+//
+pub fn remove_gitfiles( nodes: &[Node] ) -> Result<()>
+{
+	for node in nodes
+	{
+		let Some( work_dir ) = node.repo.workdir()
+
+		else
+		{
+			continue;
+		};
+
+
+		let gitfile = work_dir.join( ".git" );
+
+		match fs::symlink_metadata( &gitfile )
+		{
+			Ok( meta ) if meta.is_file() =>
+			{
+				fs::remove_file( &gitfile ).with_context( || format!( "removing {}", gitfile.display() ) )?
+			}
+
+			Ok(_) => bail!( "{}: {} is not a gitfile", node.label, gitfile.display() ),
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+			Err(e) => return Err(e).context( format!( "reading {}", gitfile.display() ) )
+		}
+	}
+
+
+	Ok(())
+}
+
+
+
+/// The gitlinks of `index` whose submodule's HEAD has moved, updated to that HEAD: what `git add` of
+/// the submodule would record. Read through the submodules' git dirs, so it works without the `.git`
+/// gitfiles. Submodules never created are left as they are.
+//
+pub(crate) fn moved_gitlinks( parent: &Repository, index: &Index ) -> Result< Vec<IndexEntry> >
+{
+	let mut moved = Vec::new();
+
+
+	for sub in list( parent )?
+	{
+		let Some( repo ) = open( parent, &sub )?
+
+		else
+		{
+			continue;
+		};
+
+
+		let Some( mut entry ) = index.get_path( &sub.path, 0 )
+
+		else
+		{
+			continue;
+		};
+
+
+		if entry.mode != 0o160000 { continue }
+
+		let head = repo.head()?.peel_to_commit()?.id();
+
+		if entry.id != head
+		{
+			entry.id = head;
+			moved.push( entry );
+		}
+	}
+
+
+	Ok( moved )
+}

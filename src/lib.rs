@@ -103,8 +103,8 @@ mod import
 		serde  :: Deserialize                            ,
 		std    :: { fs, io, path::{ Path, PathBuf }    } ,
 
-		git2 :: { build::CheckoutBuilder, BranchType, Direction, IndexAddOption, Oid, PushOptions } ,
-		git2 :: { RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions    } ,
+		git2 :: { build::CheckoutBuilder, BranchType, Direction, Index, IndexAddOption, IndexEntry, Oid     } ,
+		git2 :: { PushOptions, RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions } ,
 
 		tracing :: { debug, info, warn } ,
 	};

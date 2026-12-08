@@ -276,9 +276,9 @@ function step_sudoers
 		"$hu ALL = ($fo) NOPASSWD: $gf/gitofish" \
 		"" \
 		"# The file owner talks to gitolite without SSH, under its fixed gitolite name (T6)." \
-		"# gitolite-shell needs these three variables, which sshd would provide (§91 X-1, X-2)." \
+		"# gitolite-shell needs these two variables, which sshd would provide (§91 X-1)." \
 		"#" \
-		"Defaults!$shell env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION GIT_PROTOCOL\"" \
+		"Defaults!$shell env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION\"" \
 		"$fo ALL = ($hu) NOPASSWD: $shell $fo" \
 		"" \
 		"# Join the runtime group of a repo; the helper validates everything itself (Q55)." \

@@ -73,6 +73,8 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q57 → §2.4, §91.2.** The binary uses libgit2 (with its own transport to gitolite), not the
+  git command line. Verified in the VM.
 - **Q22 → §4.** The host is the dev machine; one VM is the server.
 - **Q23 → §4.2.** The current Debian stable (13). The box is Q45.
 - **Q41.** Gitolite tests run in the VM, not on the host.

@@ -180,6 +180,7 @@ is     "no global Defaults (T1)"            ( grep --extended-regexp '^\s*Defaul
 check  "gitcontent may run gitofish as content"     as gitcontent sudo --non-interactive --list --user=content $gf/gitofish
 refuse "gitcontent may not run anything else as content" as gitcontent sudo --non-interactive --list --user=content /bin/sh
 refuse "gitcontent may not become root"     as gitcontent sudo --non-interactive --list --user=root /bin/sh
+is     "only SSH_ORIGINAL_COMMAND and SSH_CONNECTION pass through sudo (T1, X-11)" ( grep --count GIT_PROTOCOL /etc/sudoers.d/gitofish | string collect --allow-empty ) 0
 check  "content may run gitolite-shell as gitcontent" as content sudo --non-interactive --list --user=gitcontent $gl/src/gitolite-shell content
 refuse "content may not use another gitolite name" as content sudo --non-interactive --list --user=gitcontent $gl/src/gitolite-shell admin
 refuse "content may not run a shell as gitcontent" as content sudo --non-interactive --list --user=gitcontent /bin/sh
@@ -246,13 +247,13 @@ set --local tmp ( mktemp --directory )
 chown content $tmp
 
 check "content can ls-remote website through the remote wrapper" \
-	as content git -c core.sshCommand=$gf/remote -c ssh.variant=ssh -c protocol.version=2 ls-remote gitolite:website
+	as content git -c core.sshCommand=$gf/remote -c protocol.version=0 ls-remote gitolite:website
 
 check "content can ls-remote css (a submodule repo)" \
-	as content git -c core.sshCommand=$gf/remote -c ssh.variant=ssh -c protocol.version=2 ls-remote gitolite:css
+	as content git -c core.sshCommand=$gf/remote -c protocol.version=0 ls-remote gitolite:css
 
 refuse "content can't read gitolite-admin through it" \
-	as content git -c core.sshCommand=$gf/remote -c ssh.variant=ssh -c protocol.version=2 ls-remote gitolite:gitolite-admin
+	as content git -c core.sshCommand=$gf/remote -c protocol.version=0 ls-remote gitolite:gitolite-admin
 
 rm -rf $tmp
 

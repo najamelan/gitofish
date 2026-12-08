@@ -66,13 +66,15 @@ when the triggering gitolite operation ends.
 1. The tree directory MUST NOT exist, or MUST be an empty directory. An empty directory keeps
    its owner and modes, so admins can pre-create the web root.
 2. The bare repo has no refs yet at this point, so it cannot be cloned (X-3). Instead:
-   - `git init --separate-git-dir=<GTF_GITDIR> <tree>`;
-   - `git remote add gitolite gitolite:<repo>`;
+   - initialise the git dir `<GTF_GITDIR>` with the tree as its work tree (libgit2:
+     `init_opts` with `workdir_path` and `no_dotgit_dir`, X-13);
+   - add the remote `gitolite` with the URL `gitofish://gitolite/<repo>` (§2.4);
    - `branch.deploy.remote = gitolite` and `branch.deploy.merge = refs/heads/deploy`, so
      that relative submodule URLs resolve against gitolite (X-4).
 
    DEPLOY then fetches `new` and checks it out. Submodules are initialised from it, and
-   their remotes are named `gitolite` as well.
+   their remotes are named `gitolite` as well. Their URLs resolve to
+   `gitofish://gitolite/<submodule repo>` (X-16).
 3. If `GTF_REMOVE_DOT_GIT` is set, delete the `.git` gitfile in the tree and in every
    submodule. From then on, gitofish passes `--git-dir` and `--work-tree` explicitly on every
    git command, and walks the submodules itself instead of using `git submodule foreach`.
@@ -91,6 +93,10 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
    (older) commits are allowed; see Q4 in the "Answered" list.
 4. Run FIX-PERMISSIONS.
 5. Run SYNC steps 2 and 3, so that P3 holds after the deploy.
+
+**From the first change to the tree on (step 1's checkout), any error restores the tree and
+its submodules to `old`** and fails the push (P8, X-15). On the first push there is no `old`:
+the failed tree is left as it is, and the push fails.
 
 **FIX-PERMISSIONS(repo).** Restores ownership and modes that git does not track:
 `etckeeper init` for etc, otherwise the configured `GTF_POST_CHECKOUT` script, run as root.
@@ -167,13 +173,17 @@ until the first operation has finished completely, including DEPLOY.
   - **Why not `pre-receive`:** it runs *before* gitolite's `update` hook, so it would deploy
     pushes that gitolite is about to deny.
 - **Making `new` available to the tree:** the tree fetches the commit by id over the normal
-  gitolite remote (`git fetch gitolite <new>`), as the file owner. No bundle is needed.
-  This needs **protocol v2** (`protocol.version=2`, and `ssh.variant=ssh` for the remote
-  wrapper), because on the first push the bare repo has no refs at all (X-2). Verified under
-  gitolite (§91.1). The bare
-  repo sets `uploadpack.allowAnySHA1InWant = true`, because `new` is not yet reachable from any
-  ref. This fetch goes through gitolite, which runs PRE_GIT for it. Loop avoidance MUST skip it,
-  and it MUST NOT try to take the repo lock, which the developer's operation already holds.
+  gitolite remote, as the file owner. No bundle is needed.
+  - **libgit2, not the git command line (Q57).** The binary does all git work in the tree
+    with libgit2. It registers its own transport for `gitofish://` URLs: the tree's remote is
+    `gitofish://gitolite/<repo>`, and each connection runs the remote wrapper (§5.4), which
+    runs gitolite-shell as the hosting user. libgit2 speaks protocol v0; fetching by hash
+    from a bare repo without refs works over v0 (X-11), so protocol v2 is not needed.
+  - The bare repo sets `uploadpack.allowAnySHA1InWant = true`, because `new` is not yet
+    reachable from any ref.
+  - This fetch goes through gitolite, which runs PRE_GIT for it. Loop avoidance MUST skip it,
+    and it MUST NOT try to take the repo lock, which the developer's operation already holds.
+  - Verified in the VM with gitolite and SSH (§91.2).
 - **Prototype (2026-12-08, git 2.56.1, without gitolite, `file://` instead of SSH).** A
   `reference-transaction` hook fetched `new` by id into a separate clone, fast-forwarded it,
   and simulated a failed deploy:

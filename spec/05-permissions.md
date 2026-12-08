@@ -181,7 +181,7 @@ gitcontent ALL = (content) NOPASSWD: /usr/local/lib/gitofish/gitofish
 
 # The file owner talks to gitolite without SSH (T6). It is the gitolite user `content`.
 #
-Defaults!/usr/local/lib/gitolite/src/gitolite-shell env_keep += "SSH_ORIGINAL_COMMAND SSH_CONNECTION GIT_PROTOCOL"
+Defaults!/usr/local/lib/gitolite/src/gitolite-shell env_keep += "SSH_ORIGINAL_COMMAND SSH_CONNECTION"
 content    ALL = (gitcontent) NOPASSWD: /usr/local/lib/gitolite/src/gitolite-shell content
 
 # Join a runtime group (only groups allowed by the configuration), takes the repo name.
@@ -201,16 +201,18 @@ named in its sudo rule (`content`). gitofish recognises its own operations by th
 which the installer configures. No naming convention between system users and gitolite
 users is needed.
 
-**The remote wrapper** (`/usr/local/lib/gitofish/remote`, `root:gitofish 0750`). It is the
-file owner's `core.sshCommand`, used together with `ssh.variant=ssh` and
-`protocol.version=2`. git calls it as `remote [options] <host> <command>`. It:
+**The remote wrapper** (`/usr/local/lib/gitofish/remote`, `root:gitofish 0750`). The
+binary's `gitofish://` transport runs it for every connection to gitolite (§2.4), as
+`remote <host> <command>`, the way git calls an ssh command. It also works as git's
+`core.sshCommand`, which is handy for running git by hand as the file owner. It:
 1. runs `cd /` (X-8);
 2. sets `SSH_ORIGINAL_COMMAND` to the last argument, and `SSH_CONNECTION` to
    `127.0.0.1 0 127.0.0.1 0` (X-1);
 3. runs `exec sudo -n -u gitcontent <gitolite>/src/gitolite-shell content`.
 
-The host part of the remote URL (`gitolite:<repo>`) is ignored. Relative submodule URLs
-resolve to the same form.
+The host part of the remote URL (`gitofish://gitolite/<repo>`) is ignored. Relative submodule
+URLs resolve to the same form. Protocol v2 is not used (X-11), so `GIT_PROTOCOL` is not passed
+through sudo.
 
 ## 5.5 Checked in the VM
 

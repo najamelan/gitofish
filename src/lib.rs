@@ -35,6 +35,7 @@
 pub mod cli       ;
 pub mod config    ;
 pub mod deploy    ;
+pub mod lock      ;
 pub mod run       ;
 pub mod sync      ;
 pub mod target    ;

@@ -24,6 +24,7 @@ fn target() -> Target
 		runtime_group : None                                    ,
 		remove_dot_git: false                                   ,
 		remote_url    : transport::url( "website" )             ,
+		lock          : "/var/lib/gitofish/website.lock".into() ,
 	}
 }
 

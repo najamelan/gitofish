@@ -174,13 +174,14 @@ impl Fixture
 
 		let target = Target
 		{
-			tree          : dir.path().join( "tree" )                      ,
-			git_dir       : dir.path().join( format!( "git/{name}.git" ) ) ,
-			branch        : "deploy".into()                                ,
-			runtime_group : Some( own_group() )                            ,
-			remove_dot_git: false                                          ,
-			remote_url    : transport::url( &name )                        ,
-			name                                                           ,
+			tree          : dir.path().join( "tree" )                       ,
+			git_dir       : dir.path().join( format!( "git/{name}.git" ) )  ,
+			branch        : "deploy".into()                                 ,
+			runtime_group : Some( own_group() )                             ,
+			remove_dot_git: false                                           ,
+			remote_url    : transport::url( &name )                         ,
+			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
+			name                                                            ,
 		};
 
 		Self { dir, bare, target }

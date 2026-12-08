@@ -38,6 +38,11 @@ pub struct Target
 	//
 	pub remove_dot_git: bool,
 
+	/// The repo's lock file (spec §2.4, Q58): `<git_dirs>/<name>.lock`, next to the default git dirs and
+	/// private to the file owner, also when `GTF_GITDIR` puts the git dir elsewhere.
+	//
+	pub lock: PathBuf,
+
 	/// The URL of the tree's remote: `gitofish://gitolite/<name>`, served by gitofish's transport.
 	//
 	pub remote_url: String,
@@ -78,6 +83,7 @@ impl Target
 			runtime_group : Some( args.runtime_group.clone() ).filter( |g| !g.is_empty() ) ,
 			remove_dot_git: args.remove_dot_git                                            ,
 			remote_url    : transport::url( &args.repo )                                   ,
+			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )        ,
 			git_dir ,
 			branch  ,
 		};
@@ -93,9 +99,11 @@ impl Target
 	//
 	pub fn check( &self ) -> Result<()>
 	{
-		if !self.tree.is_absolute() || !self.git_dir.is_absolute()
+		if    !self.tree.is_absolute()
+		   || !self.git_dir.is_absolute()
+		   || !self.lock.is_absolute()
 		{
-			bail!( "repo '{}': GTF_TREE and GTF_GITDIR must be absolute paths", self.name );
+			bail!( "repo '{}': GTF_TREE, GTF_GITDIR and git_dirs must be absolute paths", self.name );
 		}
 
 

@@ -1,0 +1,132 @@
+#!/usr/bin/fish
+#
+# End-to-end test of the push flow (spec §2.3), on the test VM in the `installed` state, from the host
+# as the developer `admin`, through real SSH and gitolite.
+#
+#   ci/vm.fish test-push      (builds the static binary, restores `installed`, runs this)
+#
+#   tests/vm/push-flow.fish <binary>
+#
+# Installs <binary> over the placeholder binary first: the `installed` snapshot has no real binary yet,
+# so that its install checks stay independent of the Rust code.
+#
+# Output: one PASS/FAIL line per check. Exit status: the number of failures.
+
+set --global repo     ( realpath ( status dirname )/../.. )
+set --global ssh      ssh -F $repo/vm/.state/ssh_config
+set --global work     ( mktemp --directory )
+set --global failures 0
+set --global binary   $argv[1]
+
+test -f "$binary"; or begin; echo "usage: push-flow.fish <static gitofish binary>"; exit 2; end
+
+function root; $ssh default sudo $argv; end
+function as_content; $ssh default "cd / && sudo -u content $argv"; end
+
+function dev
+	env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=$work/tpl \
+		GIT_AUTHOR_NAME=admin GIT_AUTHOR_EMAIL=a@x GIT_COMMITTER_NAME=admin GIT_COMMITTER_EMAIL=a@x \
+		GIT_SSH_COMMAND="$ssh" git -c protocol.file.allow=always $argv
+end
+
+function ok  --argument-names what; if $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what"; set failures (math $failures + 1); end; end
+function nok --argument-names what; if not $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what (succeeded)"; set failures (math $failures + 1); end; end
+function eq  --argument-names what actual expected
+	if test "$actual" = "$expected"; echo "PASS  $what"; else; echo "FAIL  $what: expected '$expected', got '$actual'"; set failures (math $failures + 1); end
+end
+
+mkdir $work/tpl
+set --local T /srv/gitofish/website
+set --local G /var/lib/gitofish/website.git
+
+echo "== install the real binary"
+$ssh default 'cat > /tmp/gitofish' < $binary
+root install -o root -g gitofish -m 0750 /tmp/gitofish /usr/local/lib/gitofish/gitofish
+
+echo "== H8 fetch before any tree"
+ok  "ls-remote website (no tree yet)" dev ls-remote git:website
+
+echo "== H1 first push"
+dev init -q -b deploy $work/web
+dev -C $work/web remote add origin git:website
+echo v1 > $work/web/index.html; mkdir $work/web/lib; echo a > $work/web/lib/a.php
+dev -C $work/web add . ; dev -C $work/web commit -qm web1
+ok  "first push" dev -C $work/web push -q origin deploy
+eq  "tree index.html" ( root cat $T/index.html ) v1
+eq  "tree modes"      ( root stat -c "'%a %U:%G'" $T $T/index.html $T/lib | string join ' / ' ) "2750 content:www-data / 640 content:www-data / 2750 content:www-data"
+eq  "bare = dev"      ( dev ls-remote git:website refs/heads/deploy | string split \t )[1] ( dev -C $work/web rev-parse deploy )
+
+echo "== H4 fast-forward"
+echo v2 > $work/web/index.html; dev -C $work/web commit -qam web2
+ok  "push" dev -C $work/web push -q origin deploy
+eq  "tree v2" ( root cat $T/index.html ) v2
+
+echo "== H5 server change: the next push is rejected by PRE_GIT's sync"
+as_content "sh -c 'echo hacked > $T/evil.php'"
+echo v3 > $work/web/index.html; dev -C $work/web commit -qam web3
+nok "push rejected" dev -C $work/web push -q origin deploy
+ok  "H3 fetch" dev -C $work/web fetch -q origin
+eq  "dev sees the server commit" ( dev -C $work/web log -1 --format=%s origin/deploy ) "SECURITY: New/Modified files appeared on server"
+ok  "merge" dev -C $work/web merge -q --no-edit origin/deploy
+ok  "push after merge" dev -C $work/web push -q origin deploy
+eq  "tree v3" ( root cat $T/index.html ) v3
+eq  "evil.php kept" ( root cat $T/evil.php ) hacked
+
+echo "== failing deploy is rejected and the tree restored"
+as_content mkdir $T/locked
+as_content "sh -c 'echo k > $T/locked/keep'"
+ok  "fetch (commits locked/keep)" dev -C $work/web pull -q --no-rebase --no-edit origin deploy
+as_content chmod 0550 $T/locked
+set --local before ( dev -C $work/web rev-parse deploy )
+echo v4 > $work/web/index.html; echo n > $work/web/locked/new
+dev -C $work/web add . ; dev -C $work/web commit -qm web4
+nok "push rejected" dev -C $work/web push origin deploy
+as_content chmod 0750 $T/locked
+eq  "bare unchanged" ( dev ls-remote git:website refs/heads/deploy | string split \t )[1] $before
+eq  "tree back to v3" ( root cat $T/index.html ) v3
+nok "no locked/new" root test -e $T/locked/new
+
+echo "== H9 the lock"
+set --local L /var/lib/gitofish/website.lock
+eq  "released after every operation" ( root cat $L | string collect ) ""
+
+# A live process of the file owner holds the lock for 4 seconds: the lock file records its pid and start
+# time, as for a gitolite transaction. Its stdio must not keep the ssh session open.
+#
+as_content "sh -c 'sleep 4 </dev/null >/dev/null 2>&1 & echo \$! \$(cut -d\" \" -f22 /proc/\$!/stat) > $L'"
+set --local t0 ( date +%s )
+set --local out ( dev -C $work/web fetch origin 2>&1 )
+set --local waited ( math ( date +%s ) - $t0 )
+ok  "the fetch waited for the holder (>= 3s: $waited s)" test $waited -ge 3
+ok  "and said so" string match --quiet '*waiting for another operation*' -- $out
+
+dev -C $work/web reset -q --hard origin/deploy
+dev clone -q git:website $work/web2
+for i in 1 2
+	set --local d $work/web; test $i = 2; and set d $work/web2
+	echo "dev$i" > $d/race.txt; dev -C $d add race.txt; dev -C $d commit -qm "race $i"
+end
+dev -C $work/web  push -q origin deploy > $work/p1 2>&1 &
+dev -C $work/web2 push -q origin deploy > $work/p2 2>&1 &
+wait
+set --local landed ( dev ls-remote git:website refs/heads/deploy | string split \t )[1]
+set --local wins 0
+contains -- $landed ( dev -C $work/web rev-parse deploy ) ( dev -C $work/web2 rev-parse deploy ); and set wins 1
+eq  "one of the two concurrent pushes landed" $wins 1
+eq  "the other was rejected" ( grep --files-with-matches rejected $work/p1 $work/p2 | count ) 1
+eq  "tree = bare" ( as_content git --git-dir=$G rev-parse deploy ) $landed
+eq  "tree has the winner's file" ( root cat $T/race.txt | string match --regex '^dev[12]$' | count ) 1
+eq  "lock released" ( root cat $L | string collect ) ""
+
+echo "== the journal has gitofish's log"
+ok  "journal entries" test ( root journalctl -t gitofish --no-pager -o cat | count ) -gt 0
+
+rm -rf $work
+echo
+if test $failures -eq 0
+	set_color --bold green; echo "All push flow checks passed."; set_color normal
+else
+	set_color --bold red; echo "$failures push flow check(s) failed."; set_color normal
+end
+
+exit $failures

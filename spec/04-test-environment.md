@@ -88,7 +88,11 @@ that puts them there.
   The expected values are written out in the checks, from the test configuration and the spec,
   not read from the installer: the checks are an independent description of the result.
   Output: one `PASS`/`FAIL` line per check; the exit status is the number of failures.
-- **Push-flow (e2e) tests:** L3, from the `installed` snapshot. They are driven from the host:
+- **Push-flow (e2e) tests:** `ci/vm.fish test-push` builds the static binary, restores the
+  `installed` snapshot and runs `tests/vm/push-flow.fish`, which installs the binary over the
+  placeholder and runs H1, H3, H4, H5, H8, H9 and a failing deploy as the developer. They are fish,
+  like the install checks: they act as a developer and check the server over ssh. L3, from the
+  `installed` snapshot. They are driven from the host:
   the developer side is real `git push`/`git fetch` on the host, against the VM; server-side
   setup and checks are SSH commands into the VM. Whether they are Rust or fish is decided when
   they are written, by the same rule.

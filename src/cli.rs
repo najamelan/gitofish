@@ -180,9 +180,11 @@ fn parse_flag( value: &str ) -> Result<bool>
 		"0"      |
 		"false"  |
 		"no"    => Ok( false ),
+
 		"1"     |
 		"true"  |
-		"yes" => Ok( true )                                       ,
-		other => bail!( "expected true or false, got '{other}'" ) ,
+		"yes"  => Ok( true ),
+
+		other => bail!( "expected true or false, got '{other}'" )
 	}
 }

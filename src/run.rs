@@ -1,6 +1,6 @@
 //! What each subcommand does, in terms of the building blocks of spec §2.2.
 //
-use crate::{ import::*, deploy, sync, CliArgs, Command, ServerConfig, Target };
+use crate::{ import::*, deploy, lock::{ self, Holder }, sync, CliArgs, Command, ServerConfig, Target };
 
 
 
@@ -13,12 +13,29 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 		Command::PreGit { repo, transaction, user, access, verb } =>
 		{
 			let target = Target::from_args( &repo, config )?;
+			let holder = Holder::of_transaction( &transaction )?;
 
 			info!( "{}: pre-git, {user} {access} {verb} (transaction {transaction})", target.name );
 
-			// LOCK: later (step 4 of the port).
+			lock::acquire( &target.lock, holder, |other|
+			{
+				eprintln!
+				(
+					"gitofish: waiting for another operation on '{}' to finish (transaction {})",
+					target.name, other.pid
+				)
+			})?;
+
+
+			// If SYNC fails, the operation stops here and POST_GIT never runs: release now. (A lock left
+			// behind would only be taken over as stale once gitolite exits.)
 			//
-			sync( &target, &config.identity )?;
+			if let Err( error ) = sync( &target, &config.identity )
+			{
+				lock::release( &target.lock, holder )?;
+				return Err( error );
+			}
+
 
 			Ok(())
 		}
@@ -38,21 +55,27 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 			info!( "{}: deploy for {user} (transaction {transaction})", target.name );
 
+			// PRE_GIT's SYNC ran under this lock: that is what makes the deploy a fast-forward of the tree.
+			//
+			lock::check( &target.lock, Holder::of_transaction( &transaction )? )?;
+
 			deploy( &target, &config.identity, old, new )
 		}
 
 		Command::PostGit { repo, transaction } =>
 		{
 			let target = Target::from_args( &repo, config )?;
+			let holder = Holder::of_transaction( &transaction )?;
 
 			info!( "{}: post-git (transaction {transaction})", target.name );
 
 			// SYNC also pushes what DEPLOY committed: the hook can't, as the transaction locks the ref.
-			// Then UNLOCK: later.
+			// Release the lock whatever SYNC does: the operation is over.
 			//
-			sync( &target, &config.identity )?;
+			let synced   = sync( &target, &config.identity );
+			let released = lock::release( &target.lock, holder );
 
-			Ok(())
+			synced.map( |_| () ).and( released )
 		}
 	}
 }

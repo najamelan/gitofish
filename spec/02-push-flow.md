@@ -214,3 +214,19 @@ until the first operation has finished completely, including DEPLOY.
   These are separate processes, so the lock is a lock file that records the gitolite
   transaction (`GL_TID`): `<git_dirs>/<repo>.lock`, by default `/var/lib/gitofish/<repo>.lock`
   (Q58), next to the git dir and private to the file owner. A lock whose owner process is gone is stale.
+  - **Holder:** the lock file holds `<pid> <start time>`: `GL_TID`, the pid of the gitolite-shell
+    process that runs the operation (it stays alive until POST_GIT has run), and that process's
+    start time (`/proc/<pid>/stat`, field 22). A holder whose process is gone, or whose pid now
+    belongs to a process with another start time, is stale: the next operation takes the lock over.
+  - **Atomic:** the lock file is read and changed under `flock`, so two waiters can't both take it.
+  - **Requires** that the file owner sees the hosting user's processes in `/proc`. With `/proc`
+    mounted `hidepid=1/2`, every operation fails (its own transaction can't be found), rather than
+    running without the lock.
+  - **PRE_GIT** waits while another live transaction holds the lock, polling every 200 ms, and
+    tells the developer once (`gitofish: waiting for another operation on '<repo>' to finish`).
+    No timeout yet (§6). If its SYNC fails, it releases the lock itself: POST_GIT won't run.
+  - **The deploy step** checks that its transaction holds the lock, and refuses to deploy otherwise.
+  - **POST_GIT** releases the lock whatever its SYNC does. A transaction that finds the lock held by
+    another one (it lost it as stale) leaves it alone.
+  - Verified in the VM: a held lock makes a fetch wait and say so; of two simultaneous pushes from
+    the same base, one lands and the other is rejected as not a fast-forward (`tests/vm/push-flow.fish`).

@@ -5,6 +5,7 @@
 # Usage: ci/vm.fish provisioned    # make sure the VM runs in the `provisioned` state (fresh server)
 #        ci/vm.fish installed      # make sure the VM runs in the `installed` state (gitofish installed)
 #        ci/vm.fish test-install   # `installed`, then run the install checks (tests/vm/install-checks.fish)
+#        ci/vm.fish test-push      # build the static binary, `installed`, then run tests/vm/push-flow.fish
 #        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
 #        ci/vm.fish status         # show the VM and its snapshots
 #        ci/vm.fish destroy        # remove the VM entirely (from scratch next time)
@@ -162,18 +163,35 @@ function installed --argument-names repo
 end
 
 
+# The server binary, built static for musl (spec §3.5). Needs musl-gcc on the host (§91 X-17).
+#
+function static_binary --argument-names repo
+
+	set --local target x86_64-unknown-linux-musl
+
+	cargo build --quiet --release --target $target --manifest-path $repo/Cargo.toml; or return 1
+
+	set --local dir ( cargo metadata --format-version 1 --no-deps --manifest-path $repo/Cargo.toml \
+		| string match --regex --groups-only '"target_directory":"([^"]+)"' )
+
+	set --global static_binary $dir/$target/release/gitofish
+
+end
+
+
 switch "$argv[1]"
 
 	case provisioned ; provisioned $repo
 	case installed   ; installed   $repo
 	case test-install; installed   $repo; and $repo/tests/vm/install-checks.fish
+	case test-push   ; static_binary $repo; and installed $repo; and $repo/tests/vm/push-flow.fish $static_binary
 	case ssh-config  ; ssh_config
 	case status      ; vagrant status; snapshots
 	case destroy     ; vagrant destroy --force
 
 	case '*'
 
-		sed -n '5,10p' ( status filename )
+		sed -n '5,11p' ( status filename )
 		exit 1
 
 end

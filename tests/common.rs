@@ -3,14 +3,13 @@
 
 use
 {
-	std :: { process::Command, error::Error, path::PathBuf, fs, io::Write } ,
-	tempdir :: { TempDir } ,
-	libgitofish :: *,
+	libgitofish :: *                                                                ,
+	std         :: { error::Error, fs, io::Write, path::PathBuf, process::Command } ,
+	tempdir     :: TempDir                                                          ,
 };
 
 
-
-pub type DynResult<T> = Result<T, Box<dyn Error + Send + Sync> >;
+pub type DynResult<T> = Result< T, Box<dyn Error + Send + Sync> >;
 
 pub static COMMIT_MSG: &str = "SECURITY: New/Modified files appeared on server";
 
@@ -21,10 +20,10 @@ pub static COMMIT_MSG: &str = "SECURITY: New/Modified files appeared on server";
 //
 pub struct TempRepo
 {
-	pub local : PathBuf ,
-	pub remote: PathBuf ,
-	pub tmpdir: TempDir ,
-	pub sub   : Option<Box< TempRepo >>,
+	pub local : PathBuf                 ,
+	pub remote: PathBuf                 ,
+	pub tmpdir: TempDir                 ,
+	pub sub   : Option< Box<TempRepo> > ,
 }
 
 
@@ -39,31 +38,22 @@ impl TempRepo
 		let source = PathBuf::from( "tests/data/simple/simple.git" );
 
 		let remote = tmpdir.path().join( "simple_remote" );
-		let local  = tmpdir.path().join( "simple"        );
+		let local  = tmpdir.path().join( "simple" );
 
 
 		Command::new( "git" )
 
-			.arg( "clone"           )
-			.arg( "--bare"          )
-			.arg( "--branch=deploy" )
-			.arg( source            )
-			.arg( &remote           )
-			.status()?
-		;
+			.arg(  "clone"           )
+			.arg(  "--bare"          )
+			.arg(  "--branch=deploy" )
+			.arg(  source            )
+			.arg( &remote            )
+			.status()?;
 
 
-		Command::new( "git" )
+		Command::new( "git" ).arg( "clone" ).arg( "--branch=deploy" ).arg( &remote ).arg( &local ).status()?;
 
-			.arg( "clone"           )
-			.arg( "--branch=deploy" )
-			.arg( &remote           )
-			.arg( &local            )
-			.status()?
-		;
-
-
-		Ok( Self{ local, remote, tmpdir, sub: None } )
+		Ok( Self { local, remote, tmpdir, sub: None } )
 	}
 
 
@@ -74,23 +64,21 @@ impl TempRepo
 	{
 		CliArgs
 		{
-			branch: CliArgs::parse_ref( "deploy" )                           ,
+			branch: CliArgs::parse_ref( "deploy" ),
 			// remote: self.remote.to_str().expect( "path.to_str" ).to_string() ,
-			tree  : self.local.clone()                                       ,
+			tree: self.local.clone(),
 
 			..CliArgs::default()
 		}
 	}
 
 
-
 	/// Get the `git2::Repository` for this repo.
 	//
-	pub fn repo( &self ) -> DynResult< git2::Repository >
+	pub fn repo( &self ) -> DynResult<git2::Repository>
 	{
 		Ok( git2::Repository::open( &self.local )? )
 	}
-
 
 
 	/// like base but modifies a file in the working directory.
@@ -99,13 +87,7 @@ impl TempRepo
 	{
 		let file = self.local.join( "file" );
 
-
-		let mut file = fs::OpenOptions::new()
-
-			.append(true)
-			.open( file )?
-		;
-
+		let mut file = fs::OpenOptions::new().append( true ).open( file )?;
 
 		writeln!( file, "A new line!" )?;
 
@@ -113,13 +95,12 @@ impl TempRepo
 	}
 
 
-
 	/// like base but modifies a file in the working directory.
 	//
 	pub fn rename_file( self ) -> DynResult<Self>
 	{
-		let old = self.local.join( "file"         );
-		let new = self.local.join( "file_renamed" );
+		let old = self.local.join( "file"         ) ;
+		let new = self.local.join( "file_renamed" ) ;
 
 		fs::rename( old, new )?;
 
@@ -127,12 +108,11 @@ impl TempRepo
 	}
 
 
-
 	/// like base but modifies a file in the working directory.
 	//
 	pub fn new_file( self ) -> DynResult<Self>
 	{
-		let     name = self.local.join( "file2" );
+		let name     = self.local.join( "file2" );
 		let mut file = fs::File::create( name )?;
 
 		writeln!( file, "A new file!" )?;
@@ -154,53 +134,21 @@ impl TempRepo
 
 		Command::new( "git" )
 
-			.arg( "clone"           )
-			.arg( "--bare"          )
-			.arg( "--branch=deploy" )
-			.arg( source            )
-			.arg( &remote           )
-			.status()?
-		;
+			.arg(  "clone"           )
+			.arg(  "--bare"          )
+			.arg(  "--branch=deploy" )
+			.arg(  source            )
+			.arg( &remote            )
+			.status()?;
 
 
-		Command::new( "git" )
+		Command::new( "git" ).arg( "submodule" ).arg( "add" ).arg( &remote ).arg( &local ).status()?;
 
-			.arg( "submodule"  )
-			.arg( "add"        )
-			.arg( &remote      )
-			.arg( &local       )
-			.status()?
-		;
+		Command::new( "git" ).arg( "submodule" ).arg( "set-branch" ).arg( "deploy" ).arg( &local ).status()?;
 
+		Command::new( "git" ).arg( "submodule" ).arg( "update" ).arg( "--init" ).arg( &local ).status()?;
 
-		Command::new( "git" )
-
-			.arg( "submodule"  )
-			.arg( "set-branch" )
-			.arg( "deploy"     )
-			.arg( &local       )
-			.status()?
-		;
-
-
-		Command::new( "git" )
-
-			.arg( "submodule" )
-			.arg( "update"    )
-			.arg( "--init"    )
-			.arg( &local      )
-			.status()?
-		;
-
-
-		Command::new( "git" )
-
-			.arg( "commit"        )
-			.arg( "--message"     )
-			.arg( "Add submodule" )
-			.status()?
-		;
-
+		Command::new( "git" ).arg( "commit" ).arg( "--message" ).arg( "Add submodule" ).status()?;
 
 		Ok( self )
 	}

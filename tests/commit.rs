@@ -24,18 +24,17 @@ mod common;
 
 use
 {
-	common      :: * ,
+	common      :: *                       ,
 	libgitofish :: { *, task::RepoStatus } ,
 };
-
 
 
 #[ test ]
 //
 fn no_changes() -> DynResult<()>
 {
-	let      tmp = TempRepo::new() ?;
-	let mut repo = tmp.repo()      ?;
+	let tmp      = TempRepo::new()?;
+	let mut repo = tmp.repo()?;
 
 	assert_eq!( Ok(RepoStatus::Clean), task::commit( &mut repo, &tmp.args() ) );
 
@@ -48,21 +47,18 @@ fn no_changes() -> DynResult<()>
 //
 fn changed_file() -> DynResult<()>
 {
-	let tmp = TempRepo::new()?
-
-		.change_file()?
-	;
+	let tmp = TempRepo::new()?.change_file()?;
 
 	let mut repo = tmp.repo()?;
 
-	assert_eq!( Ok(RepoStatus::NewContent), task::commit( &mut repo, &tmp.args() ) );
-	assert_eq!( Ok(RepoStatus::Clean     ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::NewContent ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::Clean      ), task::commit( &mut repo, &tmp.args() ) );
 
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
-	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
+	assert_eq!( Some(COMMIT_MSG), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some("gitofish"), Some( author.name().expect("author name")       ) );
 	// TODO: email
 
 	Ok(())
@@ -74,21 +70,18 @@ fn changed_file() -> DynResult<()>
 //
 fn new_file() -> DynResult<()>
 {
-	let tmp = TempRepo::new()?
-
-		.new_file()?
-	;
+	let tmp = TempRepo::new()?.new_file()?;
 
 	let mut repo = tmp.repo()?;
 
-	assert_eq!( Ok(RepoStatus::NewContent), task::commit( &mut repo, &tmp.args() ) );
-	assert_eq!( Ok(RepoStatus::Clean     ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::NewContent ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::Clean      ), task::commit( &mut repo, &tmp.args() ) );
 
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
-	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
+	assert_eq!( Some(COMMIT_MSG), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some("gitofish"), Some( author.name().expect("author name")       ) );
 
 	Ok(())
 }
@@ -99,21 +92,18 @@ fn new_file() -> DynResult<()>
 //
 fn rename_file() -> DynResult<()>
 {
-	let tmp = TempRepo::new()?
-
-		.rename_file()?
-	;
+	let tmp = TempRepo::new()?.rename_file()?;
 
 	let mut repo = tmp.repo()?;
 
-	assert_eq!( Ok(RepoStatus::NewContent), task::commit( &mut repo, &tmp.args() ) );
-	assert_eq!( Ok(RepoStatus::Clean     ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::NewContent ), task::commit( &mut repo, &tmp.args() ) );
+	assert_eq!( Ok( RepoStatus::Clean      ), task::commit( &mut repo, &tmp.args() ) );
 
 	let commit = repo.head()?.peel_to_commit()?;
 	let author = commit.author();
 
-	assert_eq!( Some( COMMIT_MSG ), Some( commit.message().expect("commit message") ) );
-	assert_eq!( Some( "gitofish" ), Some( author.name()   .expect("author name"   ) ) );
+	assert_eq!( Some(COMMIT_MSG), Some( commit.message().expect("commit message") ) );
+	assert_eq!( Some("gitofish"), Some( author.name().expect("author name")       ) );
 
 	Ok(())
 }

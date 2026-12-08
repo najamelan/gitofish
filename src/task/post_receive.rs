@@ -1,12 +1,11 @@
 use crate::{ import::*, CliArgs };
 
+
 pub fn post_receive( _args: &CliArgs )
 {
 	info!( "In post-receive" );
-
-
-
 }
+
 
 
 pub fn pull_gitolite( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2::Error>
@@ -30,12 +29,13 @@ pub fn pull_gitolite( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2
 	let branch = &args.branch;
 
 	let mut gitolite = repo.find_remote( "gitolite" )?;
-	gitolite.fetch(&[ &branch ], None, None )?;
+	gitolite.fetch( &[&branch], None, None )?;
 
 	let ref_spec   = format!( "gitolite/{}", branch );
 	let reference  = repo.find_reference( &ref_spec )?;
 	let annotated  = repo.reference_to_annotated_commit( &reference )?;
-	let (merge, _) = repo.merge_analysis( &[ &annotated ] )?;
+	let (merge, _) = repo.merge_analysis( &[&annotated] )?;
+
 
 	if merge == git2::MergeAnalysis::ANALYSIS_FASTFORWARD
 	{
@@ -49,7 +49,6 @@ pub fn pull_gitolite( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2
 		repo.set_head( branch )?;
 		repo.checkout_head( None )?;
 
-
 		// update all submodules.
 		//
 		for mut sub in repo.submodules()?
@@ -58,7 +57,6 @@ pub fn pull_gitolite( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2
 		}
 
 		// TODO: verify etckeeper after checkout.
-
 
 		// if let Some( path ) = args.post_checkout
 		// {
@@ -70,6 +68,7 @@ pub fn pull_gitolite( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2
 		// 	// do we use anyhow?
 		// }
 	}
+
 
 	Ok(())
 }

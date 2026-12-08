@@ -1,9 +1,8 @@
-#![ cfg_attr( nightly, feature(doc_cfg) ) ]
-#![ doc = include_str!("../README.md") ]
-
-#![ doc    ( html_root_url = "https://docs.rs/gitofish" ) ]
-#![ forbid ( unsafe_code                                ) ]
-#![ allow  ( clippy::suspicious_else_formatting         ) ]
+#![ cfg_attr( nightly, feature(doc_cfg)                  ) ]
+#![ doc = include_str!( "../README.md" )                   ]
+#![ doc     ( html_root_url = "https://docs.rs/gitofish" ) ]
+#![ forbid  ( unsafe_code                                ) ]
+#![ allow   ( clippy::suspicious_else_formatting         ) ]
 
 #![ warn
 (
@@ -24,15 +23,12 @@
 
 #![ allow( unused_imports, dead_code, missing_docs ) ]
 
-pub mod cli_arg;
-pub mod git;
-pub mod task;
+pub mod cli_arg ;
+pub mod git     ;
+pub mod task    ;
 
+pub use cli_arg::*;
 
-pub use
-{
-	cli_arg :: * ,
-};
 
 
 // External dependencies
@@ -41,25 +37,19 @@ mod import
 {
 	pub(crate) use
 	{
-		anyhow       :: { Context as _, anyhow                                           } ,
-		config_crate :: { Config as ConfigCrate, ConfigError                             } ,
-		git_version  :: { git_version                                                    } ,
-		git2         :: { Repository                                                     } ,
-		once_cell    :: { sync::Lazy                                                     } ,
-		serde        :: { Deserialize                                                    } ,
-		std          :: { path::{ PathBuf, Path }, sync::mpsc::channel, process::Command } ,
-		std          :: { ffi::OsString                                                  } ,
-		clap         :: { Parser as ClapParser, crate_version, Subcommand                } ,
-		tracing      :: { trace, debug, info, warn, error, span, error_span              } ,
+		anyhow          :: { anyhow, Context as _                                                          } ,
+		clap            :: { crate_version, Parser as ClapParser, Subcommand                               } ,
+		config_crate    :: { Config as ConfigCrate, ConfigError                                            } ,
+		git2            :: Repository                                                                        ,
+		git_version     :: git_version                                                                       ,
+		once_cell::sync :: Lazy                                                                              ,
+		serde           :: Deserialize                                                                       ,
+		std             :: { ffi::OsString, path::{ Path, PathBuf }, process::Command, sync::mpsc::channel } ,
+		tracing         :: { debug, error, error_span, info, span, trace, warn                             } ,
 	};
 
 
 	#[ cfg( test ) ]
 	//
-	pub(crate) use
-	{
-		pretty_assertions :: { assert_eq } ,
-	};
+	pub(crate) use pretty_assertions::assert_eq;
 }
-
-

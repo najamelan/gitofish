@@ -48,9 +48,11 @@ use crate::{ import::*, CliArgs };
 //
 pub enum RepoStatus
 {
-	Clean,
-	NewContent,
+	Clean      ,
+	NewContent ,
 }
+
+
 
 impl RepoStatus
 {
@@ -65,12 +67,11 @@ impl RepoStatus
 			RepoStatus::NewContent
 		}
 
-		else
-		{
-			RepoStatus::Clean
-		}
+		else { RepoStatus::Clean }
 	}
 }
+
+
 
 /// See module docs.
 ///
@@ -98,13 +99,13 @@ pub fn refresh( repo: &mut Repository, args: &CliArgs ) -> Result<RepoStatus, gi
 	//
 	push( repo, args )?;
 
-
 	// In pre-git, when we committed new stuff we probably want to fail the operation here if it is a push
 	// from dev. As they will have to fetch/merge first anyway.
 
 
 	Ok( status )
 }
+
 
 
 pub fn commit( repo: &mut Repository, args: &CliArgs ) -> Result<RepoStatus, git2::Error>
@@ -114,23 +115,22 @@ pub fn commit( repo: &mut Repository, args: &CliArgs ) -> Result<RepoStatus, git
 	// The HEAD will then be attached to an unborn branch." <- TODO: whatever this means.
 	//
 	repo.set_head( &args.branch )?;
-println!( "repo: {:?}", &args.tree );
+	println!( "repo: {:?}", &args.tree );
 
 	let mut status_opts = git2::StatusOptions::new();
 
+
 	status_opts
 
-		.include_untracked ( true )
-
+		.include_untracked( true )
 		// TODO: not entirely sure what this means, for security we want to know if anything changes in this dir.
 		//
-		.include_unreadable( true )
-	;
+		.include_unreadable( true );
 
 
 	// if the repository is clean, we don't need to do anything.
 	//
-	if repo.statuses( Some(&mut status_opts) )?.is_empty()
+	if repo.statuses( Some( &mut status_opts ) )?.is_empty()
 	{
 		return Ok( RepoStatus::Clean );
 	}
@@ -144,9 +144,8 @@ println!( "repo: {:?}", &args.tree );
 	idx.write()?; // we must write it to disk.
 
 	let entry = idx.iter().next().unwrap();
-	let path = std::ffi::CString::new(&entry.path[..]).unwrap();
+	let path  = std::ffi::CString::new( &entry.path[..] ).unwrap();
 	println!( "-- index not empty: len = {:?}, path: {:?}", &idx.len(), path );
-
 
 	// TODO: more robust way of getting user name.
 	//
@@ -160,15 +159,13 @@ println!( "repo: {:?}", &args.tree );
 	let msg = "SECURITY: New/Modified files appeared on server";
 
 	let oid    = idx.write_tree()?;
-	let tree   = repo.find_tree( oid )?;
+	let tree   = repo.find_tree(oid)?;
 	let head   = repo.head()?;
 	let parent = head.peel_to_commit()?;
-
 
 	// git commit --message="SECURITY: New/Modified files appeared on server"
 	//
 	repo.commit( Some( &args.branch ), &sig, &sig, &msg, &tree, &[&parent] )?;
-
 
 	Ok( RepoStatus::NewContent )
 }
@@ -187,20 +184,20 @@ pub fn push( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2::Error>
 	// This is required to know whether the push succeeded.
 	//
 	let (tx, rx) = channel();
-	let cb = move | _: &str, status: Option<&str> |
+
+
+	let cb = move |_: &str, status: Option<&str>|
 	{
 		let resp = status.map( |s| s.to_string() );
 
-		if tx.send( resp ).is_err()
-		{
-			panic!( "Failed to send on channel" );
-		}
+		if tx.send( resp ).is_err() { panic!( "Failed to send on channel" ); }
 
 		Ok(())
 	};
 
-	let mut r_cbs  = git2::RemoteCallbacks::new();
-	r_cbs.push_update_reference( cb );
+
+	let mut r_cbs = git2::RemoteCallbacks::new();
+	r_cbs.push_update_reference(cb);
 
 	let mut p_opts = git2::PushOptions::new();
 	p_opts.remote_callbacks( r_cbs );
@@ -209,12 +206,14 @@ pub fn push( repo: &mut Repository, args: &CliArgs ) -> Result<(), git2::Error>
 	//
 	let refspec = format!( "+{}:{}", &args.branch, &args.branch );
 
-	remote.push( &[ refspec ], Some(&mut p_opts) )?;
+	remote.push( &[refspec], Some( &mut p_opts ) )?;
+
 
 	if let Some(msg) = rx.recv().expect( "Receive on channel" )
 	{
 		panic!( "Push to gitolite failed with error: {}", msg );
 	}
+
 
 	Ok(())
 }

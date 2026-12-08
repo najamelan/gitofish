@@ -3,6 +3,7 @@ use crate::import::*;
 
 static VERSION: &str = const_format::formatcp!( "version: {}, commit: {}", clap::crate_version!(), git_version!() );
 
+
 /// Keep a directory in sync with a (remote) repository. The remote repository is the connection
 /// between the developer and the files checked out on the server. The remote can be installed
 /// on the same machine (eg. gitolite, a path uri) or actually be remote.
@@ -46,7 +47,6 @@ static VERSION: &str = const_format::formatcp!( "version: {}, commit: {}", clap:
 ///   pre_git\
 ///   --mode=$RW
 /// ```
-///
 //
 #[ derive( ClapParser, Debug ) ]
 #[ command( author, name="gitofish", verbatim_doc_comment, version = VERSION ) ]
@@ -59,14 +59,12 @@ pub struct CliArgs
 	//
 	pub repo: String,
 
-
 	/// Which branch to use for the checkout. If not present, defaults to `deploy`.
 	/// Gitofish will ignore and not touch any other branches.
 	//
 	#[ arg( short, long, default_value = "deploy", verbatim_doc_comment ) ]
 	//
 	pub branch: String,
-
 
 	/// Only used on initial repository clone. The path to a detached git dir.
 	/// Will default to the working directory (as specified by --tree).
@@ -75,7 +73,6 @@ pub struct CliArgs
 	//
 	pub gitdir: Option<PathBuf>,
 
-
 	/// Where to log debugging information. Will default to `/var/log/gitofish.log`.
 	/// You can pass `stdout`.
 	//
@@ -83,20 +80,17 @@ pub struct CliArgs
 	//
 	pub log: Option<PathBuf>,
 
-
 	/// Log level. Must be one of `trace`, `debug`, `info`, `warning`, `error`.
 	//
 	#[ arg( short = 'e', long, default_value = "info", verbatim_doc_comment ) ]
 	//
 	pub log_level: LogLvl,
 
-
 	/// The path to the checked out files.
 	//
 	#[ arg( short, long, verbatim_doc_comment ) ]
 	//
 	pub tree: PathBuf,
-
 
 	/// The the user gitolite runs under.
 	/// This will be used to reconstruct the URL for the remote to clone from.
@@ -105,13 +99,11 @@ pub struct CliArgs
 	//
 	pub git_user: String,
 
-
 	/// The the user that owns the checked out files.
 	//
 	#[ arg( short, long, verbatim_doc_comment ) ]
 	//
 	pub owner: String,
-
 
 	/// The gitolite user triggering the operation.
 	/// gitolite env: $GL_USER
@@ -120,7 +112,6 @@ pub struct CliArgs
 	//
 	pub remote_user: String,
 
-
 	/// The domain where the remote gitolite repo lives. This will be used as a remote like:
 	/// git_user@gitolite_domain:repo.
 	/// Usually localhost.
@@ -128,7 +119,6 @@ pub struct CliArgs
 	#[ arg( long, verbatim_doc_comment ) ]
 	//
 	pub gitolite_domain: String,
-
 
 	/// Remove the .git link in a repository with a separate git dir. Only relevant
 	/// when --gitdir is set. This is for security. From the tree itself one cannot
@@ -139,10 +129,10 @@ pub struct CliArgs
 	//
 	pub remove_dot_git: bool,
 
-
-	#[command(subcommand)]
+	#[ command( subcommand ) ]
 	pub command: Commands,
 }
+
 
 
 impl Default for CliArgs
@@ -151,25 +141,26 @@ impl Default for CliArgs
 	{
 		Self
 		{
-			repo           : String::default(),
-			branch         : String::default(),
-			gitdir         : Option::default(),
-			log            : Option::default(),
-			log_level      : LogLvl::Info,
-			tree           : PathBuf::default(),
-			git_user       : String::default(),
-			owner          : String::default(),
-			remote_user    : String::default(),
-			gitolite_domain: String::default(),
-			remove_dot_git : bool::default(),
-			command        : Commands::PreGit{ mode: Mode::Read },
+			repo           : String::default()                     ,
+			branch         : String::default()                     ,
+			gitdir         : Option::default()                     ,
+			log            : Option::default()                     ,
+			log_level      : LogLvl::Info                          ,
+			tree           : PathBuf::default()                    ,
+			git_user       : String::default()                     ,
+			owner          : String::default()                     ,
+			remote_user    : String::default()                     ,
+			gitolite_domain: String::default()                     ,
+			remove_dot_git : bool::default()                       ,
+			command        : Commands::PreGit { mode: Mode::Read } ,
 		}
 	}
 }
 
 
-#[allow(variant_size_differences)]
-#[derive(Subcommand, Debug)]
+
+#[ allow( variant_size_differences ) ]
+#[ derive( Subcommand, Debug ) ]
 //
 pub enum Commands
 {
@@ -192,20 +183,23 @@ pub enum Commands
 		#[ arg( short, long, value_parser ) ]
 		//
 		post_checkout: Option<PathBuf>,
-	}
+	},
 }
 
 
-#[derive(Copy, Clone, Debug, strum::EnumString)]
+
+#[ derive( Copy, Clone, Debug, strum::EnumString ) ]
 //
 pub enum Mode
 {
-	#[strum(serialize = "R")]
+	#[ strum( serialize = "R" ) ]
 	Read,
 
-	#[strum(serialize = "W")]
+	#[ strum( serialize = "W" ) ]
 	Write,
 }
+
+
 
 impl CliArgs
 {
@@ -216,6 +210,7 @@ impl CliArgs
 	{
 		format!( "refs/heads/{}", src )
 	}
+
 
 
 	/// This returns self so we can sanitize as well as validate.
@@ -229,30 +224,38 @@ impl CliArgs
 			return Err( anyhow!( "--tree should be absolute, got {:?}", self.tree ) );
 		}
 
-		if let Some(g) = &self.gitdir {
-		if !g.is_absolute()
+
+		if let Some(g) = &self.gitdir
 		{
-			return Err( anyhow!( "--gitdir should be absolute, got {g:?}" ) );
-		}}
+			if !g.is_absolute()
+			{
+				return Err( anyhow!( "--gitdir should be absolute, got {g:?}" ) );
+			}
+		}
+
 
 		// TODO: gitdir should probably not be allowed to be inside tree.
 
-		Ok(self)
+		Ok( self )
 	}
 }
 
 
 
-
 /// The loglevel as passed in through the cli.
 //
-#[ derive(Debug, Copy, Clone, strum::EnumString) ]
+#[ derive( Debug, Copy, Clone, strum::EnumString ) ]
 //
 pub enum LogLvl
 {
-	#[strum(ascii_case_insensitive)] Trace,
-	#[strum(ascii_case_insensitive)] Debug,
-	#[strum(ascii_case_insensitive)] Info,
-	#[strum(ascii_case_insensitive)] Warning,
-	#[strum(ascii_case_insensitive)] Error,
+	#[ strum( ascii_case_insensitive ) ]
+	Trace,
+	#[ strum( ascii_case_insensitive ) ]
+	Debug,
+	#[ strum( ascii_case_insensitive ) ]
+	Info,
+	#[ strum( ascii_case_insensitive ) ]
+	Warning,
+	#[ strum( ascii_case_insensitive ) ]
+	Error,
 }

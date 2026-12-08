@@ -38,8 +38,8 @@
 // - In post-receive. We first verify working dir is clean, otherwise commit-all again and push-force.
 //   If files have changed since PRE_GIT, the pull --fast-forward will fail.
 //
-#![ forbid ( unsafe_code                        ) ]
-#![ allow  ( clippy::suspicious_else_formatting ) ]
+#![ forbid( unsafe_code                        ) ]
+#![ allow ( clippy::suspicious_else_formatting ) ]
 
 #![ warn
 (
@@ -63,12 +63,11 @@
 
 use
 {
-	anyhow::Context,
-	libgitofish::*,
-	tracing :: { info } ,
-	clap::Parser as _,
+	anyhow      :: Context     ,
+	clap        :: Parser as _ ,
+	libgitofish :: *           ,
+	tracing     :: info        ,
 };
-
 
 
 
@@ -78,28 +77,22 @@ fn main() -> anyhow::Result<()>
 
 		.with_timer( tracing_subscriber::fmt::time::LocalTime::rfc_3339() )
 		// .json()
-	   // .with_max_level(tracing::Level::TRACE)
-	   // .with_env_filter( "trace,polling=warn,async_io=warn,async_std::warn" )
-	   //.with_writer( writer )
-	   .init()
-	;
+		// .with_max_level(tracing::Level::TRACE)
+		// .with_env_filter( "trace,polling=warn,async_io=warn,async_std::warn" )
+		//.with_writer( writer )
+		.init();
+
 
 	let args = CliArgs::parse();
-
 
 	println!( "args: {:#?}\n", args );
 
 	// If this is an empty string, it's unset in the env variable that we get passed in.
 	// This is not a repository managed by gitofish.
 	//
-	if args.tree.as_path().as_os_str().is_empty()
-	{
-		std::process::exit(0)
-	}
-
+	if args.tree.as_path().as_os_str().is_empty() { std::process::exit(0) }
 
 	let _args = args.validate().context( "Got invalid input arguments" )?;
-
 
 	// match args.command
 	// {

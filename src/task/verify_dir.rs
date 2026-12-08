@@ -1,4 +1,5 @@
-use crate::{ import::*, CliArgs, task };
+use crate::{ import::*, task, CliArgs };
+
 
 
 // Verify directory conditions for the dir (worktree) and git_dir (normally .git inside dir, but can be detached).
@@ -27,9 +28,9 @@ use crate::{ import::*, CliArgs, task };
 // We will do this, run every command in gitdir, that way we don't need to put a .git file in the tree.
 // Unfortunately .gitignore is still necessary.
 //
-#[allow(clippy::needless_return)]
+#[ allow( clippy::needless_return ) ]
 //
-pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> anyhow::Result<Repository>
+pub fn verify_dir( tree: &Path, git_dir: Option<&Path>, args: &CliArgs ) -> anyhow::Result<Repository>
 {
 	// if git_dir is set
 	//   if git_dir exists
@@ -50,24 +51,28 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 		{
 			// Try to open the repository
 			//
-			let repo = Repository::open( g ).context( "Opening git dir as repo at: {g:?}" )?;
+			let repo = Repository::open(g).context( "Opening git dir as repo at: {g:?}" )?;
 
 			// Assert config core.workdir points to tree.
 			//
-			let config   = repo.config().context( "Opening git config file for {g:?}" )?;
-			let worktree = config.get_path( "core.worktree" ).context( "Read core.worktree from git config file for {g:?}" )?;
+			let config = repo.config().context( "Opening git config file for {g:?}" )?;
+
+
+			let worktree =
+
+				config.get_path( "core.worktree" ).context( "Read core.worktree from git config file for {g:?}" )?;
+
 
 			if worktree != tree
 			{
 				return Err( anyhow!( "Git dir {g:?} has a core.worktree ({worktree:?}) set to a different path than gitolite configuration: ({tree:?})." ) );
 			}
 
+
 			// We assume that tree is in a decent state, and if it is not, well when we operate on it it will throw errors then.
 			//
-			return Ok(repo);
+			return Ok( repo );
 		}
-
-
 	}
 
 
@@ -75,6 +80,7 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 	{
 		return Err( anyhow!("tree: {tree:?} exists but is not a directory. Please inspect the file and remove manually or choose a different path." ) );
 	}
+
 
 	if !tree.exists()
 	{
@@ -85,30 +91,28 @@ pub fn verify_dir( tree: &Path, git_dir: Option< &Path >, args: &CliArgs ) -> an
 	// tree exists and is a directory.
 	//
 
-	let repo =
-
-		if let Ok(repo) = Repository::open( tree ) { repo }
-
-		// it's an empty directory.
-		//
-		else
-		{
-			create_repo( args )?
-		}
-	;
-
+	let repo = if let Ok( repo ) = Repository::open( tree ) { repo }
+	// it's an empty directory.
+	//
+	else
+	{
+		create_repo( args )?
+	};
 
 	// add gitolite remote if needed
 	//
 	let remote = format!( "{}@{}:{}", args.remote_user, args.gitolite_domain, args.repo );
 
-	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Ok(Some("gitolite")) )
+
+	if !repo.remotes().expect( "list remotes" ).iter().any( |n| n == Ok( Some("gitolite") ) )
 	{
 		repo.remote( "gitolite", &remote )?;
 	}
 
+
 	Ok( repo )
 }
+
 
 
 fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
@@ -124,49 +128,55 @@ fn create_repo( args: &CliArgs ) -> anyhow::Result<Repository>
 		// case, but also libgit2 rust port does not support --separate-git-dir.
 		// TODO: test thoroughly and verify error messages are reasonable. eg. what if that branch does not exist?
 		//
-		let     remote   = format!( "{}@{}:{}", args.remote_user, args.gitolite_domain, args.repo );
+		let remote       = format!( "{}@{}:{}", args.remote_user, args.gitolite_domain, args.repo );
 		let mut separate = OsString::from( "--separate-git-dir=" );
 		separate.push(g);
 
+
 		Command::new( "git" )
 
-			.arg( "clone"                               )
-			.arg( "--recursive"                         )
-			.arg( "--single-branch"                     )
-			.arg( format!( "--branch={}", args.branch ) )
-			.arg( separate                              )
-			.arg( "--"                                  )
-			.arg( &remote                               )
-			.arg( &args.tree                            )
+			.arg(  "clone"                               )
+			.arg(  "--recursive"                         )
+			.arg(  "--single-branch"                     )
+			.arg(  format!( "--branch={}", args.branch ) )
+			.arg(  separate                              )
+			.arg(  "--"                                  )
+			.arg( &remote                                )
+			.arg( &args.tree                             )
 			.status()
-			.context( format!( "cloning repo {}", args.repo ) )?
-		;
+			.context( format!( "cloning repo {}", args.repo ) )?;
+
 
 		// Git clone does not set this automatically.
 		// libgit2 cannot set an OsString, only a string.
 		//
 		Command::new( "git" )
-			.current_dir( g )
-			.arg( "config"          )
-			.arg( "core.worktree"   )
-			.arg( args.tree.clone() )
+
+			.current_dir( g                 )
+			.arg        ( "config"          )
+			.arg        ( "core.worktree"   )
+			.arg        ( args.tree.clone() )
 			.status()
-			.context( format!( "setting core.workree in newly cloned repo {:?}", g ) )?
-		;
+			.context( format!( "setting core.workree in newly cloned repo {:?}", g ) )?;
+
 
 		// If asked, remove the .git entry in tree.
 		//
 		if args.remove_dot_git
 		{
-			std::fs::remove_file( args.tree.join(".git") )
-
-				.context( format!( "Removing .git in tree: {:?}", args.tree ) )?
+			std::fs::remove_file( args.tree.join(".git") ).context( format!
+			(
+				"Removing .git in tree: {:?}",
+				args.tree
+			))?
 		}
+
 
 		// return the repo
 		//
-		return Repository::open( g ).context( "Opening git dir as repo at: {g:?}" );
+		return Repository::open(g).context( "Opening git dir as repo at: {g:?}" );
 	}
+
 
 	todo!()
 }

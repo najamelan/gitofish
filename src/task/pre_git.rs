@@ -1,4 +1,5 @@
-use crate::{ import::*, CliArgs, task };
+use crate::{ import::*, task, CliArgs };
+
 
 
 // - Test if repository is managed by gitofish
@@ -27,21 +28,22 @@ pub fn pre_git( args: &CliArgs ) -> anyhow::Result<()>
 {
 	let gitdir = args.gitdir.as_ref().map( AsRef::as_ref );
 
+
 	let _span = error_span!
 	(
-		"In PRE_GIT",
-		gitdir = format!( "{:?}", gitdir     ).as_str() ,
+		"In PRE_GIT"                                    ,
+		gitdir = format!( "{:?}",  gitdir    ).as_str() ,
 		tree   = format!( "{:?}", &args.tree ).as_str() ,
-	)
-	.entered();
+
+	).entered();
 
 
-	let mut repo = task::verify_dir( &args.tree, gitdir, args ).context( "verify directories in pre_git for: {args:?}" )?;
+	let mut repo =
+
+		task::verify_dir( &args.tree, gitdir, args ).context( "verify directories in pre_git for: {args:?}" )?;
+
 
 	task::refresh( &mut repo, args ).context( "Refresh repo failed" )?;
 
 	Ok(())
 }
-
-
-

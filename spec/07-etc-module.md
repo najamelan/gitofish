@@ -25,7 +25,8 @@ What differs:
   sudo, and holds the bare repo whose commits gitofish deploys. It MUST be a separate user from the
   content instance's (Q13), with no login other than gitolite's forced commands.
 - **A compromised runtime user or content file owner MUST NOT reach `/etc`'s history or bare repo.**
-  The git dir is `root:root 0700`, outside anything another user owns (§7.3).
+  The git dir is `root:root 0700`, and nothing of the etc instance lies in a directory another user
+  owns (§7.3).
 - **gitofish never executes code from the repo as part of its own work.** etckeeper restores its
   metadata by sourcing `.etckeeper` as a shell script; gitofish parses it instead (§7.4). The
   validators of §7.6 are installed programs, not repo content. (What the deployed files do once
@@ -36,12 +37,21 @@ What differs:
 A separate gitolite instance (Q13), installed by the installer when its configuration has an `etc`
 section:
 
+```yaml
+etc:
+  hosting_user: gitetc          # default
+  branch:       deploy          # default: the instance's deploy branch
+  etckeeper:    true            # default false: §7.7
+  admins:
+    - name: alice
+      key:  ~/.ssh/id_ed25519.pub
+```
+
 | | Default |
 |---|---|
 | hosting user | `gitetc`, home `/home/gitetc` `0700`, member of `gitolite` |
 | file owner | `root`, fixed; also its gitolite name in the access rules |
-| repo | `etc`: `GTF_TREE = /etc`, `GTF_GITDIR = /var/lib/gitofish-etc/etc.git` |
-| deploy branch | the instance's `branch`, default `deploy` |
+| repo | `etc`: `GTF_TREE = /etc`, `GTF_GITDIR = /etc/.git` |
 | sudoers | `gitetc ALL = (root) NOPASSWD: /usr/local/lib/gitofish/gitofish …` (the same command line as the content instance's rule, as root) |
 
 The access rules are those of §3.4 with `root` as the file owner. There is one repo; more trees
@@ -54,6 +64,7 @@ say so, and the etc module is simply an instance whose one repo does.
 |---|---|
 | `ENV.GTF_METADATA = etckeeper` | §7.4 instead of FIX-PERMISSIONS; `GTF_RUNTIME_GROUP` not used |
 | `ENV.GTF_VALIDATE = sudoers sshd` | the validators of §7.6 (default for the etc repo) |
+| `ENV.GTF_ETCKEEPER = true` | etckeeper is set up (§7.7): gitofish uses it to write the metadata |
 
 A repo with `GTF_METADATA = etckeeper` MUST have `root` as its file owner (the effective uid of
 gitofish): only root can set owners. Otherwise it fails (P6).
@@ -65,13 +76,14 @@ gitofish): only root can set owners. Otherwise it fails (P6).
 
 | Path | Owner | Mode | |
 |---|---|---|---|
-| `/var/lib/gitofish-etc/` | `root:root` | `0700` | git dir, lock and claims of the etc repo |
-| `/var/lib/gitofish-etc/etc.git` | `root:root` | `0700` | the git dir |
-| `/etc/.git` | `root:root` | `0600` | the gitfile (CREATE) |
+| `/etc/.git` | `root:root` | `0700` | the git dir: a directory, where etckeeper expects it |
+| `/var/lib/gitofish-etc/` | `root:root` | `0700` | the lock and claims of the etc repo |
 | `/home/gitetc/repositories/etc.git` | `gitetc` | `0700` | the bare repo |
 
-Not under `/var/lib/gitofish/`: that directory belongs to `content`, which could rename or replace
-what is in it.
+The git dir stays inside the tree, unlike the content module's: etckeeper only works with a `.git`
+directory (§91.3), and the reason for moving it out, keeping it from the runtime user, doesn't apply
+to a directory only root can read. The lock is not under `/var/lib/gitofish/`: that directory
+belongs to `content`, which could rename or replace what is in it.
 
 ## 7.4 Metadata: `.etckeeper`
 
@@ -95,25 +107,27 @@ maybe chown 'postfix' 'postfix/sasl_passwd.db'
 - etckeeper records **every** tracked file and directory, symlinks excepted (measured, §91.3). Owner
   and group are names, resolved on the server.
 
-gitofish **reads and writes this format itself**. etckeeper doesn't need to be installed. If it is,
-it stays inert (§7.7).
+**Writing (SYNC).** Before looking for changes, SYNC regenerates `.etckeeper` from the tree. A changed
+mode, owner or group is then a changed `.etckeeper`, so a **server commit**: `chmod 0644 /etc/shadow`
+on the server shows up like an edited file.
 
-**Writing (SYNC).** Before looking for changes, SYNC regenerates `.etckeeper` from the tree: every
-path git would track (P2: `.gitignore` applies), sorted as etckeeper sorts them (`LC_COLLATE=C`).
-A changed mode, owner or group is then a changed `.etckeeper`, so a **server commit**: `chmod 0644
-/etc/shadow` on the server shows up like an edited file. Paths are never followed through symlinks
-(`lstat`).
+- With etckeeper (§7.7): gitofish runs `etckeeper pre-commit -d /etc`, the same code etckeeper's own
+  commits run, so the two never disagree about the file.
+- Without: gitofish writes it itself, byte for byte as etckeeper would (every path git would track,
+  `LC_COLLATE=C` order, etckeeper's quoting), so that turning etckeeper on later changes nothing.
+  Paths are never followed through symlinks (`lstat`).
 
-**Reading (DEPLOY).** The rules come from **the commit**, never from the tree (as `.gitofish.yml`,
-§2.2). The parser accepts exactly the lines above: comments, blank lines, and the four commands with
-single-quoted arguments (etckeeper's quoting, `'` written as `'"'"'`). Anything else fails the
-deploy (P6). Paths are relative, without `..` or empty components. Applying a line never follows a
-symlink (`O_NOFOLLOW`, `fchmod`, `fchown`, as FIX-PERMISSIONS). A user or group that doesn't exist on
-the server fails the deploy.
+**Reading (DEPLOY), always gitofish's own parser.** etckeeper restores the file by sourcing it as a
+root shell script (§91.3); gitofish never does. The rules come from **the commit**, never from the
+tree (as `.gitofish.yml`, §2.2). The parser accepts exactly the lines above: comments, blank lines,
+and the four commands with single-quoted arguments (etckeeper's quoting, `'` written as `'"'"'`).
+Anything else fails the deploy (P6). Paths are relative, without `..` or empty components. Applying
+a line never follows a symlink (`O_NOFOLLOW`, `fchmod`, `fchown`, as FIX-PERMISSIONS). A user or
+group that doesn't exist on the server fails the deploy.
 
 **Modes during the checkout.** DEPLOY checks out with umask `0077`: a file is created `0600`,
 `root:root`, and only then given its recorded mode and owner. So a new version of `shadow` is never
-readable by others, not even for a moment.
+readable by others, not even for a moment (etckeeper's README warns about exactly this window).
 
 **A path without a line.** On the developer's machine nothing maintains `.etckeeper` (no etckeeper,
 no hook). A new file pushed without a line for it: **open, Q69.**
@@ -123,16 +137,22 @@ no hook). A new file pushed without a line for it: **open, Q69.**
 The content module refuses to deploy into a non-empty tree. `/etc` is never empty: the installer
 adopts it, and the server's state becomes the first commit developers clone.
 
-1. **`/etc/.git` is a directory** (etckeeper is in use): its history is kept. The installer moves it
-   to the git dir, writes the gitfile and `core.worktree`, and renames its branch (etckeeper uses
-   `master`) to the deploy branch. etckeeper's `.gitignore` stays.
-2. **Otherwise:** a new git dir, and a `.gitignore` with etckeeper's default rules (files that are
-   generated or change on their own: `*.dpkg-*`, `*.old`, `ld.so.cache`, `mtab`, `adjtime`, …) and
-   the secrets rules of Q68.
-3. Then, in both cases: `.etckeeper` is regenerated, everything is committed (`gitofish: adopted
-   /etc`, if anything changed) and pushed to the new bare repo.
+1. **`/etc/.git` exists** (etckeeper was in use): its history is kept, and its branch (etckeeper uses
+   `master`) is renamed to the deploy branch.
+2. **Otherwise:** a new git dir in `/etc/.git`.
+3. **`.gitignore`** (Q68): etckeeper's managed block, as etckeeper writes it (files that are generated
+   or change on their own: `*.dpkg-*`, `*.ucf-*`, `*.old`, `ld.so.cache`, `mtab`, `adjtime`, …), and a
+   block of gitofish's own for **private keys**: `ssh/ssh_host_*_key` and `ssl/private/`. They rarely
+   change, and a copy of them lets anyone impersonate the server. `shadow` and `gshadow` stay tracked,
+   as etckeeper tracks them: a changed hash or a new account is exactly what should show up.
+4. `.etckeeper` is regenerated, everything is committed (`gitofish: adopted /etc`, if anything
+   changed) and pushed to the new bare repo.
 
 The adoption runs at install, under the repo lock, before the access rules let anyone push.
+
+**Every clone holds secrets** (`shadow`'s hashes, any password in a config file). etckeeper's README:
+"you *also* must take care when cloning or copying these repositories, not to allow anyone else to
+see the data". The book says how: clone into a directory only you can read, with umask `077`.
 
 ## 7.6 Validation before a deploy goes live (Q16)
 
@@ -157,14 +177,43 @@ actions after a deploy (reloading sshd, nginx), belong to Q11.
 gitofish can't catch everything that locks people out (a wrong `authorized_keys`, a firewall rule).
 The book says so.
 
-## 7.7 Package installs and etckeeper
+## 7.7 etckeeper (opt-in, Q70)
 
-With `/etc/.git` a gitfile, etckeeper's own commits are **off**: `etckeeper commit`, its apt hooks and
-its daily timer all look for a `.git` directory, and do nothing (measured, §91.3). If etckeeper is
-installed, it stays installed and inert; gitofish doesn't need it.
+**Without etckeeper** (`etckeeper: false`, the default): a package install changes `/etc`, and SYNC
+records it at the next git operation as a server commit like any other, `SECURITY: New/Modified files
+appeared on server`. Nothing says which package did it.
 
-A package install changes `/etc`, and SYNC records it at the next git operation, as a server commit
-like any other (Q15). Attribution to the package install: **open, Q70.**
+**With etckeeper** (`etckeeper: true`), package installs are recorded and attributed by etckeeper, the
+way it always does: its apt hook commits apt's changes as `committing changes in /etc made by "apt
+install nginx"`, with the packages installed, upgraded and removed. The installer installs etckeeper
+and sets up an environment in which etckeeper and gitofish work together:
+
+1. **Its commits are pushed at once** with etckeeper's own `PUSH_REMOTE = "gitolite"`. etckeeper runs
+   `git push gitolite` with the git command line, so gitofish provides a git remote helper,
+   `git-remote-gitofish` (the same binary, linked into root's `PATH`), that serves `gitofish://`
+   URLs to the git command line the way the libgit2 transport does: through the remote wrapper, as the
+   file owner. As a push by the file owner, gitolite's triggers neither sync nor deploy it (§2.4).
+2. **Everything etckeeper does runs under gitofish's lock** (P7). etckeeper writes in the git dir (its
+   commits, its index) from apt, its timer, or an admin's shell, at any moment. The installer diverts
+   `/usr/bin/etckeeper` (`dpkg-divert`, which survives upgrades of the package) to a wrapper that takes
+   the etc repo's lock and then runs the real etckeeper. Without it, an apt run during a push could
+   corrupt the index, and gitofish's removal of stale git locks (§6.1 E5) could delete a live one.
+   gitofish commands etckeeper runs (point 3) are inside that lock: the wrapper names itself as the
+   holder, and gitofish accepts a lock held by one of its ancestors.
+3. **Unknown changes stay marked as such.** Two of etckeeper's commits would record changes nobody
+   explained under a harmless message: the daily autocommit, and "saving uncommitted changes in /etc
+   prior to apt run". So:
+   - `AVOID_DAILY_AUTOCOMMITS=1`: no daily commits; SYNC records such changes with its `SECURITY`
+     message at the next git operation (a timer for that is Q10);
+   - a `pre-install.d` script, ordered before etckeeper's `50uncommitted-changes`, runs SYNC: pending
+     changes become a `SECURITY` server commit, pushed, before apt touches anything. etckeeper then
+     finds `/etc` clean.
+4. **Metadata:** SYNC runs `etckeeper pre-commit` to write `.etckeeper` (§7.4).
+5. **Configuration** in `/etc/etckeeper/etckeeper.conf`: `VCS="git"`, `PUSH_REMOTE="gitolite"`,
+   `AVOID_DAILY_AUTOCOMMITS=1`; everything else as the package ships it. The file is in `/etc`, so it
+   is itself tracked: changing it is a push like any other.
+
+A server that already uses etckeeper keeps its history (§7.5), whichever the option.
 
 ## 7.8 What stays the same
 
@@ -174,16 +223,20 @@ for developers (P4), rewind for the file owner (P3).
 
 ## 7.9 Tests
 
-L2 (`cargo test`, as the current user, without root): the `.etckeeper` parser and writer (round trip
-with a file etckeeper wrote, every refusal), SYNC recording a mode change, the umask of the checkout.
+L2 (`cargo test`, as the current user, without root): the `.etckeeper` parser and writer (the writer's
+output equal to a file etckeeper wrote for the same tree, every refusal of the parser), SYNC recording
+a mode change, the umask of the checkout.
 Owners can't be tested without root: L3.
 
-L3 (VM, `ci/vm.fish test-etc`), on a VM where etckeeper was in use and one where it wasn't:
+L3 (VM, `ci/vm.fish test-etc`), on a VM where etckeeper was in use and one where it wasn't, with
+`etckeeper: true` and `false`:
 
 - adoption: the history kept, the clone equals `/etc`, `.etckeeper` complete;
 - a pushed config change is deployed, with its recorded owner and mode;
 - `chmod 0644 /etc/shadow` and `chown` on the server: a server commit;
 - a broken `sudoers` and a broken `sshd_config` pushed: rejected, the tree restored, sudo works;
-- a package install: recorded (and attributed, Q70);
+- a package install: recorded as a server commit without etckeeper; with etckeeper, committed with
+  the package names and pushed at once, a pending change committed first as `SECURITY`;
+- with etckeeper: an `apt install` during a push waits for the lock;
 - a content developer can't read or push the etc repo; the content file owner can't reach
   `/var/lib/gitofish-etc`.

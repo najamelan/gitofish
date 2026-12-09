@@ -19,29 +19,19 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q14.** Home directories as a module: which users, and are they deployed through the etc
   instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
   be excluded?
-- **Q15.** etckeeper's automatic commits from a package-manager hook: SYNC pushes them like a
-  server commit, so the developer has to merge them. Is that intended? **Proposed (§7.7):**
-  etckeeper's own commits are off with gitofish's layout (measured); package installs are server
-  changes like any other. See Q70 for attributing them.
 - **Q16.** A bad push to `/etc` can break sudo or sshd. Should `pre-receive` validate such
   files (`visudo -c`, `sshd -t`)? **Proposed (§7.6):** yes, built-in validators after the checkout,
   before the ref moves; a failure restores the tree and rejects the push.
-- **Q68.** Secrets in the etc repo (§7.5). etckeeper commits `shadow`, `gshadow` and the ssh host
-  private keys, so every clone holds them. Ignoring them keeps them off developers' machines, but an
-  ignored file is not watched: a user added to `shadow` would go unnoticed. **Recommended:** ignore
-  the private keys (`ssh/ssh_host_*_key`, `ssl/private/`), which rarely change and whose leak allows
-  impersonating the server; keep tracking `shadow` and `gshadow` (hashes), where detecting a change
-  matters most. Their modes are watched either way only if tracked.
-- **Q69.** A pushed file without a line in `.etckeeper` (§7.4): nothing maintains `.etckeeper` on the
-  developer's machine. Options: (a) reject the push, naming the paths and the line to add for each;
-  (b) deploy it `0600`/`0700` `root:root`, and the next SYNC records that in a server commit.
-  **Recommended: (a)**, the modes of `/etc` are stated, not guessed, and the message says exactly
-  what to add.
-- **Q70.** Attributing package installs (§7.7). Without anything, a package install is recorded at
-  the next git operation as `SECURITY: New/Modified files appeared on server`. **Recommended:** the
-  installer adds `DPkg::Pre-Invoke` and `Post-Invoke` hooks that run gitofish's SYNC for `/etc`:
-  before, recording any pending change as a server commit; after, recording apt's changes as
-  `apt: <packages installed, upgraded, removed>`. Both take the repo lock and push like any SYNC.
+- **Q69.** A new file pushed without a line in `.etckeeper` (§7.4). Example: a developer adds
+  `nginx/sites-available/blog` in their clone and pushes. Nothing on their machine adds a line for it to
+  `.etckeeper` (etckeeper's hook only runs on the server), so the commit doesn't say what mode and
+  owner the file should have. Options: (a) **reject the push**, naming each such path and the line to
+  add (`maybe chmod 0644 'nginx/sites-available/blog'`); (b) **deploy it with a safe default**,
+  `0600` (`0700` for a directory) and `root:root`, and the next SYNC writes that line into `.etckeeper`
+  as a server commit the developer then merges; (c) deploy it with git's default, `0644`/`0755`, also
+  recorded by the next SYNC. (c) can expose a secret file to every user; (b) can break a file a
+  service reads as another user, until it is fixed. **Recommended: (a)**: the modes of `/etc` are
+  stated in the commit, never guessed. The same applies to a new directory.
 
 ## Deferred to the failure pass (§6)
 
@@ -86,6 +76,13 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q68 → §7.5.** Secrets in the etc repo: etckeeper's managed ignore block, plus the private keys
+  (`ssh/ssh_host_*_key`, `ssl/private/`). `shadow` and `gshadow` stay tracked, as etckeeper tracks
+  them: a change there must show up. Every clone must be kept as secret as `/etc` (etckeeper's README).
+- **Q70, Q15 → §7.7.** etckeeper is opt-in at install (`etckeeper: true`). The installer sets it up
+  to push its commits through gitolite (`PUSH_REMOTE`, a git remote helper), to run under gitofish's
+  lock (a `dpkg-divert` wrapper), and to leave unexplained changes to SYNC's `SECURITY` commits (no
+  daily autocommit, SYNC before apt). Package installs are then attributed by etckeeper's own commits.
 - **Q28 → §6.1 E1.** A tree that is missing, or whose tracked files are all gone at once, after
   it was deployed: fail with a message, record nothing.
 - **Q29 → §6.1 E5.** Stale git locks are removed with a warning: under the repo lock, any git

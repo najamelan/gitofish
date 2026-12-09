@@ -32,6 +32,7 @@
 	variant_size_differences      ,
 )]
 
+pub mod actions     ;
 pub mod adopt       ;
 pub mod apt         ;
 pub mod claim       ;

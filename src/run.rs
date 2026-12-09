@@ -2,8 +2,8 @@
 //
 use
 {
-	crate :: { import::*, adopt, apt, cli::AptStep, deploy, lock::{ self, Holder } } ,
-	crate :: { sync, CliArgs, Command, ServerConfig, Target                        } ,
+	crate :: { import::*, actions, adopt, apt, cli::AptStep, deploy, lock::{ self, Holder } } ,
+	crate :: { permissions, sync, CliArgs, Command, ServerConfig, Target                    } ,
 };
 
 
@@ -63,7 +63,18 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			//
 			lock::check( &target.lock, Holder::of_transaction( &transaction )? )?;
 
-			deploy( &target, &config.identity, old, new )
+			deploy( &target, &config.identity, old, new )?;
+
+
+			// The actions run in POST_GIT, once the ref has moved (spec §8.3).
+			//
+			if let permissions::TreeOwner::Root { .. } = target.owner
+			{
+				actions::schedule( &target, &transaction, old, new )?;
+			}
+
+
+			Ok(())
 		}
 
 		Command::Adopt { repo } =>
@@ -109,10 +120,14 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			// SYNC also pushes what DEPLOY committed: the hook can't, as the transaction locks the ref.
 			// Release the lock whatever SYNC does: the operation is over.
 			//
-			let synced   = sync( &target, &config.identity );
+			let synced = sync( &target, &config.identity );
+
+			// The actions of a deploy (spec §8.3): still under the lock, so that two never overlap.
+			//
+			let acted    = actions::run_pending( &target, &transaction, actions::BUILT_IN );
 			let released = lock::release( &target.lock, holder );
 
-			synced.map( |_| () ).and( released )
+			synced.map( |_| () ).and( acted ).and( released )
 		}
 	}
 }

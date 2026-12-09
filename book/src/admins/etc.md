@@ -102,8 +102,58 @@ If either fails, the push is rejected with the validator's message, and `/etc` i
 gitofish can't catch everything that locks people out: a wrong `authorized_keys`, a firewall rule, a
 broken PAM configuration. Push those with care, and keep a second session open.
 
-gitofish doesn't reload services: after changing `sshd_config` or an nginx configuration, reload them
-yourself.
+### Reloads, and your own checks
+
+After a push, gitofish reloads what the push changed, for the usual services:
+
+| Entry | When these change | Check first | Then |
+|---|---|---|---|
+| `systemd` | `systemd/**`, `fstab`, `crypttab` | | `systemctl daemon-reload` |
+| `sysctl` | `sysctl.conf`, `sysctl.d/**` | | `sysctl --system` |
+| `udev` | `udev/rules.d/**` | | `udevadm control --reload` |
+| `sshd` | `ssh/sshd_config`, `ssh/sshd_config.d/**` | (always: `sshd -t`) | reload `ssh` |
+| `nginx` | `nginx/**` | `nginx -t` | reload `nginx` |
+| `apache2` | `apache2/**` | `apache2ctl configtest` | reload `apache2` |
+| `php-fpm` | `php/*/fpm/**` | | reload `php*-fpm` |
+| `postfix` | `postfix/**` | `postfix check` | reload `postfix` |
+| `aliases` | `aliases` | | `newaliases` |
+
+An entry whose program or service isn't installed does nothing. A service that is stopped stays
+stopped. A changed `fstab` gets you new mount units, but mounts nothing: run `mount` yourself.
+
+- **A check** runs before the push goes live. If it fails, the push is rejected with its output, and
+  `/etc` is left as it was.
+- **The reload** runs after the push has succeeded. You see its output in your terminal. If it fails,
+  the push stays: fix it with another push, or on the server.
+
+Change them, or add your own, in `/etc/.gitofish.yml`:
+
+```yaml
+on_deploy:
+  nginx: false                 # turn a built-in entry off
+
+  postfix:                     # replace one, by its name
+    when : [ "postfix/**" ]
+    check: postfix check
+    run  : postfix reload
+
+  bind:                        # your own
+    when   : [ "bind/**" ]
+    check  : named-checkconf
+    run    : systemctl reload named
+    timeout: 120               # seconds, 60 by default
+```
+
+- **`when`** takes patterns like `permissions` does. Without it, the entry runs at every push.
+- **`check` and `run`** are a command, split on spaces, **without a shell**: no pipes, no quotes, no
+  `$VARIABLES`. Write `[ sh, -c, "…" ]` when you need one. Programs are found in
+  `/usr/sbin:/usr/bin:/sbin:/bin`. A program that doesn't exist fails the entry.
+- They run as root, in `/etc`, with an empty environment but `PATH`, `LANG`, `GITOFISH_REPO`,
+  `GITOFISH_OLD` and `GITOFISH_NEW` (the commits before and after the push).
+
+The network and the firewall have no built-in entry, on purpose: reloading them can cut the
+connection your push came through, and lock everyone out. If you add one, keep a second session open
+when you push.
 
 ### Package installs
 

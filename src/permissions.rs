@@ -84,6 +84,12 @@ struct Settings
 	#[ serde( default ) ]
 	//
 	permissions: serde_norway::Mapping,
+
+	/// Checks and actions (spec §8): parsed by [`crate::actions`], known here so it isn't unknown.
+	//
+	#[ serde( default, rename = "on_deploy" ) ]
+	//
+	_on_deploy: serde_norway::Value,
 }
 
 
@@ -168,7 +174,7 @@ impl TreeOwner
 
 #[ derive( Debug, Clone, PartialEq, Eq ) ]
 //
-enum Segment
+pub(crate) enum Segment
 {
 	/// `**`: any number of components, none included.
 	//
@@ -187,10 +193,7 @@ impl Rules
 	//
 	pub fn of_commit( repo: &Repository, commit: Oid ) -> Result<Self>
 	{
-		let tree = repo.find_commit( commit )?.tree()?;
-
-
-		let Ok( entry ) = tree.get_path( Path::new(FILE) )
+		let Some( text ) = text_of_commit( repo, commit )?
 
 		else
 		{
@@ -198,15 +201,7 @@ impl Rules
 		};
 
 
-		let blob = repo.find_blob( entry.id() ).with_context( || format!( "{FILE} in {commit} is not a file" ) )?;
-
-
-		let text =
-
-			std::str::from_utf8( blob.content() ).with_context( || format!( "{FILE} in {commit} is not UTF-8" ) )?;
-
-
-		Self::parse( text ).with_context( || format!( "{FILE} in {commit}" ) )
+		Self::parse( &text ).with_context( || format!( "{FILE} in {commit}" ) )
 	}
 
 
@@ -1080,9 +1075,33 @@ impl Ids
 
 
 
+/// The text of `.gitofish.yml` in `commit`, `None` when it has no such file.
+//
+pub(crate) fn text_of_commit( repo: &Repository, commit: Oid ) -> Result< Option<String> >
+{
+	let tree = repo.find_commit( commit )?.tree()?;
+
+
+	let Ok( entry ) = tree.get_path( Path::new(FILE) )
+
+	else
+	{
+		return Ok( None );
+	};
+
+
+	let blob = repo.find_blob( entry.id() ).with_context( || format!( "{FILE} in {commit} is not a file" ) )?;
+
+	let text = std::str::from_utf8( blob.content() ).with_context( || format!( "{FILE} in {commit} is not UTF-8" ) )?;
+
+	Ok( Some( text.to_string() ) )
+}
+
+
+
 /// A path or pattern relative to the root of the tree: `/` between components, none empty, `.` or `..`.
 //
-fn parse_pattern( key: &str ) -> Result< Vec<Segment> >
+pub(crate) fn parse_pattern( key: &str ) -> Result< Vec<Segment> >
 {
 	key.split('/')
 
@@ -1103,7 +1122,7 @@ fn parse_pattern( key: &str ) -> Result< Vec<Segment> >
 
 /// Does `pattern` match all of `path`?
 //
-fn matches( pattern: &[Segment], path: &[String] ) -> bool
+pub(crate) fn matches( pattern: &[Segment], path: &[String] ) -> bool
 {
 	match ( pattern.first(), path.first() )
 	{

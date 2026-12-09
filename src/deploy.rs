@@ -6,8 +6,8 @@
 //
 use
 {
-	crate :: { import::*, claim, hardening, permissions::{ self, Rules, TreeOwner } } ,
-	crate :: { submodule::{ self, Node }, sync, validate, Identity, Target, REMOTE  } ,
+	crate :: { import::*, actions, claim, hardening, permissions::{ self, Rules, TreeOwner } } ,
+	crate :: { submodule::{ self, Node }, sync, validate, Identity, Target, REMOTE           } ,
 };
 
 
@@ -98,7 +98,7 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 
 	// From the first change to the tree on, any error restores old (§91 X-15).
 	//
-	let Err( error ) = apply( &root, target, identity, new, fresh, &before )
+	let Err( error ) = apply( &root, target, identity, old, new, fresh, &before )
 
 	else
 	{
@@ -150,8 +150,18 @@ fn check_at_old( repo: &Repository, target: &Target, old: Oid ) -> Result<()>
 /// That push can't happen here: the bare repo's deploy branch is locked by the transaction this hook
 /// runs in. A commit made in step 5 is pushed by SYNC in the POST_GIT trigger, under the same lock.
 //
-fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bool, before: &[submodule::Sub] )
-
+#[ allow( clippy::too_many_arguments ) ]
+//
+fn apply
+(
+	root    : &Node             ,
+	target  : &Target           ,
+	identity: &Identity         ,
+	old     :  Oid              ,
+	new     :  Oid              ,
+	fresh   :  bool             ,
+	before  : &[submodule::Sub] ,
+)
 	-> Result<()>
 {
 	let mode = if fresh { Mode::Fresh } else { Mode::Deploy };
@@ -169,6 +179,14 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 		validate::validate( &target.tree, validate::ROOT_TREE )?;
 	}
 
+
+	// The checks of on_deploy (spec §8.3), after the validators. Their actions run in POST_GIT, once
+	// the deploy is final. A first deploy has no old: every path of new counts as changed.
+	//
+	let old     = if fresh { Oid::ZERO_SHA1 } else { old };
+	let entries = actions::plan( &root.repo, target.owner, old, new, actions::BUILT_IN )?;
+
+	actions::check( target, &entries, old, new )?;
 
 	sync::commit_all( &nodes, &target.branch, identity, sync::MESSAGE )?;
 

@@ -85,6 +85,21 @@ Look for the `gitofish:` line above them.
   lock people out. `/etc` is left as it was. The message ends with what `visudo` or `sshd` said. See
   [What a push can't break](../admins/etc.md#what-a-push-cant-break).
 
+**`the check of on_deploy '…' failed (…)`**
+: A check, built in or yours, refused the push: `nginx -t` for a broken nginx configuration, for
+  example. Its output follows. `/etc` is left as it was. See
+  [Reloads, and your own checks](../admins/etc.md#reloads-and-your-own-checks).
+
+**`on_deploy '…': no program '…'`**
+: An entry of yours names a program the server doesn't have. Check for typos, or install it.
+
+**`on_deploy in .gitofish.yml: checks and actions exist only in the etc module, for now`**
+: A website's repo can't run commands on the server yet. Build before you push, and reload by hand.
+
+**`gitofish: …: failed (…). The deploy stays`**
+: Not an error of the push: it succeeded, but a reload after it failed. Its output is just above. Fix
+  it with another push, or on the server.
+
 **`…: mode … was set on the server, and .gitofish.yml can't express it …`**
 : Someone set a mode in `/etc` that a rule can't express (setuid, write for others). Every operation
   fails until an admin looks at it. See

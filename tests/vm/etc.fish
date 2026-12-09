@@ -256,6 +256,67 @@ ok    "screenrc in it"                dev -C $clone cat-file -e live/deploy:scre
 eq    "the lock is free"              ( root cat /var/lib/gitofish-etc/etc.lock | string collect --allow-empty ) ""
 
 
+# ---- Checks and actions (spec §8) ---------------------------------------------------------------
+
+echo "== checks and reloads"
+
+root_sh "DEBIAN_FRONTEND=noninteractive apt-get -q -y install nginx curl > /dev/null 2>&1"
+ok    "nginx runs"                    root systemctl is-active --quiet nginx
+ok    "fetch the apt commit"          dev -C $clone fetch --quiet live
+ok    "merge it"                      dev -C $clone merge --quiet --ff-only live/deploy
+
+# A broken configuration: nginx -t refuses it, the running nginx never sees it.
+#
+echo "garbage;" >> $clone/nginx/nginx.conf
+ok    "commit a broken nginx.conf"    dev -C $clone commit --quiet --all --message "broken nginx.conf"
+set out ( dev -C $clone push live deploy 2>&1 | string collect )
+has   "the push is rejected"          "$out" "the check of on_deploy 'nginx' failed"
+ok    "nginx.conf restored"           root nginx -t -q
+ok    "nginx still runs"              root systemctl is-active --quiet nginx
+ok    "drop the commit"               dev -C $clone reset --quiet --hard HEAD~
+
+# A good one: live after the push, through the reload.
+#
+mkdir -p $clone/nginx/conf.d
+echo 'server { listen 8081; location / { return 200 "reloaded by gitofish"; } }' > $clone/nginx/conf.d/gitofish.conf
+ok    "add a server"                  dev -C $clone add --all
+ok    "commit it"                     dev -C $clone commit --quiet --message "nginx: a server on 8081"
+ok    "push it"                       dev -C $clone push --quiet live deploy
+eq    "served after the reload"       ( root curl --silent http://localhost:8081/ ) "reloaded by gitofish"
+
+# Entries of our own: an action's output reaches the developer; a failed one leaves the push in place.
+#
+printf '%s\n' "" "on_deploy:" \
+	"  hello: { when: [ gitofish-hello.conf ], run: [ sh, -c, \"echo hello from the server\" ] }" \
+	"  fails: { when: [ gitofish-hello.conf ], run: [ sh, -c, \"echo oops; exit 1\" ] }" >> $clone/.gitofish.yml
+echo "hello" > $clone/gitofish-hello.conf
+ok    "add our entries"               dev -C $clone add --all
+ok    "commit them"                   dev -C $clone commit --quiet --message "our own on_deploy"
+set out ( dev -C $clone push live deploy 2>&1 | string collect )
+ok    "fetch"                         dev -C $clone fetch --quiet live
+eq    "the push succeeded"            ( dev -C $clone rev-parse live/deploy ) ( dev -C $clone rev-parse HEAD )
+has   "the action's output is shown"  "$out" "gitofish: hello: hello from the server"
+has   "the failed one too"            "$out" "gitofish: fails: oops"
+has   "and that the deploy stays"     "$out" "The deploy stays"
+ok    "the file is live"              root test -f /etc/gitofish-hello.conf
+nok   "no actions left pending"       root test -e /var/lib/gitofish-etc/etc.actions
+
+# A changed unit file is picked up: the built-in daemon-reload.
+#
+mkdir -p $clone/systemd/system
+printf '%s\n' "[Service]" "Type=oneshot" "ExecStart=/bin/true # v1" > $clone/systemd/system/gitofish-test.service
+ok    "add a unit"                    dev -C $clone add --all
+ok    "commit it"                     dev -C $clone commit --quiet --message "a unit"
+ok    "push it"                       dev -C $clone push --quiet live deploy
+eq    "systemd knows it"              ( root systemctl show --property=LoadState gitofish-test ) "LoadState=loaded"
+
+string replace v1 v2 < $clone/systemd/system/gitofish-test.service > $work/unit; and cp $work/unit $clone/systemd/system/gitofish-test.service
+ok    "commit a change to it"         dev -C $clone commit --quiet --all --message "the unit, v2"
+ok    "push it"                       dev -C $clone push --quiet live deploy
+eq    "no daemon-reload needed"       ( root systemctl show --property=NeedDaemonReload gitofish-test ) "NeedDaemonReload=no"
+eq    "the lock is free"              ( root cat /var/lib/gitofish-etc/etc.lock | string collect --allow-empty ) ""
+
+
 # ---- Isolation -----------------------------------------------------------------------------------
 
 echo "== isolation"

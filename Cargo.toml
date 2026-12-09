@@ -32,7 +32,7 @@ features = ["vendored-libgit2"]
 version = "^0.21"
 
 [dependencies.nix]
-features = ["dir", "fs", "process", "user"]
+features = ["dir", "fs", "process", "signal", "user"]
 version = "^0.30"
 
 [dependencies.serde]

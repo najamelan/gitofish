@@ -232,12 +232,17 @@ that it doesn't arrive as an unexplained `SECURITY` commit. The installer adds t
 `/etc/apt/apt.conf.d/05gitofish`:
 
 ```text
-DPkg::Pre-Invoke  { "/usr/local/lib/gitofish/gitofish apt pre";  };
-DPkg::Post-Invoke { "/usr/local/lib/gitofish/gitofish apt post"; };
+DPkg::Pre-Invoke  { "/usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml apt pre  --repo etc --tree /etc --git-dir /var/lib/gitofish-etc/etc.git --branch deploy || true"; };
+DPkg::Post-Invoke { "/usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml apt post --repo etc --tree /etc --git-dir /var/lib/gitofish-etc/etc.git --branch deploy || true"; };
 ```
 
 They run as root, take the etc repo's lock like any operation (P7), and push through the remote
 wrapper like SYNC.
+
+**The lock is held from `pre` to `post`,** so that no deploy changes `/etc` while dpkg does. Its holder
+is the apt process: the first ancestor of the hook that isn't a shell (apt runs hooks through `sh -c`).
+A lock left by an apt that died is taken over as stale, as for a transaction. One apt run may run
+dpkg several times; each `pre` and `post` pair takes and releases the lock.
 
 - **`apt pre`:** SYNC: a change made before the apt run is a `SECURITY` server commit of its own, never
   mixed with apt's. Then the list of installed packages and versions (`dpkg-query --show`) is saved in

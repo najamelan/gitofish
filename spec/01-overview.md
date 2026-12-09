@@ -59,8 +59,8 @@ anything. gitofish should still make that as hard and as visible as is cheap to 
 Every module below MUST be optional and selectable at install time:
 
 - **Project deploy**: websites, wikis and other script-based projects.
-- **/etc management**: a separate instance, root as the file owner, etckeeper's metadata format
-  (§7).
+- **/etc management**: a separate instance, root as the file owner, owners and modes in
+  `.gitofish.yml`, package installs recorded (§7). No etckeeper.
 - **Home directories**: of `root`, the gitolite user and the PHP/web user.
 - **Scripts repo**: deploys `/root/scripts`, which holds the permissions scripts.
   It is in the fish version but is not described above.

@@ -164,8 +164,8 @@ file owner's side. The developer's side is real git on the host, over SSH.
 
 ### What changed in the spec
 
-§7: gitofish parses `.etckeeper` itself (never sources it) and checks out under umask `0077` (every
-path gets its recorded mode afterwards, so nothing is exposed during the checkout). The git dir of
-`/etc` stays a directory, because etckeeper needs one. With etckeeper opted in, its commits run under
-gitofish's lock and are pushed through a git remote helper (Q70). Q68 (secrets) follows from the
-findings.
+§7 doesn't use etckeeper (§7.10): its metadata would be a second source of truth, restored by sourcing
+it as root; its commits need `/etc/.git` to be a directory and run outside gitofish's lock. Owners and
+modes go into `.gitofish.yml`, package installs are recorded by gitofish's own apt hooks, the checkout
+runs under umask `0077` (etckeeper's README warns about the window in which a new `shadow` is world
+readable). Q68 (secrets) follows from the findings.

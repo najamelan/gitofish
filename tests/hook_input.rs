@@ -23,12 +23,10 @@ fn target() -> Target
 		branch        : "deploy"                        .into() ,
 		runtime_group : None                                    ,
 		remove_dot_git: false                                   ,
-		permissions   : None                                    ,
 		remote_url    : transport::url( "website" )             ,
 		lock          : "/var/lib/gitofish/website.lock".into() ,
 	}
 }
-
 
 
 fn parse( input: &str ) -> anyhow::Result< Option<(Oid, Oid)> >

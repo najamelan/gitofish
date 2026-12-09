@@ -237,12 +237,12 @@ function step_gitofish
 	install_template $stage/files/gitolite/triggers/gitofish-post-git         $gf/gitolite/triggers/gitofish-post-git         root:$gl 0750
 
 
-	# /etc/gitofish: the runtime group allowlist for join-runtime-group, and the directory where the
-	# admin puts permission scripts (spec §5.3 T10).
+	# /etc/gitofish: the runtime group allowlist for join-runtime-group. (Permissions come from each
+	# repo's .gitofish.yml, applied without root: spec Q64.)
 	#
 	test -e /etc/gitofish; and die "/etc/gitofish exists already"
 
-	install --directory --owner=root --group=root --mode=0755 /etc/gitofish /etc/gitofish/permissions
+	install --directory --owner=root --group=root --mode=0755 /etc/gitofish
 	or die "mkdir /etc/gitofish"
 
 	printf '%s\n' "# Groups the file owner may join (exact names or globs), see join-runtime-group." $gtf_runtime_groups \
@@ -283,11 +283,7 @@ function step_sudoers
 		"" \
 		"# Join the runtime group of a repo; the helper validates everything itself (Q55)." \
 		"#" \
-		"$fo ALL = (root) NOPASSWD: $gf/join-runtime-group *" \
-		"" \
-		"# Per repo permission scripts, installed by the admin, without arguments (T10)." \
-		"#" \
-		"$fo ALL = (root) NOPASSWD: /etc/gitofish/permissions/* \"\""
+		"$fo ALL = (root) NOPASSWD: $gf/join-runtime-group *"
 
 	# Check before it is put in place: a broken sudoers file can lock everyone out (F-13).
 	#

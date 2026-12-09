@@ -41,13 +41,6 @@ pub struct ServerConfig
 	//
 	pub git_dirs: PathBuf,
 
-	/// Where the admin puts the permission scripts, `<permissions_dir>/<repo>` (spec §5.3 T10). The
-	/// sudoers file allows exactly these paths.
-	//
-	#[ serde( default = "default_permissions_dir" ) ]
-	//
-	pub permissions_dir: PathBuf,
-
 	/// The author and committer of server commits (spec §2.2 SYNC).
 	//
 	pub identity: Identity,
@@ -69,12 +62,6 @@ pub struct Identity
 	/// Email of the author and committer.
 	//
 	pub email: String,
-}
-
-
-fn default_permissions_dir() -> PathBuf
-{
-	PathBuf::from( "/etc/gitofish/permissions" )
 }
 
 

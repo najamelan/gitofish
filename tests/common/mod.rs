@@ -197,7 +197,7 @@ impl Drop for Served
 
 
 /// A commit in `repo`'s object store, on no branch. `files` and `submodules` (path and commit) make up
-/// the whole tree.
+/// the whole tree. A file whose contents start with `#!` is committed as executable (mode 100755).
 //
 pub fn commit_in( repo: &Repository, parents: &[Oid], files: &[(&str, &str)], submodules: &[(&str, Oid)] ) -> Oid
 {
@@ -224,7 +224,13 @@ pub fn commit_in( repo: &Repository, parents: &[Oid], files: &[(&str, &str)], su
 	{
 		let blob = repo.blob( contents.as_bytes() ).expect( "blob" );
 
-		index.add( &entry( path, 0o100644, blob, contents.len() ) ).expect( "add file" );
+
+		let mode = if contents.starts_with( "#!" ) { 0o100755 }
+
+		else { 0o100644 };
+
+
+		index.add( &entry( path, mode, blob, contents.len() ) ).expect( "add file" );
 	}
 
 
@@ -304,7 +310,6 @@ impl Fixture
 			branch        : "deploy".into()                                 ,
 			runtime_group : Some( own_group() )                             ,
 			remove_dot_git: false                                           ,
-			permissions   : None                                            ,
 			remote_url    : transport::url( &name )                         ,
 			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
 			name                                                            ,

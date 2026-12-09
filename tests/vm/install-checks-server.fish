@@ -133,8 +133,7 @@ is "no placeholder is left in installed files" ( grep --recursive --files-with-m
 refuse "the placeholder binary refuses to work (fail closed)" as content $gf/gitofish pre-git
 
 mode  /etc/gitofish                       "755 root:root"
-mode  /etc/gitofish/permissions           "755 root:root"
-is    "/etc/gitofish/permissions is empty" ( ls -A /etc/gitofish/permissions | string collect --allow-empty ) ""
+refuse "no permission scripts (Q64)"      test -e /etc/gitofish/permissions
 mode  /etc/gitofish/runtime-groups        "644 root:root"
 is    "runtime group allowlist"            ( string match --invert --regex '^#' < /etc/gitofish/runtime-groups | string join ' ' | string collect --allow-empty ) "www-data web-*"
 mode  /etc/gitofish/gitofish.yml          "640 root:gitofish"
@@ -186,6 +185,7 @@ check  "content may run gitolite-shell as gitcontent" as content sudo --non-inte
 refuse "content may not use another gitolite name" as content sudo --non-interactive --list --user=gitcontent $gl/src/gitolite-shell admin
 refuse "content may not run a shell as gitcontent" as content sudo --non-interactive --list --user=gitcontent /bin/sh
 refuse "content may not become root"        as content sudo --non-interactive --list --user=root /bin/sh
+is     "content's only root command is join-runtime-group (Q64)" ( grep --count '(root)' /etc/sudoers.d/gitofish | string collect --allow-empty ) 1
 refuse "www-data may not sudo"              as www-data sudo --non-interactive --list
 
 

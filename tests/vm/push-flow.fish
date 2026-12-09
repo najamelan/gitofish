@@ -22,6 +22,7 @@ test -f "$binary"; or begin; echo "usage: push-flow.fish <static gitofish binary
 
 function root; $ssh default sudo $argv; end
 function as_content; $ssh default "cd / && sudo -u content $argv"; end
+function as_www; $ssh default "cd / && sudo -u www-data $argv"; end
 
 function dev
 	env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=$work/tpl \
@@ -144,27 +145,26 @@ dev -C $work/web/css fetch -q origin
 eq  "the submodule repo has the server commit" ( dev -C $work/web/css log -1 --format=%s origin/deploy ) "SECURITY: New/Modified files appeared on server"
 eq  "the superproject records it" ( dev -C $work/web ls-tree origin/deploy css | string split --fields 3 ' ' | string split \t )[1] ( dev -C $work/web/css rev-parse origin/deploy )
 
-echo "== FIX-PERMISSIONS: the admin's script runs as root through sudo, a failure rejects the push"
+echo "== FIX-PERMISSIONS: the modes of .gitofish.yml, set by the file owner"
 ok  "merge the server commits" dev -C $work/web merge -q --no-edit origin/deploy
-printf '%s\n' '#!/usr/bin/fish --no-config' \
-	"chmod 0600 $T/index.html" \
-	"echo (count \$argv) (id -u) >> /root/permissions.log" \
-	"test -e $T/fail; and exit 1" \
-	true > $work/permissions
-$ssh default sudo install --mode=0700 /dev/stdin /etc/gitofish/permissions/website < $work/permissions
-echo v6 > $work/web/index.html; dev -C $work/web add index.html; dev -C $work/web commit -qm web6
+mkdir -p $work/web/uploads; touch $work/web/uploads/.keep
+printf '%s\n' 'uploads/*' '!uploads/.keep' > $work/web/.gitignore
+printf '%s\n' 'permissions:' '  uploads: "2770"' '  index.html: "0600"' > $work/web/.gitofish.yml
+echo v6 > $work/web/index.html; dev -C $work/web add index.html .gitofish.yml .gitignore uploads; dev -C $work/web commit -qm web6
 ok  "push" dev -C $work/web push -q origin deploy
 eq  "tree v6" ( root cat $T/index.html ) v6
-eq  "the script set the mode" ( root stat --format=%a $T/index.html ) 600
-eq  "it ran as root without arguments" ( root tail -n 1 /root/permissions.log ) "0 0"
-echo v7 > $work/web/index.html; touch $work/web/fail; dev -C $work/web add index.html fail; dev -C $work/web commit -qm web7
-nok "a failing script rejects the push" dev -C $work/web push -q origin deploy
+eq  "index.html 0600" ( root stat --format=%a $T/index.html ) 600
+eq  "uploads 2770, the runtime group may write" ( root stat --format="'%a %U:%G'" $T/uploads ) "2770 content:www-data"
+eq  "other files keep the defaults" ( root stat --format=%a $T/css/style.css ) 640
+as_www "sh -c 'echo upload > $T/uploads/photo.jpg'"
+eq  "the runtime user can upload" ( root cat $T/uploads/photo.jpg ) upload
+printf '%s\n' 'permissions:' '  uploads: "2770"' '  index.html: "0600"' '  missing.php: "0600"' > $work/web/.gitofish.yml
+echo v7 > $work/web/index.html; dev -C $work/web commit -qam web7
+nok "a rule for a missing path rejects the push" dev -C $work/web push -q origin deploy
 eq  "tree back to v6" ( root cat $T/index.html ) v6
-nok "no fail file" root test -e $T/fail
-eq  "the script ran again after the restore" ( root cat /root/permissions.log | count ) 3
-eq  "the mode is restored too" ( root stat --format=%a $T/index.html ) 600
+eq  "with v6's modes" ( root stat --format=%a $T/index.html ) 600
+eq  "the upload survived" ( root cat $T/uploads/photo.jpg ) upload
 dev -C $work/web reset -q --hard HEAD~1
-root rm /etc/gitofish/permissions/website
 
 echo "== the journal has gitofish's log"
 ok  "journal entries" test ( root journalctl -t gitofish --no-pager -o cat | count ) -gt 0

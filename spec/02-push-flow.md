@@ -147,12 +147,16 @@ permissions:
   - A key without `*` or `?` names one path, which **must exist** and must not be a symlink:
     a typo fails the deploy instead of being ignored.
   - A pattern may match nothing.
-- **Modes are quoted octal strings** (`"2770"`). An unquoted `2770` is an error: YAML reads
-  it as the decimal number 2770.
+- **Modes are octal strings** (`"2770"`; quote them). A number is an error: YAML reads an
+  unquoted `2770` as the decimal number 2770. (An unquoted `0640` reaches gitofish as the
+  string `0640`, so it works, but quoting is the rule.)
 - **Allowed bits:** read, write and execute for the owner and the group; read and execute for
   others; the setgid bit and sticky bit on directories. Never setuid, never setgid on a file,
-  never write for others. Directories always get setgid, so that new files keep the runtime
-  group (T3), even if the rule leaves it out.
+  never write for others.
+- **One rule covers files and directories.** On a directory, each read bit also gives search
+  (like chmod's `X`), the owner always has `rwx` (gitofish has to walk it), and setgid is
+  always set, so that new files keep the runtime group (T3). So `"**": "0640"` gives files
+  `0640` and directories `2750`. On a file, setgid and sticky are dropped.
 - **Every path the file owner owns gets a mode,** every time, so that removing a rule takes
   effect: the mode of the **last** rule that matches it, otherwise the default:
   - directories `2750`;

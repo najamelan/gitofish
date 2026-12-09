@@ -4,7 +4,7 @@
 //! push, the pushed objects are in the bare repo, but its deploy branch still points to `old`. An
 //! error here fails the developer's push, so the tree and the bare repo stay in step.
 //
-use crate::{ import::*, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
+use crate::{ import::*, permissions::Rules, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
 
 
 
@@ -132,7 +132,7 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	checkout( &root.repo, &target.branch, new, mode )?;
 	submodule::align( root, &target.branch, mode, before )?;
 
-	let nodes = finish( target )?;
+	let nodes = finish( target, new )?;
 
 	sync::commit_all( &nodes, &target.branch, identity )?;
 
@@ -142,11 +142,13 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 
 
 /// After every change to the tree, deploy or restore: CREATE step 3 (`GTF_REMOVE_DOT_GIT`) and
-/// FIX-PERMISSIONS (CREATE step 4, DEPLOY step 4). Returns the repos of the tree, as they are now.
+/// FIX-PERMISSIONS (CREATE step 4, DEPLOY step 4) with the rules of `commit`, the one now checked out.
+/// Returns the repos of the tree, as they are now.
 //
-fn finish( target: &Target ) -> Result< Vec<Node> >
+fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
 {
 	let nodes = submodule::walk( target.open()?, &target.name )?;
+	let rules = Rules::of_commit( &target.open()?, commit )?;
 
 
 	if target.remove_dot_git
@@ -155,7 +157,7 @@ fn finish( target: &Target ) -> Result< Vec<Node> >
 	}
 
 
-	if let Some( script ) = &target.permissions { script.run()?; }
+	rules.apply( &target.tree )?;
 
 	Ok( nodes )
 }
@@ -171,7 +173,7 @@ fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 
 	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
 	submodule::align( root, &target.branch, Mode::Restore, &now )?;
-	finish( target )?;
+	finish( target, old )?;
 
 	Ok(())
 }

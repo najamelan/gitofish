@@ -45,12 +45,11 @@ pub mod transport   ;
 
 pub use
 {
-	cli         :: { CliArgs, Command, RepoArgs            } ,
-	config      :: { Identity, ServerConfig                } ,
-	deploy      :: deploy                                    ,
-	permissions :: PermissionScript                          ,
-	sync        :: { sync, Relation, RepoSync, SyncOutcome } ,
-	target      :: Target                                    ,
+	cli    :: { CliArgs, Command, RepoArgs            } ,
+	config :: { Identity, ServerConfig                } ,
+	deploy :: deploy                                    ,
+	sync   :: { sync, Relation, RepoSync, SyncOutcome } ,
+	target :: Target                                    ,
 };
 
 

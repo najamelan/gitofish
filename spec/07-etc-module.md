@@ -65,7 +65,7 @@ owned by root are not part of this module.
 owner is root, which gitofish knows from its effective uid. In the etc module that is `/etc`.
 
 - `GTF_RUNTIME_GROUP` is not used.
-- `ENV.GTF_VALIDATE = sudoers sshd`: the validators of §7.7, the default for a root tree.
+- The validators of §7.7 always run in a root tree: there is no option to turn them off.
 - **Submodules are refused** in a root tree: DEPLOY fails if `.gitmodules` exists.
 
 ## 7.3 Layout
@@ -197,8 +197,10 @@ and FIX-PERMISSIONS, **before the deploy branch moves**:
 
 | Validator | Command | When |
 |---|---|---|
-| `sudoers` | `visudo --check` (all of `sudoers` and its includes) | always, if `visudo` exists |
-| `sshd` | `sshd -t` (the config and its includes) | always, if `sshd` exists |
+| `sudoers` | `visudo --check --file <tree>/sudoers` (with its includes) | if `visudo` is installed and the tree has `sudoers` |
+| `sshd` | `sshd -t -f <tree>/ssh/sshd_config` (with its includes) | if `sshd` is installed and the tree has `ssh/sshd_config` |
+
+The programs are looked for at fixed paths (`/usr/sbin`, then `/usr/bin`), not in `PATH`.
 
 A validator that fails fails the deploy: the tree is restored to `old` (P8), with its owners and
 modes, and the push is rejected with the validator's output. The checks run in place, on the
@@ -206,8 +208,8 @@ deployed files, because both read their includes by absolute path. The broken fi
 the duration of the check (milliseconds): `sudo` reads `sudoers` at each call, `sshd` only at a
 restart.
 
-The validators are part of gitofish, not of the repo: a push can't turn them off. `GTF_VALIDATE` can
-only name built-in validators. More of them (`nginx -t`, `named-checkconf`, …), and actions after a
+The validators are part of gitofish, not of the repo or of gitolite.conf: a push can't turn them
+off. More of them (`nginx -t`, `named-checkconf`, …), and actions after a
 deploy (reloading sshd, nginx), belong to Q11.
 
 gitofish can't catch everything that locks people out (a wrong `authorized_keys`, a firewall rule).

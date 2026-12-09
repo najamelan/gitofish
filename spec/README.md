@@ -28,6 +28,7 @@ each statement can become a test in the Vagrant environment ("given X, when Y, t
 | `04-test-environment.md`   | Vagrant based test setup                                      |
 | `05-permissions.md`        | Users, groups, ownership and modes of every file involved     |
 | `06-failures-and-hardening.md` | Failure catalogue and git hardening (deferred)          |
+| `07-etc-module.md`         | Managing `/etc`: root as file owner, etckeeper's metadata, validation |
 | `91-vm-experiments.md`     | Experiments in the test VM and what they changed (not part of the spec) |
 | `90-fish-version.md`       | How the fish version works and what is wrong with it (not part of the spec) |
 | `open-questions.md`        | Everything not decided yet, numbered                          |

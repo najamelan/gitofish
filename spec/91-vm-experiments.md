@@ -134,3 +134,37 @@ file owner's side. The developer's side is real git on the host, over SSH.
   The push exits non-zero. The last two lines are noise from git; the binary's message has to
   be clear on its own.
 
+
+## 91.3 2026-12-09: etckeeper, and `/etc` with its git dir elsewhere
+
+**Question:** what does etckeeper (1.18.22, Debian) record and do, and what still works when
+`/etc/.git` is a gitfile pointing to a git dir elsewhere, as gitofish lays its trees out (§7)?
+
+**Setup:** the VM after `ci/vm.fish test-tutorial`, `apt-get install etckeeper`. etckeeper initialises
+`/etc/.git` itself and makes an initial commit. Then `/etc/.git` was moved to
+`/var/lib/gitofish-probe/etc.git`, replaced by a gitfile, and `core.worktree` set to `/etc`.
+
+### Findings
+
+- **Metadata:** `/etc/.etckeeper` is a shell script, `mkdir -p` (empty directories) and `maybe chmod`,
+  `maybe chown`, `maybe chgrp`. It has a line for **every** tracked regular file (656 of 656) and
+  directory (202); symlinks (516) have none. Owners and groups are recorded only when not root (5
+  `chgrp` lines: `shadow`, `gitofish`). Paths are single-quoted, a `'` written as `'"'"'`.
+- **Restoring** (`init.d/20restore-etckeeper`) sources `.etckeeper` as root: `. ./.etckeeper`.
+- **Storing** runs from a git `pre-commit` hook that etckeeper installs (`etckeeper pre-commit`). The
+  git command line runs it; libgit2 doesn't run hooks.
+- **Secrets are committed by default:** `shadow`, `shadow-`, `gshadow`, `gshadow-` and the ssh host
+  private keys are tracked.
+- **etckeeper's own commits:** `DPkg::Pre-Invoke` and `Post-Invoke` hooks (commit uncommitted changes
+  before an apt run, commit apt's changes after it), and a daily systemd timer.
+- **With a gitfile:** `etckeeper pre-commit -d /etc` still works (rewrites and stages `.etckeeper`).
+  `etckeeper unclean` is always false and `etckeeper commit` says "etckeeper is not yet enabled for
+  /etc": both test `[ -d .git ]`. So the apt hooks and the timer do nothing: two `apt-get install`
+  runs, one with an uncommitted change in `/etc` before it, left no commit.
+
+### What changed in the spec
+
+§7: gitofish reads and writes `.etckeeper` itself (no shell, no hooks needed), checks out under umask
+`0077` (every path gets its recorded mode afterwards, so nothing is exposed during the checkout),
+and treats etckeeper as inert. Q68 (secrets) and Q70 (attribution of package installs) follow from
+the findings.

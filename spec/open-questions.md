@@ -20,9 +20,28 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
   instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
   be excluded?
 - **Q15.** etckeeper's automatic commits from a package-manager hook: SYNC pushes them like a
-  server commit, so the developer has to merge them. Is that intended?
+  server commit, so the developer has to merge them. Is that intended? **Proposed (§7.7):**
+  etckeeper's own commits are off with gitofish's layout (measured); package installs are server
+  changes like any other. See Q70 for attributing them.
 - **Q16.** A bad push to `/etc` can break sudo or sshd. Should `pre-receive` validate such
-  files (`visudo -c`, `sshd -t`)?
+  files (`visudo -c`, `sshd -t`)? **Proposed (§7.6):** yes, built-in validators after the checkout,
+  before the ref moves; a failure restores the tree and rejects the push.
+- **Q68.** Secrets in the etc repo (§7.5). etckeeper commits `shadow`, `gshadow` and the ssh host
+  private keys, so every clone holds them. Ignoring them keeps them off developers' machines, but an
+  ignored file is not watched: a user added to `shadow` would go unnoticed. **Recommended:** ignore
+  the private keys (`ssh/ssh_host_*_key`, `ssl/private/`), which rarely change and whose leak allows
+  impersonating the server; keep tracking `shadow` and `gshadow` (hashes), where detecting a change
+  matters most. Their modes are watched either way only if tracked.
+- **Q69.** A pushed file without a line in `.etckeeper` (§7.4): nothing maintains `.etckeeper` on the
+  developer's machine. Options: (a) reject the push, naming the paths and the line to add for each;
+  (b) deploy it `0600`/`0700` `root:root`, and the next SYNC records that in a server commit.
+  **Recommended: (a)**, the modes of `/etc` are stated, not guessed, and the message says exactly
+  what to add.
+- **Q70.** Attributing package installs (§7.7). Without anything, a package install is recorded at
+  the next git operation as `SECURITY: New/Modified files appeared on server`. **Recommended:** the
+  installer adds `DPkg::Pre-Invoke` and `Post-Invoke` hooks that run gitofish's SYNC for `/etc`:
+  before, recording any pending change as a server commit; after, recording apt's changes as
+  `apt: <packages installed, upgraded, removed>`. Both take the repo lock and push like any SYNC.
 
 ## Deferred to the failure pass (§6)
 

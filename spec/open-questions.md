@@ -26,13 +26,8 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 
 ## Deferred to the failure pass (§6)
 
-- **Q25.** A failed deploy: the push is rejected (P8). How the tree is restored to `old`.
 - **Q28.** A tree that disappears after it was deployed.
 - **Q29.** Stale git locks.
-- **Q30.** Submodule URLs outside this gitolite **(design: probably must be relative)**.
-- **Q31.** A failing permissions script.
-- **Q32.** Rebuilding the index on every SYNC.
-- **Q9.** Who owns the git dir.
 
 ## Answered
 
@@ -73,6 +68,15 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q25 → DEPLOY.** A failed deploy restores `old`: forced checkout that also removes files the
+  deploy added, submodules aligned back (added ones removed, removed ones fetched again), then
+  `.gitofish.yml` of `old` applied. On the first push the tree is left as it is.
+- **Q30 → DEPLOY 2.** Submodule URLs must resolve to `gitofish://gitolite/<repo>` (relative
+  URLs like `../css`); anything else fails the deploy.
+- **Q31 → FIX-PERMISSIONS.** Superseded by Q64: no script. An invalid `.gitofish.yml` or a mode
+  that can't be set fails the deploy, which restores `old`.
+- **Q32 → §6.2.** No rehash on every SYNC: libgit2 compares the ctime (Q67).
+- **Q9 → §5.4.** The file owner (`content`) owns the git dirs, `0700` under `/var/lib/gitofish`.
 - **Q67 → §6.2.** Hardening with libgit2: an allowlist of the git dir's config (what gitofish
   writes), comment-only `info/exclude` and `info/attributes`, assume-unchanged and skip-worktree
   bits cleared, nested repos refused. No rehash on every sync (Q32): libgit2 compares the ctime.

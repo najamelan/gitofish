@@ -105,7 +105,10 @@ that puts them there.
   `book/src/tutorial.md` themselves, read from the markdown, against the VM playing
   `server.example.org` (an `ssh` wrapper first in `PATH`, a scratch `HOME`): sudo for `admin`,
   nginx, the installer, the first push, the page served, a server change rejected, fetched and
-  merged. A change to the tutorial that breaks it fails this test. No snapshot is taken.
+  merged. Then, on the same server, the examples of the gitolite-admin chapter: the clone and
+  its `gitolite.conf` compared with the book, a second developer and his rights, a site with its
+  own runtime group, a repo used as a submodule through the submodules chapter's commands. A
+  change to these chapters that breaks them fails this test. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

@@ -31,3 +31,4 @@ This book has two parts:
   server is laid out, and troubleshooting.
 
 Start with [How gitofish works](how-it-works.md): it is short, and everything else builds on it.
+To try gitofish, follow the [tutorial](tutorial.md): from a fresh server to a deployed site.

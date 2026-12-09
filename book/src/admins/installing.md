@@ -3,6 +3,9 @@
 You run the installer **on your own machine**. It reaches the server over ssh and does the work
 there with `sudo`.
 
+This chapter is the reference. For a complete walk-through, from a fresh server to a site in the
+browser, follow the [tutorial](../tutorial.md).
+
 ## Requirements
 
 **On your machine:** fish, python3 with PyYAML, ssh, ssh-keygen and tar. To build the server

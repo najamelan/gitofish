@@ -12,4 +12,4 @@ in `gitolite.conf`. A repo is managed by gitofish when it has `GTF_TREE`.
 | `ENV.GTF_REMOVE_DOT_GIT` | no | `true` or `false` (default): delete the `.git` file in the tree after every deploy |
 
 Each managed repo (and each repo used as one of its submodules) also needs the access rules and
-the `uploadpack.allowAnySHA1InWant` setting shown in [Adding a repo](../admins/adding-a-repo.md).
+the `uploadpack.allowAnySHA1InWant` setting shown in [Repos and developers](../admins/adding-a-repo.md).

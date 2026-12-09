@@ -2,6 +2,7 @@
 
 [Introduction](introduction.md)
 [How gitofish works](how-it-works.md)
+[Tutorial: a basic site from scratch](tutorial.md)
 
 # For developers
 
@@ -15,7 +16,7 @@
 # For administrators
 
 - [Installing](admins/installing.md)
-- [Adding a repo](admins/adding-a-repo.md)
+- [Repos and developers: gitolite-admin](admins/adding-a-repo.md)
 - [The server](admins/the-server.md)
 - [Troubleshooting](admins/troubleshooting.md)
 

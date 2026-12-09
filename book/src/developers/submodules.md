@@ -14,7 +14,7 @@ git submodule add -b deploy ../css css
 server, another host): it only fetches through gitolite.
 
 Your administrator has to create the submodule's repo with the right access rules (see
-[Adding a repo](../admins/adding-a-repo.md)). It needs no tree of its own.
+[Repos and developers](../admins/adding-a-repo.md)). It needs no tree of its own.
 
 ## Deploying a change in a submodule
 

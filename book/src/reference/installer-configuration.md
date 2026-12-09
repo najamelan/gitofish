@@ -38,3 +38,11 @@ Each entry of `content.repos`:
 | `branch` | `content.branch` | its deploy branch |
 | `remove_dot_git` | `false` | delete the `.git` file in the tree after every deploy |
 | `deploy` | `true` | `false`: a repo used only as a submodule, without a tree |
+
+## The full example
+
+`installer/example.yml`, with every key and its default:
+
+```yaml
+{{#include ../../../installer/example.yml}}
+```

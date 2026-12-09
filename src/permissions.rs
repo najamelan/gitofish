@@ -638,21 +638,17 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 }
 
 
-
 /// Paths that differ from their rules, with the exact rule for each, and paths whose mode no rule can
 /// express, with their mode: see [`differences`].
 //
 type Differences = ( Vec<(String, String)>, Vec<(String, u32)> );
 
 
-
 /// Compare each of `paths` (files and directories; others are skipped) with what `rules` declare for
 /// it in a root tree. Returns the paths that differ, with the exact rule that would describe them, and
 /// apart the paths whose mode no rule can express.
 //
-fn differences( tree: &Path, rules: &Rules, ids: &Ids, paths: Vec<String> )
-
-	-> Result<Differences>
+fn differences( tree: &Path, rules: &Rules, ids: &Ids, paths: Vec<String> ) -> Result<Differences>
 {
 	let mut found         = vec![false; rules.rules.len()];
 	let mut changes       = Vec::new();

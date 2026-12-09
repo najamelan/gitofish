@@ -33,6 +33,7 @@
 )]
 
 pub mod adopt       ;
+pub mod apt         ;
 pub mod claim       ;
 pub mod cli         ;
 pub mod config      ;

@@ -1,6 +1,10 @@
 //! What each subcommand does, in terms of the building blocks of spec §2.2.
 //
-use crate::{ import::*, adopt, deploy, lock::{ self, Holder }, sync, CliArgs, Command, ServerConfig, Target };
+use
+{
+	crate :: { import::*, adopt, apt, cli::AptStep, deploy, lock::{ self, Holder } } ,
+	crate :: { sync, CliArgs, Command, ServerConfig, Target                        } ,
+};
 
 
 
@@ -67,6 +71,32 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			let target = Target::from_args( &repo, config )?;
 
 			adopt( &target, &config.identity ).map( |_| () )
+		}
+
+		Command::Apt { step, repo } =>
+		{
+			let result = Target::from_args( &repo, config ).and_then( |target| match step
+			{
+				AptStep::Pre  => apt::pre( &target, &config.identity )  ,
+				AptStep::Post => apt::post( &target, &config.identity ) ,
+			});
+
+
+			// A hook never stops apt: a failed hook must not block security updates (spec §7.8).
+			//
+			if let Err( error ) = result
+			{
+				tracing::error!( "apt {step:?}: {error:#}" );
+
+				eprintln!
+				(
+					"gitofish: the apt hook failed: {error:#}
+					 gitofish: apt goes on; the next fetch or push records the changes as a SECURITY commit"
+				);
+			}
+
+
+			Ok(())
 		}
 
 		Command::PostGit { repo, transaction } =>

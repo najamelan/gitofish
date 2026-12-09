@@ -114,6 +114,24 @@ pub enum Command
 		repo: RepoArgs,
 	},
 
+	/// apt's hooks in a tree that belongs to root (spec §7.8): `pre` before dpkg runs, `post` after.
+	/// Never fails: errors are reported, and the next SYNC records the changes.
+	//
+	Apt
+	{
+		/// `pre` or `post`.
+		//
+		#[ arg( value_enum ) ]
+		//
+		step: AptStep,
+
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+	},
+
 	/// gitolite's POST_GIT trigger: SYNC, then release the lock.
 	//
 	PostGit
@@ -130,6 +148,23 @@ pub enum Command
 		//
 		transaction: String,
 	},
+}
+
+
+
+/// The step of apt's hooks.
+//
+#[ derive( clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq ) ]
+//
+pub enum AptStep
+{
+	/// `DPkg::Pre-Invoke`.
+	//
+	Pre,
+
+	/// `DPkg::Post-Invoke`.
+	//
+	Post,
 }
 
 

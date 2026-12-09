@@ -6,6 +6,7 @@
 #        ci/vm.fish installed      # make sure the VM runs in the `installed` state (gitofish installed)
 #        ci/vm.fish test-install   # `installed`, then run the install checks (tests/vm/install-checks.fish)
 #        ci/vm.fish test-push      # build the static binary, `installed`, then run tests/vm/push-flow.fish
+#        ci/vm.fish test-e2e       # build the static binary, install it on a fresh VM, run all VM tests
 #        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
 #        ci/vm.fish status         # show the VM and its snapshots
 #        ci/vm.fish destroy        # remove the VM entirely (from scratch next time)
@@ -143,13 +144,7 @@ function installed --argument-names repo
 	echo "No snapshot $name (or no admin key for it), building it."
 
 	provisioned $repo; or return 1
-
-	# A fresh admin key for this installation.
-	#
-	rm -f $state/admin $state/admin.pub $state/admin.snapshot
-	ssh-keygen -q -t ed25519 -N "" -C "admin@gitofish-test" -f $state/admin; or return 1
-
-	$repo/installer/gitofish-install.fish $repo/tests/vm/install.yml; or return 1
+	install_with $repo $repo/tests/vm/install.yml; or return 1
 
 	# Remove older installed snapshots: they belong to keys we no longer have.
 	#
@@ -159,6 +154,41 @@ function installed --argument-names repo
 
 	vagrant snapshot save $name; or return 1
 	echo $name > $state/admin.snapshot
+
+end
+
+
+# Install gitofish on the VM as it is now, with a fresh admin key for this installation.
+#
+function install_with --argument-names repo config
+
+	rm -f $state/admin $state/admin.pub $state/admin.snapshot
+	ssh-keygen -q -t ed25519 -N "" -C "admin@gitofish-test" -f $state/admin; or return 1
+
+	$repo/installer/gitofish-install.fish $config
+
+end
+
+
+# The release check: the static binary, installed by the installer on a fresh `provisioned` VM, then
+# every VM test. No snapshot is taken: the next `installed` restores its own.
+#
+# The configuration is tests/vm/install.yml with `binary:` added. It is written to vm/.state, so its
+# relative paths are rewritten for that directory.
+#
+function e2e --argument-names repo
+
+	static_binary $repo; or return 1
+	provisioned   $repo; or return 1
+
+	set --local config $state/install-e2e.yml
+
+	string replace --all '../../vm/.state/' '' < $repo/tests/vm/install.yml > $config
+	echo "binary: $static_binary" >> $config
+
+	install_with $repo $config                         ; or return 1
+	$repo/tests/vm/install-checks.fish --binary        ; or return 1
+	$repo/tests/vm/push-flow.fish
 
 end
 
@@ -185,13 +215,14 @@ switch "$argv[1]"
 	case installed   ; installed   $repo
 	case test-install; installed   $repo; and $repo/tests/vm/install-checks.fish
 	case test-push   ; static_binary $repo; and installed $repo; and $repo/tests/vm/push-flow.fish $static_binary
+	case test-e2e    ; e2e $repo
 	case ssh-config  ; ssh_config
 	case status      ; vagrant status; snapshots
 	case destroy     ; vagrant destroy --force
 
 	case '*'
 
-		sed -n '5,11p' ( status filename )
+		sed -n '5,12p' ( status filename )
 		exit 1
 
 end

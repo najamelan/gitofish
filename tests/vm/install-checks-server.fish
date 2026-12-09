@@ -129,9 +129,14 @@ mode $gf/gitolite/triggers/gitofish-pre-git                 "750 root:gitolite"
 mode $gf/gitolite/triggers/gitofish-post-compile            "750 root:gitolite"
 mode $gf/gitolite/triggers/gitofish-post-git                "750 root:gitolite"
 
-is "no placeholder is left in installed files" ( grep --recursive --files-with-matches --extended-regexp '@[A-Z_]+@' $gf | string collect --allow-empty ) ""
+is "no placeholder is left in installed files" ( grep --recursive --binary-files=without-match --files-with-matches --extended-regexp '@[A-Z_]+@' $gf | string collect --allow-empty ) ""
 
-refuse "the placeholder binary refuses to work (fail closed)" as content $gf/gitofish pre-git
+if contains -- --binary $argv
+	check  "the real binary runs"                as content $gf/gitofish --version
+	refuse "it is not the placeholder"           grep --quiet 'Placeholder for the gitofish server binary' $gf/gitofish
+else
+	refuse "the placeholder binary refuses to work (fail closed)" as content $gf/gitofish pre-git
+end
 
 mode  /etc/gitofish                       "755 root:root"
 refuse "no permission scripts (Q64)"      test -e /etc/gitofish/permissions

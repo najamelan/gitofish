@@ -5,10 +5,13 @@
 #
 #   ci/vm.fish test-push      (builds the static binary, restores `installed`, runs this)
 #
-#   tests/vm/push-flow.fish <binary>
+#   ci/vm.fish test-e2e       (a fresh installation with the real binary, then runs this)
 #
-# Installs <binary> over the placeholder binary first: the `installed` snapshot has no real binary yet,
-# so that its install checks stay independent of the Rust code.
+#   tests/vm/push-flow.fish [<binary>]
+#
+# With <binary>: installs it over the placeholder first. The `installed` snapshot has no real binary,
+# so that it doesn't have to be rebuilt for every change of the Rust code. Without: the installer
+# installed the real binary (test-e2e).
 #
 # Output: one PASS/FAIL line per check. Exit status: the number of failures.
 
@@ -18,7 +21,7 @@ set --global work     ( mktemp --directory )
 set --global failures 0
 set --global binary   $argv[1]
 
-test -f "$binary"; or begin; echo "usage: push-flow.fish <static gitofish binary>"; exit 2; end
+test -z "$binary"; or test -f "$binary"; or begin; echo "usage: push-flow.fish [<static gitofish binary>]"; exit 2; end
 
 function root; $ssh default sudo $argv; end
 function as_content; $ssh default "cd / && sudo -u content $argv"; end
@@ -40,9 +43,11 @@ mkdir $work/tpl
 set --local T /srv/gitofish/website
 set --local G /var/lib/gitofish/website.git
 
-echo "== install the real binary"
-$ssh default 'cat > /tmp/gitofish' < $binary
-root install -o root -g gitofish -m 0750 /tmp/gitofish /usr/local/lib/gitofish/gitofish
+if test -n "$binary"
+	echo "== install the real binary"
+	$ssh default 'cat > /tmp/gitofish' < $binary
+	root install -o root -g gitofish -m 0750 /tmp/gitofish /usr/local/lib/gitofish/gitofish
+end
 
 echo "== H8 fetch before any tree"
 ok  "ls-remote website (no tree yet)" dev ls-remote git:website
@@ -169,9 +174,12 @@ dev -C $work/web reset -q --hard HEAD~1
 echo "== a new repo with a new runtime group: content joins it when gitolite.conf changes (§5.4)"
 root groupadd web-blog
 dev clone -q git:gitolite-admin $work/admin
+# A repo in gitolite.conf: deployed to /srv/gitofish/<name> when it has a group, extra lines after it.
+#
 function add_repo --argument-names name group
-	printf '%s\n' '' "repo $name" '    RW+CDM = admin content' '    config  uploadpack.allowAnySHA1InWant = true' \
-		"    option  ENV.GTF_TREE = /srv/gitofish/$name" "    option  ENV.GTF_RUNTIME_GROUP = $group" >> $work/admin/conf/gitolite.conf
+	printf '%s\n' '' "repo $name" '    RW+CDM = admin content' '    config  uploadpack.allowAnySHA1InWant = true' >> $work/admin/conf/gitolite.conf
+	test -n "$group"; or return 0
+	printf '%s\n' "    option  ENV.GTF_TREE = /srv/gitofish/$name" "    option  ENV.GTF_RUNTIME_GROUP = $group" $argv[3..] >> $work/admin/conf/gitolite.conf
 end
 add_repo blog web-blog
 dev -C $work/admin commit -qam "add blog"
@@ -182,6 +190,37 @@ echo hi > $work/blog/index.html; dev -C $work/blog add .; dev -C $work/blog comm
 ok  "first push to blog" dev -C $work/blog push -q git:blog deploy
 eq  "the tree belongs to web-blog" ( root stat --format="'%a %U:%G'" /srv/gitofish/blog /srv/gitofish/blog/index.html | string join ' / ' ) "2750 content:web-blog / 640 content:web-blog"
 
+echo "== GTF_REMOVE_DOT_GIT with a submodule: no .git anywhere in the tree, and everything still works"
+add_repo widgets ""
+add_repo hidden web-blog "    option  ENV.GTF_REMOVE_DOT_GIT = true"
+dev -C $work/admin commit -qam "add hidden and widgets"
+ok  "push gitolite-admin" dev -C $work/admin push -q origin HEAD
+dev init -q -b deploy $work/widgets
+echo 'w1' > $work/widgets/w.js; dev -C $work/widgets add .; dev -C $work/widgets commit -qm w1
+ok  "push widgets" dev -C $work/widgets push -q git:widgets deploy
+dev init -q -b deploy $work/hidden
+dev -C $work/hidden remote add origin git:hidden
+ok  "add the submodule" dev -C $work/hidden submodule add -q -b deploy ../widgets widgets
+echo hi > $work/hidden/index.html; dev -C $work/hidden add .; dev -C $work/hidden commit -qm h1
+ok  "first push" dev -C $work/hidden push -q origin deploy
+set --local H /srv/gitofish/hidden
+eq  "the submodule is deployed" ( root cat $H/widgets/w.js ) w1
+nok "no .git in the tree" root test -e $H/.git
+nok "no .git in the submodule" root test -e $H/widgets/.git
+as_content "sh -c 'echo hacked > $H/widgets/w.js'"
+echo h2 > $work/hidden/index.html; dev -C $work/hidden commit -qam h2
+nok "a server change in the submodule rejects the push" dev -C $work/hidden push -q origin deploy
+dev -C $work/hidden fetch -q origin
+dev -C $work/hidden/widgets fetch -q origin
+eq  "widgets has the server commit" ( dev -C $work/hidden/widgets log -1 --format=%s origin/deploy ) "SECURITY: New/Modified files appeared on server"
+eq  "hidden records it" ( dev -C $work/hidden ls-tree origin/deploy widgets | string split --fields 3 ' ' | string split \t )[1] ( dev -C $work/hidden/widgets rev-parse origin/deploy )
+ok  "merge" dev -C $work/hidden merge -q --no-edit origin/deploy
+ok  "push after merge" dev -C $work/hidden push -q origin deploy
+eq  "tree h2" ( root cat $H/index.html ) h2
+eq  "the server change kept" ( root cat $H/widgets/w.js ) hacked
+nok "still no .git in the submodule" root test -e $H/widgets/.git
+
+echo "== a runtime group that is never allowed"
 add_repo evil sudo
 dev -C $work/admin commit -qam "add evil"
 set --local out ( dev -C $work/admin push origin HEAD 2>&1 )

@@ -3,6 +3,10 @@
 # Checks that the installer did its job, on the test VM in the `installed` state.
 #
 #   ci/vm.fish test-install     (restores or builds the `installed` snapshot, then runs this)
+#   ci/vm.fish test-e2e         (a fresh installation with the real binary: runs this with --binary)
+#
+# --binary: the installation has the real gitofish binary instead of the placeholder. The checks that
+# expect the placeholder to refuse then expect gitofish to work.
 #
 # Two parts:
 #
@@ -17,6 +21,8 @@ set --local state $repo/vm/.state
 set --local ssh   ssh -F $state/ssh_config
 
 set --global failures 0
+set --global binary   false
+contains -- --binary $argv; and set binary true
 
 
 # 1. On the server.
@@ -24,7 +30,7 @@ set --global failures 0
 $ssh default 'cat > /tmp/install-checks-server.fish' < $repo/tests/vm/install-checks-server.fish
 or begin; echo "can't upload the server checks"; exit 1; end
 
-$ssh default sudo fish /tmp/install-checks-server.fish
+$ssh default sudo fish /tmp/install-checks-server.fish ( test $binary = true; and echo --binary )
 set failures $status
 
 
@@ -77,15 +83,26 @@ check "gitolite-admin holds the admin's key" test -f $work/gitolite-admin/keydir
 # Until the binary exists the placeholder refuses, so these must fail, with its message: this
 # checks the wiring gitolite → trigger → sudo → binary, and that it fails closed (P6).
 #
-refuse "a fetch of website reaches gitofish (placeholder refuses)" dev ls-remote git:website
+if test $binary = true
 
-mkdir $work/website
-dev -C $work/website init --quiet --initial-branch=deploy
-echo hello > $work/website/index.html
-dev -C $work/website add index.html
-dev -C $work/website commit --quiet -m first
+	# The real binary: a fetch before any push syncs nothing and works (H8). Pushes are the push flow
+	# test's job (tests/vm/push-flow.fish), which needs the repo untouched.
+	#
+	check "a fetch of website reaches gitofish, which lets it through (H8)" dev ls-remote git:website
 
-refuse "a push to website reaches gitofish (placeholder refuses)" dev -C $work/website push git:website deploy
+else
+
+	refuse "a fetch of website reaches gitofish (placeholder refuses)" dev ls-remote git:website
+
+	mkdir $work/website
+	dev -C $work/website init --quiet --initial-branch=deploy
+	echo hello > $work/website/index.html
+	dev -C $work/website add index.html
+	dev -C $work/website commit --quiet -m first
+
+	refuse "a push to website reaches gitofish (placeholder refuses)" dev -C $work/website push git:website deploy
+
+end
 
 # css has no tree: gitofish leaves it alone (P1).
 #

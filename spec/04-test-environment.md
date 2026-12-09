@@ -88,14 +88,18 @@ that puts them there.
   The expected values are written out in the checks, from the test configuration and the spec,
   not read from the installer: the checks are an independent description of the result.
   Output: one `PASS`/`FAIL` line per check; the exit status is the number of failures.
-- **Push-flow (e2e) tests:** `ci/vm.fish test-push` builds the static binary, restores the
+- **Push-flow tests:** `ci/vm.fish test-push` builds the static binary, restores the
   `installed` snapshot and runs `tests/vm/push-flow.fish`, which installs the binary over the
-  placeholder and runs H1, H3, H4, H5, H8, H9 and a failing deploy as the developer. They are fish,
-  like the install checks: they act as a developer and check the server over ssh. L3, from the
-  `installed` snapshot. They are driven from the host:
-  the developer side is real `git push`/`git fetch` on the host, against the VM; server-side
-  setup and checks are SSH commands into the VM. Whether they are Rust or fish is decided when
-  they are written, by the same rule.
+  placeholder and runs, as the developer: H1, H3, H4, H5, H6 (submodules), H8, H9, a failing
+  deploy, FIX-PERMISSIONS (`.gitofish.yml`, uploads by the runtime user), a repo added through
+  `gitolite-admin` with a new runtime group (POST_COMPILE), `GTF_REMOVE_DOT_GIT` with a
+  submodule, and a refused runtime group. Fish, like the install checks: the developer side is
+  real `git push`/`git fetch` on the host, server-side setup and checks are SSH commands into
+  the VM. This is the quick loop: the `installed` snapshot doesn't depend on the Rust code.
+- **Release check:** `ci/vm.fish test-e2e` builds the static binary, restores `provisioned`,
+  runs the installer with `binary:` set (the test configuration, written to `vm/.state`), then
+  the install checks with `--binary` (the real binary instead of the placeholder) and the push
+  flow, with nothing installed by hand. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

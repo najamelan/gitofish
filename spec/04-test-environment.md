@@ -100,6 +100,12 @@ that puts them there.
   runs the installer with `binary:` set (the test configuration, written to `vm/.state`), then
   the install checks with `--binary` (the real binary instead of the placeholder) and the push
   flow, with nothing installed by hand. No snapshot is taken.
+- **The book's tutorial:** `ci/vm.fish test-tutorial` builds the static binary, restores
+  `provisioned`, and runs `tests/vm/tutorial.fish`. It executes the code blocks of
+  `book/src/tutorial.md` themselves, read from the markdown, against the VM playing
+  `server.example.org` (an `ssh` wrapper first in `PATH`, a scratch `HOME`): sudo for `admin`,
+  nginx, the installer, the first push, the page served, a server change rejected, fetched and
+  merged. A change to the tutorial that breaks it fails this test. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

@@ -1,4 +1,4 @@
-# 7. The etc module  [draft]
+# 7. The etc module  [agreed]
 
 Managing `/etc` with gitofish: the server's configuration is a repo you clone, change and push,
 and every change made on the server (by hand, by a package install, by an attacker) shows up as a
@@ -12,7 +12,7 @@ The module reuses everything of §2: SYNC, DEPLOY, CREATE, the lock, FIX-PERMISS
 | file owner | `content`, no root command | **`root`** |
 | tree | new and empty at the first push | **`/etc`, which exists**: adopted at install (§7.6) |
 | `.gitofish.yml` | modes | **modes and owners** (§7.4) |
-| defaults | `content:<runtime group>`, files `0640`, directories `2750` | **`root:root`, files `0600`, directories `0700`** |
+| defaults | `content:<runtime group>`, files `0640` (`0750` executable), directories `2750` | **`root:root`, files `0600` (`0700` executable), directories `0700`** |
 | paths it sets | every path the file owner owns | **every tracked path** |
 | owner and mode changed on the server | not detected (only the executable bit) | **recorded** in `.gitofish.yml` (§7.5) |
 | a bad push | breaks a site | **can lock everyone out**: validated first (§7.7) |
@@ -45,6 +45,7 @@ section:
 etc:
   hosting_user: gitetc          # default
   branch:       deploy          # default: the deploy branch of the content instance
+  remove_etckeeper: false       # default; true is required to adopt a server that uses etckeeper (§7.6)
   admins:
     - name: alice
       key:  ~/.ssh/id_ed25519.pub
@@ -102,18 +103,15 @@ permissions:
 - Users and groups are names, resolved on the server. One that doesn't exist fails the deploy.
 - In a content tree, an owner or group is an error: the file owner can't change owners.
 
-**Defaults:** `root:root`, files `0600`, directories `0700`. A path no rule matches gets them, so a
-file nobody declared is readable by root only (Q69).
+**Defaults:** `root:root`, files `0600` (`0700` when executable, git's executable bit), directories
+`0700`. A path no rule matches gets them, so a file nobody declared is readable by root only (Q69).
 
 **Directories** follow the rule of §2.2 (each read bit also gives search, the owner always has `rwx`),
 **without** the forced setgid bit: `/etc` doesn't use it. An explicit setgid in the rule (`2750`)
 still sets it.
 
-**Executable files** (git's executable bit) get search where they have read, like directories: a rule
-`0644` gives them `0755`, the default gives them `0700`. This applies to the content module too, and
-replaces its special default for executables: `0640` gives `0750` there, as before. A rule can't take
-the executable bit away from a file committed as executable; a rule that adds it to one that isn't
-still makes a server commit (Q63).
+**Modes are exact,** as in the content module: a rule's mode is what the file gets. A rule that sets
+the executable bit differently from what was committed makes a server commit (Q63).
 
 **Only tracked paths, and the directories that hold them,** are set. Untracked and ignored files in
 `/etc` (`mtab`, `adjtime`, `ld.so.cache`, a package's runtime state) are left alone: the content
@@ -160,16 +158,19 @@ adopts it, and the server's state becomes the first commit developers clone.
    renamed to the deploy branch. Otherwise a new git dir. Then the gitfile and `core.worktree`.
 2. **etckeeper**, if installed, is removed (`apt-get purge etckeeper`): its apt hooks and timer would
    commit with the git command line, outside gitofish's lock (§7.10). Its `.etckeeper` file is
-   removed from the tree: `.gitofish.yml` replaces it.
+   removed from the tree: `.gitofish.yml` replaces it. **Only with the admin's approval:**
+   `remove_etckeeper: true` in the configuration. Without it, the installer finds etckeeper while
+   checking the server, before changing anything, and stops: it says that etckeeper will be removed,
+   that its history is kept, and how to approve.
 3. **`.gitignore`.** An existing one stays. Otherwise the installer writes one: the files that are
    generated or change on their own (etckeeper's list, which is good: `*.dpkg-*`, `*.ucf-*`, `*.old`,
    `ld.so.cache`, `mtab`, `adjtime`, `udev/hwdb.bin`, …). In both cases it adds a block of its own for
    **private keys** (Q68): `ssh/ssh_host_*_key` and `ssl/private/`. They rarely change, and a copy lets
    anyone impersonate the server. `shadow` and `gshadow` stay tracked: a new account or a changed hash
    is exactly what should show up.
-4. **`.gitofish.yml`** is generated from the state of `/etc`: `"**": 0644` (directories `0755`,
-   executables `0755`), then one exact rule for every tracked path whose owner, group or mode differs
-   from that, in path order. A check follows: computing the modes and owners from the generated file
+4. **`.gitofish.yml`** is generated from the state of `/etc`: `"**": 0644` (directories `0755`), then
+   one exact rule for every tracked path whose owner, group or mode differs from that, in path order:
+   the executable scripts (`0755`), `shadow`, `sudoers`, …. A check follows: computing the modes and owners from the generated file
    must give exactly what is on disk, or the installer stops.
 5. Everything is committed (`gitofish: adopted /etc`) and pushed to the new bare repo.
 
@@ -255,7 +256,7 @@ and labels unexplained changes "daily autocommit".
 
 L2 (`cargo test`, as the current user, without root):
 - `.gitofish.yml` with owners: parsing, refusals, an owner refused in a content tree;
-- executable files under a rule and under the defaults, in both modules;
+- the defaults of a root tree, executable files included;
 - the walk of a root tree sets only tracked paths and their directories;
 - SYNC appends exact rules for changed modes, and none for a tree that matches its rules;
 - adoption's generated `.gitofish.yml` reproduces the tree's modes exactly;
@@ -264,7 +265,8 @@ L2 (`cargo test`, as the current user, without root):
 Owners can't be set without root: L3.
 
 L3 (VM, `ci/vm.fish test-etc`), on a VM with etckeeper in use and one without:
-- adoption: the history kept, etckeeper removed, the clone equals `/etc`, applying the generated
+- adoption: without `remove_etckeeper`, the installer stops before changing anything; with it, the
+  history is kept, etckeeper removed, the clone equals `/etc`, and applying the generated
   `.gitofish.yml` changes nothing;
 - a pushed config change is deployed, with its declared owner and mode; a new file without a rule is
   `0600 root:root`;

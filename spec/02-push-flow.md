@@ -170,13 +170,10 @@ permissions:
   (like chmod's `X`), the owner always has `rwx` (gitofish has to walk it), and setgid is
   always set, so that new files keep the runtime group (T3). So `"**": "0640"` gives files
   `0640` and directories `2750`. On a file, setgid and sticky are dropped.
-- **Executable files** (git's executable bit) get search where they have read, like
-  directories: `0640` gives an executable `0750`. So a rule never takes the executable bit away
-  from a file committed as executable.
 - **Every path the file owner owns gets a mode,** every time, so that removing a rule takes
   effect: the mode of the **last** rule that matches it, otherwise the default:
   - directories `2750`;
-  - files `0640` (so `0750` for an executable file, by the rule above).
+  - files `0640`, or `0750` when the owner's execute bit is set (git's executable bit).
 
   Paths owned by another user, like files the runtime user uploaded, are left alone: the file
   owner cannot change them, and they are the runtime user's.
@@ -185,7 +182,7 @@ permissions:
   directory with `O_NOFOLLOW` and changed through that handle (`fchmod`), so that the runtime
   user cannot redirect a change by swapping a path for a symlink during the walk. Only
   regular files and directories are changed.
-- A rule that adds the execute bit to a file the developer didn't commit as executable makes a
+- A rule that sets the execute bit differently from what the developer committed makes a
   server commit (Q63): the developer merges it once, and the two then agree.
 - It runs after every change to the tree: after DEPLOY's steps 1–3 (and CREATE), and after
   the restore of `old`. Any error (invalid file, missing path, a mode it can't set) fails the

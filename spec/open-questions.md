@@ -19,9 +19,6 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q14.** Home directories as a module: which users, and are they deployed through the etc
   instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
   be excluded?
-- **Q16.** A bad push to `/etc` can break sudo or sshd. Should `pre-receive` validate such
-  files (`visudo -c`, `sshd -t`)? **Proposed (§7.7):** yes, built-in validators after the checkout,
-  before the ref moves; a failure restores the tree and rejects the push.
 - **Q71.** Package managers other than apt (dnf) for §7.8.
 
 ## Deferred to the failure pass (§6)
@@ -67,11 +64,16 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q16 → §7.7.** Built-in validators (`visudo --check`, `sshd -t`) after the checkout, before the
+  ref moves; a failure restores the tree and rejects the push. A push can't turn them off.
 - **Q68 → §7.6.** Secrets in the etc repo: the private keys (`ssh/ssh_host_*_key`,
   `ssl/private/`) are ignored; `shadow` and `gshadow` stay tracked: a change there must show up. Every
   clone must be kept as private as `/etc`.
 - **Q69 → §7.4.** A path no rule of `.gitofish.yml` matches gets `root:root`, files `0600`,
-  directories `0700`: the same mechanism as the content module, with owners.
+  directories `0700` (`0700` for an executable file): the same mechanism as the content module, with
+  owners. Modes stay exact.
+- **Q72 → §7.6.** Removing etckeeper at adoption needs the admin's approval: `remove_etckeeper: true`
+  in the configuration; without it the installer stops before changing anything.
 - **Q70, Q15 → §7.8, §7.10.** No etckeeper. gitofish's own apt hooks record each apt run as a commit
   named after the packages, after committing any earlier change as `SECURITY`. A hook never stops apt.
 - **Q28 → §6.1 E1.** A tree that is missing, or whose tracked files are all gone at once, after

@@ -152,6 +152,10 @@ deploy puts `0640` back), or keeps it.
   admin looks at it and sets a mode a rule can express.
 - An owner or group without a name on the server (a deleted user) is recorded by its numeric id; rules
   accept numeric ids where no such name exists.
+- **A file deleted on the server takes its rule with it:** a literal rule whose path `HEAD` tracks
+  but the next commit won't is removed from the file, whoever wrote it, in the same server commit.
+  Otherwise every deploy would fail on it ("is not a tracked path"). A literal rule for a path that
+  was never tracked stays: that is a typo, which the developer's deploy reports.
 - The same recording runs in DEPLOY's step 0, the check for changes made during the push.
 
 The content module doesn't do this (yet): most of its paths are the runtime user's or the file owner's

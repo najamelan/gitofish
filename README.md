@@ -9,13 +9,14 @@
 > Deploy to your server with git push
 
 Gitofish is a system which allows deploying code to servers through git push. This tackles 2 challenges:
-- you need a git server (solved by using gitolite), although it doesn't strictly need to be on the same machine as the checked out content.
-- git does not save all metadata, notably permissions (solved by running a permissions script on the server after checkout).
+- you need a git server (solved by using [gitolite](https://gitolite.com)).
+- git does not save all metadata, notably permissions (solved by a `.gitofish.yml` file in your repo, applied on the server
+  after every checkout).
 
 Gitofish has two components:
-- server provisioning. It allows to write a configuration file and have an installation script setup gitolite and
-  user accounts, permissions etc.
-- the gitofish binary which is run by gitolite on pre-git trigger and on post-receive hook in managed repositories.
+- an installer. You write a configuration file on your machine, and it sets up gitolite, the user accounts and gitofish
+  on the server, over ssh.
+- the gitofish binary, which gitolite runs on every git operation on a managed repository.
 
 The main advantages of this system are:
 - most developers already use git as a version control system. This allows to just have a deploy branch in your repository
@@ -23,14 +24,15 @@ The main advantages of this system are:
 - you configure/program everything conveniently on your developer machine and push rather than having to manage a server
   with ftp.
 - git has good support for multiple remotes, so you can easily test staging and production separately from the same repo.
-- it also works with etckeeper so you can also configure your server locally and push rather than modify configuration files
-  through ssh.
 - Everything is versioned. Compared to the temptation of going into a server with ssh and modifying some configuration files
   without leaving a clear trace, since everything is in git, there will be a clear trace of all modifications to the server.
 - detect (malicious) changes to server files. The server will never do merges. That is when you want to push code out,
   it will first commit all changes on the server and oblige you to fetch and merge them. It only does fast forward merges.
-  This way if some hacker changed you php files, or the files in /etc. You will notice. You can verify any time with a
+  This way if some hacker changed your php files, you will notice. You can verify any time with a
   fetch or you will be forced to deal with it on a push.
+- a failed deploy rejects your push, and the server stays exactly as it was.
+
+Managing `/etc` (with etckeeper) and home directories the same way is planned, not there yet.
 
 How does it compare to [git-deploy](https://github.com/git-deploy/git-deploy)? Well, the docs there say:
 
@@ -41,130 +43,88 @@ I usually manage my servers alone, so I haven't played around with `git-deploy`.
 
 ## Table of Contents
 
+- [Documentation](#documentation)
 - [Install](#install)
-   - [Upgrade](#upgrade)
-   - [Dependencies](#dependencies)
-   - [Security](#security)
 - [Architecture](#architecture)
-- [Usage](#usage)
-   - [Basic Example](#basic-example)
-   - [API](#api)
 - [Contributing](#contributing)
+   - [Testing](#testing)
    - [Code of Conduct](#code-of-conduct)
 - [License](#license)
 
 
+## Documentation
+
+The user guide is an [mdbook](https://rust-lang.github.io/mdBook/) in [`book/`](book/src/SUMMARY.md). Read it here on
+GitHub, or build it and open `book/html/index.html`:
+
+```sh
+mdbook build book
+```
+
+Where to start:
+
+- [How gitofish works](book/src/how-it-works.md): the pieces and what happens on a push, in two pages.
+- [Tutorial: a basic site from scratch](book/src/tutorial.md): from a fresh server to a site in your browser, step by step.
+- For developers: [your first deploy](book/src/developers/first-deploy.md),
+  [changes on the server](book/src/developers/server-changes.md), [submodules](book/src/developers/submodules.md),
+  [permissions](book/src/developers/permissions.md), [error messages](book/src/developers/errors.md).
+- For administrators: [installing](book/src/admins/installing.md),
+  [repos and developers](book/src/admins/adding-a-repo.md), [the server](book/src/admins/the-server.md),
+  [troubleshooting](book/src/admins/troubleshooting.md).
+
+The tutorial and the gitolite-admin examples are run on a test VM, as written (see [Testing](#testing)).
+
+
 ## Install
-With [cargo add](https://github.com/killercup/cargo-edit):
-`cargo add gitofish`
 
-With [cargo yaml](https://gitlab.com/storedbox/cargo-yaml):
-```yaml
-dependencies:
+gitofish is not a library: it is installed on a server, from your machine. In short:
 
-   gitofish: ^0.1
-```
+1. build the server binary: `cargo build --release --target x86_64-unknown-linux-musl`;
+2. write a configuration file: [`installer/example.yml`](installer/example.yml) documents every key;
+3. run `installer/gitofish-install.fish <config.yml>`.
 
-In Cargo.toml:
-```toml
-[dependencies]
+The server needs Debian/Ubuntu (tested) or a `dnf` distribution, and an ssh user with sudo. See
+[Installing](book/src/admins/installing.md), or follow the [tutorial](book/src/tutorial.md).
 
-   gitofish = "0.1"
-```
-
-### Upgrade
-
-Please check out the [changelog](https://github.com/najamelan/gitofish/blob/release/CHANGELOG.md) when upgrading.
-
-
-### Dependencies
-
-This crate has few dependencies. Cargo will automatically handle it's dependencies for you.
-
-There are no optional features.
-
-
-### Security
-
-It is recommended to always use [cargo-crev](https://github.com/crev-dev/cargo-crev) to verify the trustworthiness of each of your dependencies, including this one.
+Please check out the [changelog](CHANGELOG.md) when upgrading.
 
 
 ## Architecture
 
-The server setup is as follows:
+In short (the book explains it in [How gitofish works](book/src/how-it-works.md) and [The server](book/src/admins/the-server.md)):
 
-- one gitolite user which allows you to push to the server. This user has bare versions of your repositories.
-- one content user that owns the actual checked out files
+- a **hosting user** (`gitcontent`) runs gitolite and holds the bare repositories you push to. You manage it through
+  `gitolite-admin`, as any gitolite server: repositories, developers, access rights.
+- a **file owner** (`content`) owns the checked out files (the tree) and their history, which is kept outside the tree,
+  out of reach of the web server. It can't log in and has no root command.
+- the web server reads the tree through a group (`www-data`, or one group per site).
 
-You setup gitolite through the gitolite-admin repository with it's ssh keys and its config file. This manages
-what repositories are hosted by it and who has permissions to what. In this way you also benefit from all the
-power of gitolite and can have different users with different levels of access.
+gitolite runs the gitofish binary as the file owner on every git operation on a managed repository. Repositories without
+gitofish options are left alone: you just have a standard gitolite server.
 
-The `gitofish` executable runs as a pre-git trigger. When a repository is not configured to be managed by gitofish,
-it does strictly nothing. You just have a standard gitolite server.
+1. Before any fetch or push, gitofish commits whatever changed in the tree, and pushes that to the deploy branch.
+2. On a push, before the deploy branch moves, it checks the new commit out into the tree, submodules included, and
+   applies the permissions of `.gitofish.yml`. If that fails, the tree is restored and the push is rejected.
 
-When it's configured for checkout, it tells the content user to commit all uncommitted changes in the checked out
-repository. Next that user will push those changes to gitolite locally.
+Developers cannot rewind or delete the deploy branch. The file owner can, so that the deploy branch always shows exactly
+the files on the server.
 
-Next, the user command is evaluated:
-
-1. On fetch, you will now see the most up to date version of the files on disk on the server.
-2. on push, gitofish will run again on post-receive. Now it will once more verify there are no
-   uncommited changes and then it will pull --ff from gitolite, checking out the files on disk.
-   It will then run a permissions script if one is configured in the gitolite configuration.
-
-In terms of permissions this allows the following setup (example a php website):
-
-content user owns the checked out files.
-gitcontent user (gitolite) can call gitofish as content so it can manipulate the repository.
-php group gets read permissions on the php files in website.
-www-data group gets read permissions on html, htm, css, js, images etc.
-
-only content/root can directly modify files, although the gitcontent also has the power to change the files,
-as it manages the source of truth for the repository.
-
-Developers cannot push --force to gitolite. The server will reject rewinds from outside, however the content user
-can push force in case files on the server have changed. This way we always have an exact representation of the checked out
-files on gitolite.
-
-When using gitofish for /etc, a separate gitolite user is created because of the sensitive nature of /etc. /etc itself is of
-course owned by root.
-
-Content can live anywhere else on the server as long as the permissions are setup correctly. That is, you can host your website
-from `/home/content/website` or from `/var/www/website` as you see fit.
-
-Gitofish writes a log file if you want to so you can debug things that break.
-
-It all works with submodules as well. Since gitofish pushes local changes to files back into gitolite, it must be able to push
-the submodule repositories. Also as usual, you need to make sure you push new work in submodules before pushing the super repo.
-
-In principle gitolite does not need to be hosted on the same server. You could host it somewhere else, as long as that server
-can run the hooks on the checked out server (through ssh for example), as the content user pushes and pulls from gitolite through ssh,
-it doesn't access repositories through the file system directly. You can probably run those hooks with a github action for example.
-
-
-## Usage
-
-
-
-### Basic example
-
-```rust
-
-```
-
-## API
-
-API documentation can be found on [docs.rs](https://docs.rs/gitofish).
+The design and its reasons are in the specification, [`spec/`](spec/).
 
 
 ## Contributing
 
-Please check out the [contribution guidelines](https://github.com/najamelan/gitofish/blob/release/CONTRIBUTING.md).
+Please check out the [contribution guidelines](CONTRIBUTING.md).
 
 
 ### Testing
 
+- `cargo test`: the unit and integration tests, against local repositories.
+- `ci/vm.fish test-push`: the push flow on a test VM (Vagrant), through real ssh and gitolite.
+- `ci/vm.fish test-e2e`: the release check: a fresh install with the real binary, then every VM test.
+- `ci/vm.fish test-tutorial`: the book's tutorial and gitolite-admin examples, run as written on a fresh VM.
+
+See [`spec/04-test-environment.md`](spec/04-test-environment.md).
 
 ### Code of conduct
 

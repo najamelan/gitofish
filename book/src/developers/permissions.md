@@ -76,3 +76,77 @@ from then on. Simplest: commit scripts as executable (`git update-index --chmod=
 An invalid `.gitofish.yml`, a path that doesn't exist, or a mode that can't be set fails the
 deploy. The tree goes back to the previous version, with that version's permissions, and your push
 fails with the reason.
+
+## In `/etc`: owners too
+
+> The etc module is being built: the installer can't set it up yet. This section describes how
+> `.gitofish.yml` works in the `/etc` repo.
+
+In the `/etc` repo, gitofish runs as root, so `.gitofish.yml` also sets **owners and groups**, after
+the mode:
+
+```yaml
+permissions:
+  "**"                  : 0644              # most of /etc
+  shadow                : 0640 :shadow      # group shadow
+  sudoers               : 0440
+  "sudoers.d/*"         : 0440
+  postfix/sasl_passwd.db: 0600 postfix      # owner postfix
+  ssl/private           : 0710 root:ssl-cert
+```
+
+- **`<mode> <owner>:<group>`**: `root:shadow` sets both, `postfix` only the owner, `:shadow` only the
+  group. What isn't named is `root`.
+- Names are users and groups of the server. A name the server doesn't have fails the deploy.
+- In a website's repo, an owner is an error: gitofish can't change owners there.
+
+What is different from a website's repo:
+
+| | A website | `/etc` |
+|---|---|---|
+| a path no rule matches | files `0640`, executables `0750`, folders `2750`, owned by the site's user and group | files `0600`, executables `0700`, folders `0700`, `root:root` |
+| which paths | every file the site's user owns, tracked or not | **tracked files** and their folders only: ignored files like `mtab` or `ld.so.cache` keep their modes |
+| folders | setgid always set | setgid only when a rule says so (`2755`) |
+| a literal path | must exist | must be **tracked** |
+
+**A file you add without a rule is `0600 root:root`**: readable by root only. If a service reads it as
+another user, add a rule for it in the same commit. Executable files (committed with the executable
+bit) get `0700`.
+
+When you first clone `/etc`, its `.gitofish.yml` already describes it: the installer wrote it from the
+server's state, a `"**": 0644` rule and one line for every file or folder that differs.
+
+### Owners and modes changed on the server
+
+In `/etc`, gitofish also watches owners and modes. Before every git operation, it compares each tracked
+path with what `.gitofish.yml` says. If someone ran `chmod 0644 /etc/shadow` on the server, the next
+`SECURITY` commit appends an exact rule to `.gitofish.yml`, so that the file again says what is on
+disk:
+
+```yaml
+  # Recorded by gitofish: changed on the server.
+  "shadow": 0644 :shadow
+```
+
+Look at it in `git show live/deploy`. Then:
+
+- **to undo the change on the server:** merge, delete the recorded line, commit, push. The deploy puts
+  the mode from your rules back;
+- **to keep it:** merge, and move the line where you want it, or leave it.
+
+A file created on the server gets its rule in the same commit, unless its mode and owner are already
+what your rules give it.
+
+**Some modes can't be recorded,** because a rule can't express them: setuid, write for others, setgid
+on a file. If such a mode appears in `/etc`, every git operation fails until an admin has looked at it:
+
+```text
+/etc/foo: mode 4755 was set on the server, and .gitofish.yml can't express it …
+```
+
+A `.gitofish.yml` broken on the server (it doesn't parse) is left as it is: the changes are committed
+without rules, and your next push, with a fixed file, applies it.
+
+**Every clone of `/etc` holds secrets:** the password hashes in `shadow`, passwords in configuration
+files. Keep it as private as `/etc` itself: clone it into a folder only you can read, with `umask 077`.
+

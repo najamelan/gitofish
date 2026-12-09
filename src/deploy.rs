@@ -56,6 +56,8 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 		// the server commits, and the developer fetches and merges them. Deploying over them would lose
 		// them.
 		//
+		sync::record_owner_changes( target )?;
+
 		let nodes = submodule::walk( target.open()?, &target.name )?;
 
 		if sync::commit_all( &nodes, &target.branch, identity )?.iter().any( Option::is_some )

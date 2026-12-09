@@ -242,3 +242,184 @@ fn umask()
 	assert!( e.contains("on this server"), "{e}" );
 	assert_eq!( f.mode("secret"), 0o600 );
 }
+
+
+
+// ---- Owners and modes changed on the server (spec §7.5) ------------------------------------------
+
+
+fn chmod( f: &Fixture, file: &str, mode: u32 )
+{
+	fs::set_permissions( f.path(file), fs::Permissions::from_mode(mode) ).expect( "chmod" );
+}
+
+
+/// `.gitofish.yml` in the commit sync made.
+//
+fn rules_after_sync( f: &Fixture ) -> String
+{
+	let outcome = libgitofish::sync( &f.target, &identity() ).expect( "sync" );
+	let commit  = outcome.committed().expect( "a server commit" );
+
+	f.files_of( &f.bare, commit ).into_iter().find( |(p, _)| p == ".gitofish.yml" ).expect( ".gitofish.yml" ).1
+}
+
+
+fn nothing_to_sync( f: &Fixture ) -> bool
+{
+	libgitofish::sync( &f.target, &identity() ).expect( "sync" ).committed().is_none()
+}
+
+
+
+/// A mode changed on the server: an exact rule is appended in the server commit, once.
+//
+#[ test ]
+//
+fn mode_change_recorded()
+{
+	let f = root_fixture();
+
+	deploy_first( &f, &[("a.conf", "a"), ("sub/b.conf", "b")] ).expect( "deploy" );
+
+	assert!( nothing_to_sync( &f ), "a tree as declared: no commit" );
+
+	chmod( &f, "a.conf", 0o644 );
+	chmod( &f, "sub"   , 0o755 );
+
+	let rules = rules_after_sync( &f );
+
+	assert_eq!
+	(
+		rules,
+		"permissions:\n  # Recorded by gitofish: changed on the server.\n  \"a.conf\": 0644\n  \"sub\": 0755\n",
+	);
+
+	assert!( nothing_to_sync( &f ), "recorded once" );
+}
+
+
+
+/// The developer removes the recorded line: the next deploy puts the declared mode back, and the tree
+/// agrees with its rules again.
+//
+#[ test ]
+//
+fn recorded_then_reverted()
+{
+	let f   = root_fixture();
+	let yml = "# /etc\npermissions:\n    \"**\": 0644   # most files\n";
+
+	deploy_first( &f, &[(".gitofish.yml", yml), ("a.conf", "a")] ).expect( "deploy" );
+
+	chmod( &f, "a.conf", 0o600 );
+
+	let rules = rules_after_sync( &f );
+
+	assert_eq!
+	(
+		rules,
+		format!( "{yml}\n    # Recorded by gitofish: changed on the server.\n    \"a.conf\": 0600\n" ) ,
+		"indentation and comments kept"                                                                ,
+	);
+
+	let server = f.bare_deploy().expect( "pushed" );
+	let w2     = f.dev_commit( &[server], &[(".gitofish.yml", yml), ("a.conf", "a")] );
+
+	deploy( &f.target, &identity(), server, w2 ).expect( "deploy the revert" );
+
+	assert_eq!( f.mode("a.conf"), 0o644 );
+	f.move_bare(w2);
+	assert!( nothing_to_sync( &f ) );
+}
+
+
+
+/// A file created on the server: committed with its rule when its mode isn't the default.
+//
+#[ test ]
+//
+fn new_file_recorded()
+{
+	let f = root_fixture();
+
+	deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
+
+	f.write( "open.conf", "o" );
+	chmod( &f, "open.conf", 0o644 );
+	f.write( "closed.conf", "c" );
+	chmod( &f, "closed.conf", 0o600 );
+
+	let rules = rules_after_sync( &f );
+
+	assert!( rules.contains("\"open.conf\": 0644"), "{rules}"                            );
+	assert!( !rules.contains( "closed.conf" )     , "the default needs no rule: {rules}" );
+}
+
+
+
+/// A mode a rule can't express fails the sync: setuid, write for others.
+//
+#[ test ]
+//
+fn unexpressible_mode_refused()
+{
+	for mode in [0o4755, 0o666, 0o2644]
+	{
+		let f = root_fixture();
+
+		deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
+		chmod( &f, "a.conf", mode );
+
+		let e = format!( "{:#}", libgitofish::sync( &f.target, &identity() ).expect_err("refused") );
+
+		assert!( e.contains("can't express it"), "{mode:o}: {e}" );
+	}
+}
+
+
+/// A `.gitofish.yml` broken on the server: the changes are committed, nothing is appended, no failure.
+//
+#[ test ]
+//
+fn broken_rules_not_appended()
+{
+	let f = root_fixture();
+
+	deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
+
+	f.write( ".gitofish.yml", "permissions: [\n" );
+	chmod( &f, ".gitofish.yml", 0o600 );
+	chmod( &f, "a.conf"       , 0o644 );
+
+	assert_eq!( rules_after_sync( &f ), "permissions: [\n" );
+}
+
+
+
+/// A group changed on the server, when the test's user is in a second group to change to.
+//
+#[ test ]
+//
+fn group_change_recorded()
+{
+	let Some( other ) = nix::unistd::getgroups().expect( "getgroups" ).into_iter().find( |g| *g != getgid() )
+
+	else
+	{
+		eprintln!( "skipped: the test's user is in one group only" );
+		return;
+	};
+
+
+	let name = Group::from_gid( other ).expect( "getgrgid" ).expect( "group" ).name;
+	let f    = root_fixture();
+
+	deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
+
+	nix::unistd::chown( &f.path( "a.conf" ), None, Some(other) ).expect( "chgrp" );
+
+	let rules = rules_after_sync( &f );
+
+	assert!( rules.contains( &format!( "\"a.conf\": 0600 :{name}" ) ), "{rules}" );
+}

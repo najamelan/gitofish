@@ -67,6 +67,24 @@ Look for the `gitofish:` line above them.
 **`'…': '**' must be a whole path component`**, **`'…': paths are relative to the tree, …`**
 : See [Paths and patterns](permissions.md#changing-the-defaults).
 
+**`'…' in .gitofish.yml: owners can only be set in a tree that belongs to root`**
+: Owners are for the `/etc` repo only. See [In `/etc`](permissions.md#in-etc-owners-too).
+
+**`'…' in .gitofish.yml: no user '…' on this server`**, **`… no group '…' on this server`**
+: A rule names a user or group the server doesn't have. Create it first (with the package that needs
+  it), or fix the name.
+
+**`'…' in .gitofish.yml is not a tracked path`**
+: In `/etc`, a path without wildcards must be a file or folder in the commit. Check for typos.
+
+**`… has submodules: a tree that belongs to root can't have them`**
+: The `/etc` repo can't have submodules.
+
+**`…: mode … was set on the server, and .gitofish.yml can't express it …`**
+: Someone set a mode in `/etc` that a rule can't express (setuid, write for others). Every operation
+  fails until an admin looks at it. See
+  [Owners and modes changed on the server](permissions.md#owners-and-modes-changed-on-the-server).
+
 ## Any operation (push, fetch, clone)
 
 These come from the check before every operation. They need your administrator: they mean the

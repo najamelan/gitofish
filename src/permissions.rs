@@ -40,7 +40,7 @@ use
 
 
 
-use std::{ os::fd::{ AsRawFd, OwnedFd }, os::unix::fs::PermissionsExt };
+use std::{ os::fd::{ AsRawFd, OwnedFd }, os::unix::fs::{ MetadataExt, PermissionsExt } };
 
 
 /// The per-repo settings file, at the root of the superproject.
@@ -159,8 +159,8 @@ impl TreeOwner
 	{
 		match geteuid().is_root()
 		{
-			true  => Self::Root { uid: 0, gid: 0 },
-			false => Self::Content
+			true  => Self::Root { uid: 0, gid: 0 } ,
+			false => Self::Content                 ,
 		}
 	}
 }
@@ -429,6 +429,286 @@ fn parse_mode( text: &str ) -> Result<u32>
 
 
 
+/// In a root tree, record owners and modes changed on the server (spec §7.5): compare every path git
+/// tracks or would track with what `.gitofish.yml` in the tree declares for it, and append an exact rule
+/// for each difference, so that the file says again what is on disk. SYNC then commits the file with
+/// the rest. Returns the paths recorded.
+///
+/// - A `.gitofish.yml` that doesn't parse is left alone, with a warning: failing here would block every
+///   fetch and push, and so the fix. The deploy of a fixed file applies it.
+/// - A mode no rule can express (setuid, write for others, setgid on a file) fails: such a file appearing
+///   in `/etc` must not pass quietly.
+//
+pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Result< Vec<String> >
+{
+	let file = tree.join( FILE );
+
+	let text = match fs::read_to_string( &file )
+	{
+		Ok( text ) => text                                                         ,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => String::new()             ,
+		Err(e) => return Err(e).context( format!( "reading {}", file.display() ) ) ,
+	};
+
+	let parsed = Rules::parse( &text ).and_then( |rules|
+	{
+		let ids = Ids::resolve( &rules, uid, gid )?;
+		Ok( (rules, ids) )
+	});
+
+
+	let (rules, ids) = match parsed
+	{
+		Ok( both ) => both,
+
+		Err(e) =>
+		{
+			warn!
+			(
+				"{}: {e:#}: owners and modes changed on the server are not recorded until it is fixed",
+				file.display(),
+			);
+
+			return Ok( Vec::new() );
+		}
+	};
+
+
+	let mut found   = vec![false; rules.rules.len()];
+	let mut changes = Vec::new();
+
+
+	for path in to_track( repo )?
+	{
+		let Ok( meta ) = fs::symlink_metadata( tree.join( &path ) )
+
+		else
+		{
+			continue;
+		};
+
+
+		let kind = meta.file_type();
+
+		if !kind.is_file() && !kind.is_dir() { continue }
+
+		let segments: Vec<String> = path.split('/').map( String::from ).collect();
+
+		let rule   = rules.mode_of( &segments, &mut found ).map( |(i, _)| &rules.rules[i] );
+		let actual = meta.mode() & 0o7777;
+		let exec   = actual & 0o100 != 0;
+
+		let declared = match ( kind.is_dir(), rule.map( |r| r.mode ) )
+		{
+			( true , m       ) => m.map_or( ROOT_DIR, root_dir_mode )      ,
+			( false, Some(m) ) => m & 0o775                                ,
+			( false, None    ) => ROOT_FILE | if exec { 0o100 } else { 0 } ,
+		};
+
+		let (want_uid, want_gid) = ids.of( rule );
+
+
+		if    declared == actual
+		   && want_uid == meta.uid()
+		   && want_gid == meta.gid()
+		{
+			continue;
+		}
+
+
+		let expressible = match kind.is_dir()
+		{
+			true  => actual & !ALLOWED == 0 && root_dir_mode( actual ) == actual ,
+			false => actual & !0o775 == 0                                        ,
+		};
+
+
+		if !expressible
+		{
+			bail!
+			(
+				"{}: mode {actual:04o} was set on the server, and {FILE} can't express it (setuid, write for others, \
+				 setgid on a file, or a directory its owner can't enter): refusing to record it. Look at it, and set \
+				 a mode a rule can express",
+				tree.join( &path ).display(),
+			);
+		}
+
+
+		changes.push( ( path, rule_text( actual, meta.uid(), meta.gid(), uid, gid ) ) );
+	}
+
+
+	if changes.is_empty()
+	{
+		return Ok( Vec::new() );
+	}
+
+
+	let appended = append_rules( &text, &changes )?;
+
+	// What was appended must read back as rules.
+	//
+	Rules::parse( &appended ).context( "the rules gitofish appended don't parse" )?;
+
+	fs::write( &file, appended ).with_context( || format!( "writing {}", file.display() ) )?;
+
+
+	for (path, rule) in &changes
+	{
+		warn!( "{}: changed on the server, recorded in {FILE}: {rule}", tree.join( path ).display() );
+	}
+
+
+	Ok( changes.into_iter().map( |(p, _)| p ).collect() )
+}
+
+
+
+/// The paths the next commit will track: those of `HEAD`, plus new files git would add, minus deleted
+/// ones, with the directories that hold them. Sorted.
+//
+fn to_track( repo: &Repository ) -> Result< Vec<String> >
+{
+	let mut paths = match repo.head().ok().and_then( |h| h.target() )
+	{
+		Some( head ) => tracked( repo, head )? ,
+		None         => HashSet::new()         ,
+	};
+
+	let mut options = StatusOptions::new();
+
+	options.include_untracked( true ).recurse_untracked_dirs( true ).include_ignored( false );
+
+
+	for entry in repo.statuses( Some( &mut options ) )?.iter()
+	{
+		let Ok( path ) = entry.path()
+
+		else
+		{
+			continue;
+		};
+
+
+		if entry.status().is_wt_deleted()
+		{
+			paths.remove( path );
+			continue;
+		}
+
+
+		if entry.status().is_wt_new()
+		{
+			let mut dir = String::new();
+
+			for component in path.split('/')
+			{
+				if !dir.is_empty() { dir.push('/') }
+
+				dir.push_str( component );
+				paths.insert( dir.clone() );
+			}
+		}
+	}
+
+
+	let mut paths: Vec<String> = paths.into_iter().collect();
+
+	paths.sort();
+	Ok( paths )
+}
+
+
+
+/// The value of a recorded rule: the mode, and the owner and group when they are not the default.
+/// Names when the server has them, numeric ids otherwise.
+//
+fn rule_text( mode: u32, uid: u32, gid: u32, default_uid: u32, default_gid: u32 ) -> String
+{
+	let user  = || User::from_uid( Uid::from_raw(uid) ).ok().flatten().map_or( uid.to_string(), |u| u.name );
+	let group = || Group::from_gid( Gid::from_raw(gid) ).ok().flatten().map_or( gid.to_string(), |g| g.name );
+
+	match (uid == default_uid, gid == default_gid)
+	{
+		( true , true  ) => format!( "{mode:04o}"                        ) ,
+		( true , false ) => format!( "{mode:04o} :{}"  , group()         ) ,
+		( false, true  ) => format!( "{mode:04o} {}"   , user()          ) ,
+		( false, false ) => format!( "{mode:04o} {}:{}", user(), group() ) ,
+	}
+}
+
+
+
+/// `text` with the recorded rules appended under `permissions:`, as exact, double-quoted paths: they come
+/// last, so they win. The rest of the file stays as the developer wrote it.
+//
+fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
+{
+	let mut out = text.to_string();
+
+	let header = out.lines().position( |l| l.split('#').next().unwrap_or_default().trim_end() == "permissions:" );
+
+
+	let Some( header ) = header
+
+	else
+	{
+		if out.lines().any( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
+		{
+			bail!( "{FILE} has no 'permissions:' block to add the rules to" );
+		}
+
+
+		if !out.is_empty() && !out.ends_with( '\n' ) { out.push( '\n' ) }
+
+		out.push_str( "permissions:\n" );
+		return Ok( push_rules( out, "  ", false, changes ) );
+	};
+
+
+	// The indentation of the existing rules, or two spaces.
+	//
+	let indent = out
+
+		.lines()
+		.skip( header + 1 )
+		.find( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
+		.map_or( "  ", |l| &l[..l.len() - l.trim_start().len()] )
+		.to_string();
+
+
+	if indent.is_empty() { bail!( "{FILE}: the 'permissions:' block is not a list of indented rules" ) }
+
+	if !out.ends_with( '\n' ) { out.push( '\n' ) }
+
+	Ok( push_rules( out, &indent, true, changes ) )
+}
+
+
+
+/// `below`: there are rules already, keep a blank line between them and the recorded ones.
+//
+fn push_rules( mut out: String, indent: &str, below: bool, changes: &[(String, String)] ) -> String
+{
+	if below { out.push( '\n' ) }
+
+	out.push_str( &format!( "{indent}# Recorded by gitofish: changed on the server.\n" ) );
+
+
+	for (path, rule) in changes
+	{
+		let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
+
+		out.push_str( &format!( "{indent}\"{key}\": {rule}\n" ) );
+	}
+
+
+	out
+}
+
+
+
 /// `user`, `user:group` or `:group`: names, resolved on the server when the rules are applied.
 //
 fn parse_owner( who: &str ) -> Result<(Option<String>, Option<String>)>
@@ -511,24 +791,38 @@ impl Ids
 			if let Some( name ) = &rule.owner
 				&& !ids.users.contains_key( name )
 			{
-				let user = User::from_name( name )?
+				let uid = match User::from_name( name )?
+				{
+					Some( user ) => user.uid.as_raw(),
 
-					.ok_or_else( || anyhow!( "'{}' in {FILE}: no user '{name}' on this server", rule.key ) )?;
+					// A numeric id: recorded for an owner that has no name (§7.5).
+					//
+					None =>
+					{
+						name.parse().map_err( |_| anyhow!( "'{}' in {FILE}: no user '{name}' on this server", rule.key ) )?
+					}
+				};
 
 
-				ids.users.insert( name.clone(), user.uid.as_raw() );
+				ids.users.insert( name.clone(), uid );
 			}
 
 
 			if let Some( name ) = &rule.group
 				&& !ids.groups.contains_key( name )
 			{
-				let group = Group::from_name( name )?
+				let gid = match Group::from_name( name )?
+				{
+					Some( group ) => group.gid.as_raw(),
 
-					.ok_or_else( || anyhow!( "'{}' in {FILE}: no group '{name}' on this server", rule.key ) )?;
+					None =>
+					{
+						name.parse().map_err( |_| anyhow!( "'{}' in {FILE}: no group '{name}' on this server", rule.key ) )?
+					}
+				};
 
 
-				ids.groups.insert( name.clone(), group.gid.as_raw() );
+				ids.groups.insert( name.clone(), gid );
 			}
 		}
 
@@ -759,9 +1053,9 @@ impl Walk<'_>
 
 		let want = match ( self.ids.is_some(), mode )
 		{
-			( _    , Some(m) ) => m & 0o775,
-			( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 },
-			( true , None    ) => ROOT_FILE | if exec { 0o100 } else { 0 },
+			( _    , Some(m) ) => m & 0o775                                   ,
+			( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 } ,
+			( true , None    ) => ROOT_FILE    | if exec { 0o100 } else { 0 } ,
 		};
 
 

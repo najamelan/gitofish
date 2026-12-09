@@ -6,8 +6,15 @@
 //! 2. In each repo, compare its deploy branch with its gitolite repo's, and push when the tree has
 //!    something the bare repo lacks, force-pushing when they diverged: the deployed files are the truth.
 //
-use crate     :: { import::*, hardening, submodule::{ self, Node }, Identity, Target, REMOTE } ;
-use std::cell :: RefCell ;
+use
+{
+	crate :: { import::*, hardening, permissions::{ self, TreeOwner } } ,
+	crate :: { submodule::{ self, Node }, Identity, Target, REMOTE    } ,
+};
+
+
+
+use std::cell::RefCell;
 
 
 /// The message of server commits. The commit itself lists the files.
@@ -128,6 +135,7 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 
 
 	hardening::remove_stale_git_locks( &target.git_dir )?;
+	record_owner_changes( target )?;
 
 	let nodes     = submodule::walk( target.open()?, &target.name )?;
 	let committed = commit_all( &nodes, &target.branch, identity )?;
@@ -153,7 +161,21 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 
 
 /// SYNC step 2 in each repo, deepest first. Returns the server commit of each repo, in the same order.
+/// In a tree owned by root, record owners and modes changed on the server in `.gitofish.yml` (spec
+/// §7.5), before the commit that will include them.
 //
+pub(crate) fn record_owner_changes( target: &Target ) -> Result<()>
+{
+	if let TreeOwner::Root { uid, gid } = target.owner
+	{
+		permissions::record_changes( &target.open()?, &target.tree, uid, gid )?;
+	}
+
+
+	Ok(())
+}
+
+
 pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity ) -> Result<Vec< Option<Oid> >>
 {
 	nodes.iter().map( |node| commit_changes( node, branch, identity ) ).collect()

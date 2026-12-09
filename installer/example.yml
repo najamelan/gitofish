@@ -63,6 +63,11 @@ content:
   # hosting_home: /home/gitcontent
   # file_owner:   content           # owns the trees and git dirs; also its fixed gitolite name
 
+  # The deploy branch of repos that don't name one, also for repos added later in gitolite-admin.
+  # Default: deploy.
+  #
+  # branch: deploy
+
   # The author of server commits. Default: the file owner, <file owner>@<host name>.
   #
   # identity:
@@ -84,7 +89,7 @@ content:
     - name:          website
       runtime_group: www-data          # required: the group of the user that runs the code
 
-      # Default: <paths.trees>/<name>, <paths.git_dirs>/<name>.git, deploy, false.
+      # Default: <paths.trees>/<name>, <paths.git_dirs>/<name>.git, content.branch, false.
       #
       # tree:           /srv/gitofish/website
       # git_dir:        /var/lib/gitofish/website.git

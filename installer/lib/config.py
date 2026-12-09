@@ -155,12 +155,26 @@ def convert( path ):
 	return out
 
 
+def branch_name( branch, where ):
+	"""A branch name gitofish accepts: no option-like or path-escaping names."""
+
+	if not re.match( r"^[A-Za-z0-9][A-Za-z0-9._/-]*$", branch ) or ".." in branch or branch.endswith( ( "/", ".lock" ) ):
+		fail( f"{where}: '{branch}' is not a valid branch name" )
+
+	return branch
+
+
 def convert_content( c, out, allow, local_file ):
 
 	r = {}
 	r["hosting_user"] = name   ( get( c, "hosting_user", "gitcontent"      , str, "content" ), "content.hosting_user" )
 	r["hosting_home"] = abspath( get( c, "hosting_home", "/home/gitcontent", str, "content" ), "content.hosting_home" )
 	r["file_owner"  ] = name   ( get( c, "file_owner"  , "content"         , str, "content" ), "content.file_owner"   )
+
+	# The instance's default deploy branch (Q66): the default of each repo's branch, git's
+	# init.defaultBranch for the hosting user, and the binary's default.
+	#
+	r["branch"] = branch_name( get( c, "branch", "deploy", str, "content" ), "content.branch" )
 
 	# The identity of server commits (B2). The email defaults to <file owner>@<host name>,
 	# which needs the host name: left empty here, the server fills it in.
@@ -228,10 +242,7 @@ def convert_content( c, out, allow, local_file ):
 			fail( f"{where}.name: '{n}' is used twice" )
 
 		deploy = get( repo, "deploy", True, bool, where )
-		branch = get( repo, "branch", "deploy", str, where )
-
-		if not re.match( r"^[A-Za-z0-9][A-Za-z0-9._/-]*$", branch ) or ".." in branch:
-			fail( f"{where}.branch: '{branch}' is not a valid branch name" )
+		branch = branch_name( get( repo, "branch", r["branch"], str, where ), f"{where}.branch" )
 
 		tree = git_dir = group = ""
 		remove = "false"

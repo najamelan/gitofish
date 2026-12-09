@@ -1,8 +1,12 @@
 #!/usr/bin/fish --no-config
 #
 # gitolite POST_COMPILE trigger (spec §5.4): runs after every change of gitolite.conf, as the hosting
-# user. Makes the file owner a member of the runtime group of every repo, through the root helper
-# join-runtime-group, so that the group is there before the first push to a new repo.
+# user, for every repo:
+#
+# - Points HEAD at the repo's GTF_BRANCH, when it names one (Q66). Repos without it start on the
+#   instance's default branch, through the hosting user's init.defaultBranch.
+# - Makes the file owner a member of the repo's runtime group, through the root helper
+#   join-runtime-group, so that the group is there before the first push to a new repo.
 #
 # Why here and not in the first deploy: a process doesn't gain a group it is added to, only processes
 # started after it. The first deploy could not give the new tree to the group it just joined.
@@ -19,6 +23,15 @@ cd /
 set --local members ( id --groups --name @FILE_OWNER@ | string split ' ' )
 
 for repo in ( $GL_BINDIR/gitolite list-phy-repos )
+
+	set --local branch ( $GL_BINDIR/gitolite git-config $repo gitolite-options.ENV.GTF_BRANCH 2> /dev/null )
+
+	if test -n "$branch"; and git check-ref-format --branch "$branch" > /dev/null 2>&1
+		set --local dir $GL_REPO_BASE/$repo.git
+		test ( git -C $dir symbolic-ref HEAD 2> /dev/null ) = refs/heads/$branch
+		or git -C $dir symbolic-ref HEAD refs/heads/$branch
+		or echo "gitofish: could not point HEAD of '$repo' at '$branch'" >&2
+	end
 
 	set --local group ( $GL_BINDIR/gitolite git-config $repo gitolite-options.ENV.GTF_RUNTIME_GROUP 2> /dev/null )
 	or continue

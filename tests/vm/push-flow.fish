@@ -26,6 +26,7 @@ test -z "$binary"; or test -f "$binary"; or begin; echo "usage: push-flow.fish [
 function root; $ssh default sudo $argv; end
 function as_content; $ssh default "cd / && sudo -u content $argv"; end
 function as_www; $ssh default "cd / && sudo -u www-data $argv"; end
+function head_of; $ssh default "cd / && sudo -u gitcontent git --git-dir=/home/gitcontent/repositories/$argv[1].git symbolic-ref HEAD"; end
 
 function dev
 	env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=$work/tpl \
@@ -185,6 +186,7 @@ add_repo blog web-blog
 dev -C $work/admin commit -qam "add blog"
 ok  "push gitolite-admin" dev -C $work/admin push -q origin HEAD
 ok  "content is in web-blog before the first push" string match --quiet '*web-blog*' -- ( root id --groups --name content )
+eq  "blog starts on deploy, the default branch (Q66)" ( head_of blog ) refs/heads/deploy
 dev init -q -b deploy $work/blog
 echo hi > $work/blog/index.html; dev -C $work/blog add .; dev -C $work/blog commit -qm blog1
 ok  "first push to blog" dev -C $work/blog push -q git:blog deploy
@@ -193,8 +195,10 @@ eq  "the tree belongs to web-blog" ( root stat --format="'%a %U:%G'" /srv/gitofi
 echo "== GTF_REMOVE_DOT_GIT with a submodule: no .git anywhere in the tree, and everything still works"
 add_repo widgets ""
 add_repo hidden web-blog "    option  ENV.GTF_REMOVE_DOT_GIT = true"
-dev -C $work/admin commit -qam "add hidden and widgets"
+add_repo live web-blog "    option  ENV.GTF_BRANCH = live"
+dev -C $work/admin commit -qam "add hidden, widgets and live"
 ok  "push gitolite-admin" dev -C $work/admin push -q origin HEAD
+eq  "a repo with GTF_BRANCH starts on it (Q66)" ( head_of live ) refs/heads/live
 dev init -q -b deploy $work/widgets
 echo 'w1' > $work/widgets/w.js; dev -C $work/widgets add .; dev -C $work/widgets commit -qm w1
 ok  "push widgets" dev -C $work/widgets push -q git:widgets deploy
@@ -220,12 +224,22 @@ eq  "tree h2" ( root cat $H/index.html ) h2
 eq  "the server change kept" ( root cat $H/widgets/w.js ) hacked
 nok "still no .git in the submodule" root test -e $H/widgets/.git
 
+echo "== a repo is checked out in one place only (Q65)"
+dev -C $work/blog remote add origin git:blog
+ok  "add css, website's submodule, to blog too" dev -C $work/blog submodule add -q -b deploy ../css css
+dev -C $work/blog commit -qm "css as well"
+set --local out ( dev -C $work/blog push origin deploy 2>&1 )
+ok  "the push is rejected" test $status -ne 0
+ok  "saying where css is checked out" string match --quiet '*css*checked out at*website/css*' -- $out
+nok "blog has no css" root test -e /srv/gitofish/blog/css/style.css
+
 echo "== a runtime group that is never allowed"
 add_repo evil sudo
 dev -C $work/admin commit -qam "add evil"
 set --local out ( dev -C $work/admin push origin HEAD 2>&1 )
 ok  "the admin push still lands" test $status -eq 0
 ok  "and says the group is refused" string match --quiet '*could not join*sudo*evil*' -- $out
+nok "without git's default branch hint" string match --quiet '*initial branch*' -- $out
 nok "content is not in sudo" string match --quiet '* sudo *' -- " "( root id --groups --name content )" "
 ok  "the SSH keys still work after the refusal" dev ls-remote git:blog
 

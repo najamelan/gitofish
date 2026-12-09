@@ -314,6 +314,11 @@ function step_content_users
 
 	chmod 0700 $gtf_hosting_home                                                       ; or die "chmod $gtf_hosting_home"
 
+	# Repos the admin adds later in gitolite-admin start with HEAD on the instance's deploy branch
+	# (Q66). It also keeps git's hint about the default branch name out of every such push.
+	#
+	as_user $gtf_hosting_user git config --global init.defaultBranch $gtf_branch       ; or die "init.defaultBranch"
+
 
 	# The file owner never logs in (T5), has no home, no ssh key (T6) and no .gitconfig (T8). It is
 	# in the runtime groups of the repos so that it can give trees to them (spec §5.4).
@@ -515,6 +520,10 @@ function step_server_config
 		"hosting_user: $gtf_hosting_user" \
 		"file_owner:   $gtf_file_owner" \
 		"git_dirs:     $gtf_path_git_dirs" \
+		"" \
+		"# The deploy branch of repos without GTF_BRANCH (Q66)." \
+		"#" \
+		"branch: \"$gtf_branch\"" \
 		"" \
 		"# The author of server commits (B2)." \
 		"#" \

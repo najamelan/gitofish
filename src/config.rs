@@ -41,6 +41,12 @@ pub struct ServerConfig
 	//
 	pub git_dirs: PathBuf,
 
+	/// The deploy branch of repos without `GTF_BRANCH` (Q66). Default: `deploy`.
+	//
+	#[ serde( default = "default_branch" ) ]
+	//
+	pub branch: String,
+
 	/// The author and committer of server commits (spec §2.2 SYNC).
 	//
 	pub identity: Identity,
@@ -62,6 +68,12 @@ pub struct Identity
 	/// Email of the author and committer.
 	//
 	pub email: String,
+}
+
+
+fn default_branch() -> String
+{
+	"deploy".into()
 }
 
 

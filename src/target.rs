@@ -56,12 +56,6 @@ pub struct Target
 
 impl Target
 {
-	/// The default deploy branch (spec §2.1 P1).
-	//
-	pub const DEFAULT_BRANCH: &str = "deploy";
-
-
-
 	/// Build a target from the trigger's arguments. Empty values mean: not set in gitolite.
 	//
 	pub fn from_args( args: &crate::RepoArgs, config: &ServerConfig ) -> Result<Self>
@@ -74,10 +68,12 @@ impl Target
 			p  => PathBuf::from(p)                                       ,
 		};
 
+		// Without GTF_BRANCH: the instance's default branch (Q66).
+		//
 		let branch = match args.branch.as_str()
 		{
-			"" => Self::DEFAULT_BRANCH .to_string() ,
-			b  => b                    .to_string() ,
+			"" => config.branch.clone() ,
+			b  => b.to_string()         ,
 		};
 
 		let target = Self

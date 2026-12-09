@@ -2,8 +2,9 @@
 #
 # Runs the book's tutorial (book/src/tutorial.md) on a fresh `provisioned` VM, as written, then the
 # examples of the gitolite-admin chapter (admins/adding-a-repo.md: a developer, a site, a submodule
-# repo, used as the submodules chapter says): the code blocks are read from the markdown and
-# executed, so the book and this test can't drift apart.
+# repo, used as the submodules chapter says), and those of the etc chapter (admins/etc.md: its `etc`
+# section in the tutorial's server.yml, the clone, a first change): the code blocks are read from the
+# markdown and executed, so the book and this test can't drift apart.
 #
 #   ci/vm.fish test-tutorial      (builds the static binary, restores `provisioned`, runs this)
 #
@@ -117,6 +118,12 @@ expect_block $admin_book 8 'repo css'
 expect_block $subs_book  1 'git submodule add -b deploy ../css css'
 expect_block $subs_book  2 'cd css'
 
+set --global etc_book $repo/book/src/admins/etc.md
+
+expect_block $etc_book 1 'etc:'
+expect_block $etc_book 4 'umask 077'
+expect_block $etc_book 5 'cd server-etc'
+
 # The one command the chapter gives inline, in the text of a list item.
 #
 set --global groupadd ( string match --regex --groups-only '`(sudo groupadd --system web-blog)`' < $admin_book )
@@ -169,7 +176,9 @@ ok    "www-data exists" root getent group www-data
 
 echo "== step 3: the configuration"
 
-block 5 > $work/server.yml
+# With the etc chapter's section: it must be there at the first install.
+#
+begin; block 5; echo; block_of $etc_book 1; end > $work/server.yml
 
 
 echo "== step 4: install"
@@ -341,10 +350,29 @@ ok    "a change in the submodule, deployed as the chapter says" here $work/websi
 has   "the new version is served" ( $vagrant curl --silent http://localhost/css/style.css | string collect --allow-empty ) "color: blue"
 
 
+
+# ---- /etc in git (book/src/admins/etc.md) ------------------------------------------------------
+
+echo "== /etc in git"
+
+set out ( here $work 'ssh gitetc@server.example.org info' 2>&1 )
+has   "alice may write etc"            "$out" ( printf ' R W\tetc' )
+
+ok    "clone /etc, as the chapter says" here $work ( block_of $etc_book 4 )
+eq    "into a folder only alice reads" ( stat --format %a $work/server-etc ) 700
+ok    "it has shadow"                  test -f $work/server-etc/shadow
+
+ok    "a first change, pushed"         here $work ( block_of $etc_book 5 )
+
+set --local motd ( string match --regex --groups-only '^echo "(.*)" > motd$' ( block_of $etc_book 5 ) )
+eq    "the new motd is live"           ( root cat /etc/motd )                    "$motd"
+eq    "with its owner and mode"        ( root stat --format %U:%G:%a /etc/motd ) "root:root:644"
+
+
 rm -rf $work
 echo
 if test $failures -eq 0
-	set_color --bold green; echo "The tutorial and the gitolite-admin examples work as written."; set_color normal
+	set_color --bold green; echo "The tutorial, the gitolite-admin examples and the etc chapter work as written."; set_color normal
 else
 	set_color --bold red; echo "$failures tutorial check(s) failed."; set_color normal
 end

@@ -6,7 +6,8 @@
 #        ci/vm.fish installed      # make sure the VM runs in the `installed` state (gitofish installed)
 #        ci/vm.fish test-install   # `installed`, then run the install checks (tests/vm/install-checks.fish)
 #        ci/vm.fish test-push      # build the static binary, `installed`, then run tests/vm/push-flow.fish
-#        ci/vm.fish test-e2e       # build the static binary, install it on a fresh VM, run all VM tests
+#        ci/vm.fish test-e2e       # build the static binary, install it on a fresh VM, run all VM tests,
+#                                  # then the etc module's (test-etc)
 #        ci/vm.fish test-tutorial  # build the static binary, `provisioned`, run the book's tutorial
 #        ci/vm.fish test-etc       # build the static binary, the etc module from `provisioned`, twice
 #        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
@@ -191,6 +192,14 @@ function e2e --argument-names repo
 	install_with $repo $config                         ; or return 1
 	$repo/tests/vm/install-checks.fish --binary        ; or return 1
 	$repo/tests/vm/push-flow.fish
+	set --local failures $status
+
+	# Each from `provisioned` again: the content tests above leave their installation behind.
+	#
+	etc_tests $repo
+	set failures ( math $failures + $status )
+
+	return $failures
 
 end
 

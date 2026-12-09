@@ -183,3 +183,4 @@ The server has your version again, and the history shows what happened.
 - A site that writes files (uploads, caches): [Permissions](developers/permissions.md#uploads).
 - Another site, or another developer: [Repos and developers](admins/adding-a-repo.md).
 - Shared code: [Submodules](developers/submodules.md).
+- The server's `/etc` in git as well: [/etc in git](admins/etc.md). Decide before you install.

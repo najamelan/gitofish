@@ -99,7 +99,8 @@ that puts them there.
 - **Release check:** `ci/vm.fish test-e2e` builds the static binary, restores `provisioned`,
   runs the installer with `binary:` set (the test configuration, written to `vm/.state`), then
   the install checks with `--binary` (the real binary instead of the placeholder) and the push
-  flow, with nothing installed by hand. No snapshot is taken.
+  flow, with nothing installed by hand. Then the etc module's tests (`test-etc`, below). No snapshot
+  is taken.
 - **The book's tutorial:** `ci/vm.fish test-tutorial` builds the static binary, restores
   `provisioned`, and runs `tests/vm/tutorial.fish`. It executes the code blocks of
   `book/src/tutorial.md` themselves, read from the markdown, against the VM playing
@@ -107,8 +108,10 @@ that puts them there.
   nginx, the installer, the first push, the page served, a server change rejected, fetched and
   merged. Then, on the same server, the examples of the gitolite-admin chapter: the clone and
   its `gitolite.conf` compared with the book, a second developer and his rights, a site with its
-  own runtime group, a repo used as a submodule through the submodules chapter's commands. A
-  change to these chapters that breaks them fails this test. No snapshot is taken.
+  own runtime group, a repo used as a submodule through the submodules chapter's commands. The
+  installation has the etc chapter's `etc` section too: at the end, its clone (only alice can read
+  it) and its first change (`motd`, live with its mode). A change to these chapters that breaks them
+  fails this test. No snapshot is taken.
 - **The etc module:** `ci/vm.fish test-etc` builds the static binary and runs `tests/vm/etc.fish`
   twice from `provisioned`: on a plain `/etc`, and on one etckeeper manages (the installer must
   stop without `remove_etckeeper`, and keep the history with it). Then: the adoption (gitfile, git

@@ -9,8 +9,9 @@ package install, come back to you as commits.
 
 ## Installing it
 
-Add an `etc` section to the [installer configuration](../reference/installer-configuration.md). It
-needs the gitofish binary (`binary:`):
+Add an `etc` section to the [installer configuration](../reference/installer-configuration.md)
+**before you install**: the installer can't run a second time on the same server yet. It needs the
+gitofish binary (`binary:`). With the tutorial's `server.yml`, that is:
 
 ```yaml
 etc:
@@ -76,7 +77,17 @@ umask 077
 git clone --origin live gitetc@server.example.org:etc server-etc
 ```
 
-Then work as with a site: change, commit, `git push live deploy`. See
+Then work as with a site: change, commit, `git push live deploy`:
+
+```bash
+cd server-etc
+echo "This is server.example.org. Its /etc is in git: clone gitetc@server.example.org:etc" > motd
+git add motd
+git commit --quiet -m "motd: say where /etc lives"
+git push live deploy
+```
+
+The new `motd` is live when the push returns, with the owner and mode its rule says. See
 [Permissions](../developers/permissions.md#in-etc-owners-too) for owners and modes: a new file
 without a rule is `0600 root:root`.
 

@@ -96,8 +96,7 @@ step refuses to overwrite what it would create (re-running is not supported, Q21
 4. **gitofish files** (§5.4 for owners and modes): the binary (or, without one, a placeholder
    that refuses every operation: fail closed, P6), `remote`, `join-runtime-group`, gitolite's
    `LOCAL_CODE` (`hooks/common/reference-transaction`, `triggers/gitofish-pre-git` and
-   `gitofish-post-git`), `/etc/gitofish/` with the runtime group allowlist and an empty
-   `permissions/`. The files are templates in `installer/files/`; the installer fills in their
+   `gitofish-post-git`), `/etc/gitofish/` with the runtime group allowlist. The files are templates in `installer/files/`; the installer fills in their
    `@PLACEHOLDERS@` (paths, user names) and refuses to install one with a placeholder left.
    **No log file and no log group:** gitofish logs to the journal (T2).
 5. **Content module, users:**

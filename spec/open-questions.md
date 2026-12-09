@@ -73,6 +73,12 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q64 → FIX-PERMISSIONS.** Permissions are declared by the developer in `.gitofish.yml` in
+  the repo and applied by gitofish as the file owner, without root. They change with the code
+  that needs them, and pushing to the repo gives no root access. Not etckeeper's way of
+  snapshotting the server's modes: git can't carry modes from the developer's machine, so
+  there is nothing on the server to snapshot that gitofish didn't set itself. Replaces T10's
+  root-owned permission scripts and their sudo rule.
 - **Q63 → §6.** `core.fileMode` stays `true`: a changed executable bit on the server is a
   change like any other. If the server's permissions differ from what the developer committed,
   the developer gets a server commit once; after merging it, both sides agree.
@@ -106,7 +112,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q26 → CREATE 3.** All `.git` gitfiles are removed; gitofish passes the repo explicitly.
 - **Q5b → CREATE 1.** An empty pre-existing directory is allowed.
 - **Q12 → SYNC 2.** The commit message stays; the commit already lists the files.
-- **Q39 → FIX-PERMISSIONS.** Permissions, including upload directories, are the root-owned
+- **Q39 → FIX-PERMISSIONS (superseded by Q64).** Permissions, including upload directories, are the root-owned
   script's job.
 - **Q40 → P8.** A failed checkout fails the push: the deploy happens before the ref update.
 - **Q38 → §5.1.** The tightest permissions that work: in practice `r` on PHP files and `x` on

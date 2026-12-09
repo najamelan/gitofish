@@ -121,21 +121,55 @@ its submodules to `old`** and fails the push (P8, X-15). The restore uses step 2
 submodules the failed deploy added are removed, those it removed come back from gitolite. On the first push there is no `old`:
 the failed tree is left as it is, and the push fails.
 
-**FIX-PERMISSIONS(repo).** Restores ownership and modes that git does not track:
-`etckeeper init` for etc (later), otherwise the admin's script `/etc/gitofish/permissions/<repo>`
-(T10), when it exists. gitofish does not know about permissions itself. The root-owned script
-is responsible for all of them, including the upload directories that the runtime user may
-write but must not execute.
-- It runs after every change to the tree: after DEPLOY's steps 1–3 (and CREATE), and after the
-  restore of `old`, so `old` gets its permissions back too.
-- As root through `sudo -n`, never waiting for a password; **without arguments** and with the
-  environment cleared (only a fixed `PATH`), from `/`. The sudoers rule allows exactly
-  `<script> ""`.
-- Its stdout and stderr go to gitofish's stderr, which reaches the developer's push output;
-  never stdout, which is the git protocol stream in a gitolite trigger.
-- A script that fails fails the deploy: the tree is restored to `old` (P8), and the script runs
-  again for `old`.
-- Without a script there is nothing to do: with T3's defaults it is often not needed.
+**FIX-PERMISSIONS(repo, commit).** Sets the modes that git does not carry from the developer's
+machine to the server (Q64). The developer declares them in `.gitofish.yml` at the root of the
+superproject; gitofish applies them itself, **as the file owner, without root**: every file
+belongs to the file owner and the runtime group (T3), so changing modes needs no other rights.
+The file is data that gitofish parses, never code that it runs. (etc, later: `etckeeper init`.)
+
+```yaml
+# .gitofish.yml
+permissions:
+  uploads    : "2770"   # the runtime group may write here
+  config.php : "0600"   # not even the runtime group may read it
+  "**/*.sh"  : "0750"
+```
+
+- **Read from the commit**, not from the tree: the file of `new` after a deploy, of `old` after
+  the restore. The runtime user may write to parts of the tree, and must not be able to change
+  the rules. No file, or no `permissions` key: only the defaults apply.
+- **Unknown keys are an error,** as in the server configuration: a typo must not be ignored.
+  The file is reserved for gitofish's per-repo settings.
+- **Keys are paths or patterns,** relative to the root of the tree, with `/` between
+  directories, never absolute and never with `..`. They may reach into submodules; a
+  submodule's own `.gitofish.yml` is ignored. Patterns: `*` and `?` match within one path
+  component, `**` matches any number of components, including none.
+  - A key without `*` or `?` names one path, which **must exist** and must not be a symlink:
+    a typo fails the deploy instead of being ignored.
+  - A pattern may match nothing.
+- **Modes are quoted octal strings** (`"2770"`). An unquoted `2770` is an error: YAML reads
+  it as the decimal number 2770.
+- **Allowed bits:** read, write and execute for the owner and the group; read and execute for
+  others; the setgid bit and sticky bit on directories. Never setuid, never setgid on a file,
+  never write for others. Directories always get setgid, so that new files keep the runtime
+  group (T3), even if the rule leaves it out.
+- **Every path the file owner owns gets a mode,** every time, so that removing a rule takes
+  effect: the mode of the **last** rule that matches it, otherwise the default:
+  - directories `2750`;
+  - files `0640`, or `0750` when the owner's execute bit is set (git's executable bit).
+
+  Paths owned by another user, like files the runtime user uploaded, are left alone: the file
+  owner cannot change them, and they are the runtime user's.
+- The walk covers the whole tree, tracked or not, submodules included. It skips `.git`
+  entries and **never follows symlinks**: every path is opened relative to its parent
+  directory with `O_NOFOLLOW` and changed through that handle (`fchmod`), so that the runtime
+  user cannot redirect a change by swapping a path for a symlink during the walk. Only
+  regular files and directories are changed.
+- A rule that sets the execute bit differently from what the developer committed makes a
+  server commit (Q63): the developer merges it once, and the two then agree.
+- It runs after every change to the tree: after DEPLOY's steps 1–3 (and CREATE), and after
+  the restore of `old`. Any error (invalid file, missing path, a mode it can't set) fails the
+  deploy: the tree is restored to `old`, with `old`'s permissions.
 
 ## 2.3 Scenarios
 

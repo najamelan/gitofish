@@ -14,7 +14,7 @@
     still work.
   - It can write only to declared writable paths, such as a WordPress upload directory.
     These are **not tracked** by git (they are ignored), and nothing in them may be
-    executable, including as PHP. This is done by the root-owned permissions script (FIX-PERMISSIONS), not by gitofish.
+    executable, including as PHP. This is done by FIX-PERMISSIONS, from the repo's `.gitofish.yml` (Q64).
 - Refinement of who owns the git dir (Q9) is deferred until the flow is settled.
 
 ## 5.2 What the fish version does (content module)
@@ -68,7 +68,7 @@ here. T9 is accepted in a reduced form: one file owner for now.
     files `0640`. gitofish runs git with umask `0027`, so every checkout is right
     immediately.
 
-  The permissions script then only handles exceptions (upload dirs, executable bits). This
+  `.gitofish.yml` (FIX-PERMISSIONS) then only declares exceptions (upload dirs, secrets). This
   needs the runtime group per repo as a new option. The option is called `GTF_RUNTIME_GROUP`.
 - **T4: The tree inside a `0700` home.** On Debian 13, the runtime user cannot reach
   `/home/content/webroot` at all. **Proposal:** trees live outside the file owner's home,
@@ -103,11 +103,9 @@ here. T9 is accepted in a reduced form: one file owner for now.
   user per site. **Decision:** for now there is a single file owner for all repos of
   the content instance (`content`). Making it configurable per repo comes later. The layout
   below is chosen so that this does not need a redesign.
-- **T10: Where the permissions script comes from without the etc module.** Phase 1 has no
-  `scripts` repo. **Proposal:** the permissions script is a root-owned file that the admin
-  installs, for example `/etc/gitofish/permissions/<repo>`, `root:root 0700`. The sudoers
-  rule allows exactly that path with no arguments, as in fish. With T3, it is often not
-  needed at all.
+- **T10: Where the permissions script comes from without the etc module.** **Superseded by
+  Q64:** there is no permissions script. The repo's `.gitofish.yml` declares modes, and
+  gitofish applies them as the file owner. No sudo rule, nothing in `/etc/gitofish/permissions`.
 - **T11: The installer leaves `chmod --recursive 0750` on the gitolite bin symlink.** This
   changes the *target* (`gitolite`) only; harmless. Kept, only noted.
 
@@ -157,7 +155,6 @@ because every gitofish run starts a fresh `sudo -u content`.
 | `/usr/local/lib/gitofish/gitofish` (the binary) | `root:gitofish` | `0750` | installer |
 | `/usr/local/lib/gitofish/gitolite/` (triggers, hooks) | `root:gitolite` | `0750` | installer |
 | `/etc/sudoers.d/gitofish` | `root:root` | `0440` | installer, checked with `visudo -c` first |
-| `/etc/gitofish/permissions/<repo>` (optional) | `root:root` | `0700` | the admin |
 | bare repos under `~gitcontent/repositories/` | `gitcontent` | `0700`/`0600` | gitolite (`UMASK 0077`) |
 | `/var/lib/gitofish/` | `content:content` | `0700` | installer |
 | git dir `/var/lib/gitofish/<repo>.git` (default `GTF_GITDIR`) | `content:content` | dirs `0750`, files `0640` | CREATE |
@@ -169,8 +166,8 @@ because every gitofish run starts a fresh `sudo -u content`.
   group> 0640`.
 - The git dir gets the same umask. Its group is `content`'s private group, so in practice
   only `content` can read it.
-- Upload directories and other exceptions are set by `/etc/gitofish/permissions/<repo>`,
-  run as root (FIX-PERMISSIONS).
+- Upload directories and other exceptions are declared in the repo's `.gitofish.yml` and set
+  by gitofish as the file owner (FIX-PERMISSIONS, Q64).
 
 **sudoers** (`/etc/sudoers.d/gitofish`); paths assume the defaults:
 
@@ -187,10 +184,6 @@ content    ALL = (gitcontent) NOPASSWD: /usr/local/lib/gitolite/src/gitolite-she
 # Join a runtime group (only groups allowed by the configuration), takes the repo name.
 #
 content    ALL = (root) NOPASSWD: /usr/local/lib/gitofish/join-runtime-group *
-
-# Per repo permission scripts, no arguments (T10).
-#
-content    ALL = (root) NOPASSWD: /etc/gitofish/permissions/* ""
 ```
 
 **Logging:** to the system journal with the identifier `gitofish` (T2). There is no log file
@@ -216,7 +209,5 @@ through sudo.
 
 ## 5.5 Checked in the VM
 
-T3, T4 and T6 were verified on 2026-12-08 (§91.1). T10 was verified on 2026-12-09 in the push
-flow test (§4.4): the file owner runs `/etc/gitofish/permissions/<repo>` through `sudo -n` as
-root, without arguments. `GTF_REMOVE_DOT_GIT` together with submodules is covered by the L2
+T3, T4 and T6 were verified on 2026-12-08 (§91.1). `GTF_REMOVE_DOT_GIT` together with submodules is covered by the L2
 tests (`tests/dot_git.rs`), not yet in the VM. Not checked yet: the `join-runtime-group` helper.

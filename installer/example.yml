@@ -122,6 +122,15 @@ content:
 #   #
 #   # remove_etckeeper: false
 #
+#   # Paths, relative to /etc, to remove from every commit of an existing history (etckeeper's, or
+#   # /etc/.git) when adopting it, and to add to /etc/.gitignore. Hashes change, which costs nothing
+#   # before anyone clones. The installer warns if that history holds private keys. Default: none,
+#   # the history is kept as it is.
+#   #
+#   # scrub_history:
+#   #   - ssh/ssh_host_*_key
+#   #   - ssl/private/
+#
 #   # The author of server commits. Default: root, root@<host name>.
 #   #
 #   # identity:

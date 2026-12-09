@@ -51,7 +51,20 @@ Without it, the installer stops before changing anything, and says so.
 
 **The history keeps what etckeeper committed,** private keys included: etckeeper commits everything.
 The adoption commit removes them from the repo, but every clone still gets them in the older commits.
-If that matters for your server, generate new host keys after the installation.
+The installer warns when it finds them. To remove paths from every commit of that history, list them:
+
+```yaml
+etc:
+  remove_etckeeper: true
+  scrub_history:
+    - ssh/ssh_host_*_key
+    - ssl/private/
+```
+
+The installer rewrites the history before anyone clones it, and adds the paths to `/etc/.gitignore`.
+Without it, the keys are in every clone: anyone who can clone `etc` is a server admin who can read them
+anyway, but each clone is a copy off the server. To deal with that after the installation, don't rewrite
+the history: generate new host keys, and the old ones are worthless.
 
 ## Working with `/etc`
 

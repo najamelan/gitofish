@@ -626,6 +626,24 @@ function step_etc_checks
 	test -f /etc/.git; and die "/etc/.git is a file: /etc is in a git repo elsewhere already, adopt it by hand"
 
 
+	# Private keys in the history to keep (Q73): the admin decides, the installer only says so.
+	#
+	if test -d /etc/.git; and command --query git; and not set --query gtf_etc_scrub_history[1]
+
+		set --local keys ( git --git-dir=/etc/.git log --all --format= --name-only -- $etc_ignore_keys[2..] 2>/dev/null | sort --unique )
+
+		if set --query keys[1]
+			set_color --bold yellow
+			echo "warning: the history of /etc/.git holds private keys, and will be in every clone of the etc repo:"
+			printf '  %s\n' $keys
+			echo "To remove them from every commit at adoption, add to the etc section of the configuration:"
+			echo "  scrub_history:"
+			printf '    - %s\n' $etc_ignore_keys[2..]
+			set_color normal
+		end
+	end
+
+
 	# etckeeper commits /etc with the git command line, outside gitofish's lock (spec §7.10): it goes,
 	# with the admin's approval only. Its history is kept.
 	#
@@ -811,6 +829,43 @@ set --global etc_ignore_keys \
 	"ssl/private/"
 
 
+# Remove etc.scrub_history from every commit of the history to adopt (§7.6, Q73), then the objects that
+# held them. For filter-branch the repo is bare while it runs (it ignores `git -c`): it leaves /etc
+# alone.
+#
+function scrub_history
+
+	set --local git   git --git-dir=$etc_git
+	set --local paths
+
+	for path in $gtf_etc_scrub_history
+		set --append paths "'$path'"
+	end
+
+	echo "Removing from every commit of the history: $gtf_etc_scrub_history"
+
+	$git config core.bare true                                                  ; or die "git config core.bare"
+
+	env FILTER_BRANCH_SQUELCH_WARNING=1 $git filter-branch --force --prune-empty --tag-name-filter cat -d $etc_git/filter-branch \
+		--index-filter "git rm -r --cached --ignore-unmatch --quiet -- $paths" -- --all > /dev/null
+	set --local result $status
+
+	$git config core.bare false                                                 ; or die "git config core.bare"
+	test $result -eq 0; or die "git filter-branch: scrubbing the history of $etc_git"
+
+	for ref in ( $git for-each-ref --format='%(refname)' refs/original/ )
+		$git update-ref -d $ref                                                  ; or die "deleting $ref"
+	end
+
+	$git reflog expire --expire=now --all                                       ; or die "git reflog expire"
+	$git gc --prune=now --quiet                                                 ; or die "git gc"
+
+	set --local left ( $git log --all --format= --name-only -- $gtf_etc_scrub_history | sort --unique )
+	set --query left[1]; and die "still in the history after scrubbing: $left"
+
+end
+
+
 function step_etc_adopt
 
 	title "Etc module: adopting /etc"
@@ -853,7 +908,15 @@ function step_etc_adopt
 		printf '\n%s\n' ( string join \n $etc_ignore_keys ) >> $ignore           ; or die "writing $ignore"
 	end
 
+	# What the admin had removed from the history stays out of it from now on.
+	#
+	for path in $gtf_etc_scrub_history
+		contains -- $path ( cat $ignore ); or echo $path >> $ignore             ; or die "writing $ignore"
+	end
+
 	chmod 0644 $ignore
+
+	test -d $etc_git; and set --query gtf_etc_scrub_history[1]; and scrub_history
 
 
 	# The apt hooks (spec §7.8), before the adoption: they are part of /etc as adopted.

@@ -9,7 +9,8 @@
 #
 # - plain: /etc has no git repo. Adoption starts a new history.
 # - etckeeper: etckeeper is installed and has committed /etc first. Without `remove_etckeeper`, the
-#   installer must stop before changing anything; with it, the history is kept.
+#   installer must stop before changing anything, and warns about the private keys in the history.
+#   With it and `scrub_history`, the history is kept without the keys.
 #
 # Output: one PASS/FAIL line per check. Exit status: the number of failures.
 
@@ -74,7 +75,12 @@ function dev
 		GIT_SSH_COMMAND="ssh -F $work/ssh_config" git $argv
 end
 
+# The installer's configuration. Further arguments: etc.scrub_history.
+#
 function config --argument-names remove_etckeeper
+	set --local scrub
+	set --query argv[2]; and set scrub "  scrub_history:" ( printf '    - "%s"\n' $argv[2..] )
+
 	printf '%s\n' \
 		"server:" \
 		"  host: default" \
@@ -88,6 +94,7 @@ function config --argument-names remove_etckeeper
 		"    - { name: website, runtime_group: www-data }" \
 		"etc:" \
 		"  remove_etckeeper: $remove_etckeeper" \
+		$scrub \
 		"  admins:" \
 		"    - { name: admin, key: $work/admin.pub }" > $work/install.yml
 	echo $work/install.yml
@@ -106,18 +113,22 @@ if test $mode = etckeeper
 
 	set --local out ( $repo/installer/gitofish-install.fish ( config false ) 2>&1 )
 	has   "the installer stops"           "$out" "To approve, add 'remove_etckeeper: true'"
+	has   "it warns about the keys"       "$out" "holds private keys"
+	has   "naming them"                   "$out" "ssh/ssh_host_ed25519_key"
 	nok   "no user gitetc"                root getent passwd gitetc
 	nok   "no user gitcontent"            root getent passwd gitcontent
 	nok   "no /etc/gitofish"              root test -e /etc/gitofish
 	ok    "etckeeper still installed"     root test -x /usr/bin/etckeeper
-
-	set --global history_before ( root git -C /etc rev-parse HEAD )
 end
 
 
 echo "== install"
 
-ok "the installer" $repo/installer/gitofish-install.fish ( config true )
+if test $mode = etckeeper
+	ok "the installer" $repo/installer/gitofish-install.fish ( config true "ssh/ssh_host_*_key" "ssl/private/" )
+else
+	ok "the installer" $repo/installer/gitofish-install.fish ( config true )
+end
 
 
 # ---- Adoption ----------------------------------------------------------------------------------
@@ -135,7 +146,14 @@ eq    "the adoption commit"           "$log[1]" "gitofish: adopted the server's 
 if test $mode = etckeeper
 	nok   "etckeeper removed"             root test -e /usr/bin/etckeeper
 	nok   "its .etckeeper removed"        root test -e /etc/.etckeeper
-	ok    "its history kept"              root git --git-dir=/var/lib/gitofish-etc/etc.git merge-base --is-ancestor $history_before deploy
+	ok    "its history kept"              test ( count $log ) -gt 1
+
+	for git_dir in /var/lib/gitofish-etc/etc.git /home/gitetc/repositories/etc.git
+		set --local keys ( root git --git-dir=$git_dir log --all --format= --name-only -- "ssh/ssh_host_*_key" "ssl/private/" )
+		eq    "without the keys: $git_dir"  "$keys" ""
+	end
+	nok   "no backup refs left"           root git --git-dir=/var/lib/gitofish-etc/etc.git rev-parse --verify --quiet refs/original/refs/heads/master
+	ok    "the keys still ignored"        root grep --quiet --fixed-strings "ssl/private/" /etc/.gitignore
 else
 	eq    "a new history"                 ( count $log ) 1
 end

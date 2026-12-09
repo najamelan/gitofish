@@ -189,12 +189,22 @@ adopts it, and the server's state becomes the first commit developers clone.
    anyone impersonate the server. `shadow` and `gshadow` stay tracked: a new account or a changed hash
    is exactly what should show up. A file the kept history tracks and `.gitignore` now ignores is
    removed from the repo (not from the tree) by the adoption commit; **commits before it still hold
-   it** (Q73).
+   it**, unless the admin has it scrubbed (Q73):
+   - **`scrub_history`**, a list of paths relative to `/etc` in the configuration, default empty:
+     the installer removes them from every commit of the history to keep (`git filter-branch
+     --index-filter`, all refs, tags included, commits left empty dropped), then the old objects
+     (`refs/original`, reflogs, `gc --prune=now`), and checks that no commit holds them. It adds
+     each to `.gitignore`. Hashes change, which costs nothing before anyone clones.
+   - With an empty `scrub_history` and a history that holds a path of the private-keys block, the
+     installer warns while checking the server, lists those paths and the lines to add, and goes on:
+     keeping them is the admin's choice. Who can clone `etc` is an admin of the server and can read
+     the keys anyway: what is at stake is copies off the server.
+   - Nothing rewrites the history after installation: once cloned, the fix for a key is a new key.
 4. **`.gitofish.yml`** is generated from the state of `/etc`: one exact rule for every tracked path
    whose owner, group or mode differs from the defaults of §7.4 (`root:root`, files `0600`, `0700`
    when executable, directories `0700`), in path order. No pattern: a path added later gets the
-   defaults, not a mode guessed from what was there at adoption. A check follows: computing the modes and owners from the generated file
-   must give exactly what is on disk, or the installer stops.
+   defaults, not a mode guessed from what was there at adoption. A check follows: computing the modes
+   and owners from the generated file must give exactly what is on disk, or the installer stops.
 5. Everything is committed (`gitofish: adopted the server's files`) and pushed to the new bare repo.
 
 Steps 2 and 3, and moving the git dir, are the installer's; the rest is `gitofish adopt`, run by the

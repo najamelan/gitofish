@@ -221,6 +221,17 @@ def convert_etc( e, out, local_file ):
 	#
 	r["etc_remove_etckeeper"] = "true" if get( e, "remove_etckeeper", False, bool, "etc" ) else "false"
 
+	# Paths to remove from every commit of the adopted history (§7.6). They go to an index filter of
+	# git filter-branch, quoted: no quotes, no '..', relative to /etc.
+	#
+	scrub = get( e, "scrub_history", [], list, "etc" )
+
+	for path in scrub:
+		if not isinstance( path, str ) or not re.match( r"^[A-Za-z0-9._*?+@-][A-Za-z0-9._*?+@/-]*$", path ) or ".." in path.split( "/" ):
+			fail( f"etc.scrub_history: '{path}' must be a path relative to /etc, without '..'" )
+
+	r["etc_scrub_history"] = scrub
+
 	identity = get( e, "identity", {}, dict, "etc" )
 	r["etc_identity_name" ] = get( identity, "name" , "root", str, "etc.identity" )
 	r["etc_identity_email"] = get( identity, "email", ""    , str, "etc.identity" )

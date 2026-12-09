@@ -20,12 +20,6 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
   instance (owner root)? Secrets such as `.ssh`, private keys and shell history: should they
   be excluded?
 - **Q71.** Package managers other than apt (dnf) for §7.8.
-- **Q73.** An adopted etckeeper (or plain git) history of `/etc` holds what the adoption now ignores
-  or what used to be secret: the server's private ssh host keys, `ssl/private/`, old `shadow`
-  hashes. Every clone gets that history. Now: the history is kept (§7.6), and the adoption commit
-  only untracks the ignored files. Options: keep it; start a fresh history and keep the old git dir
-  aside on the server; rewrite it without the ignored paths. A new host key after adoption also
-  makes the old one worthless.
 
 ## Deferred to the failure pass (§6)
 
@@ -78,6 +72,9 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q69 → §7.4.** A path no rule of `.gitofish.yml` matches gets `root:root`, files `0600`,
   directories `0700` (`0700` for an executable file): the same mechanism as the content module, with
   owners. Modes stay exact.
+- **Q73 → §7.6.** An adopted history keeps its private keys unless the admin lists them in
+  `scrub_history`: the installer then removes them from every commit, before anyone clones. It warns
+  when a history holds keys and nothing is scrubbed. No rewrite after installation: a new key instead.
 - **Q72 → §7.6.** Removing etckeeper at adoption needs the admin's approval: `remove_etckeeper: true`
   in the configuration; without it the installer stops before changing anything.
 - **Q70, Q15 → §7.8, §7.10.** No etckeeper. gitofish's own apt hooks record each apt run as a commit

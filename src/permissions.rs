@@ -513,6 +513,23 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	}
 
 
+	// A path with a literal rule of its own: that line goes, the recorded one replaces it. The rules are
+	// a YAML mapping, the same key twice doesn't parse.
+	//
+	let replaced: Vec<String> = changes
+
+		.iter()
+		.filter( |(path, _)| rules.rules.iter().any( |r| r.literal && r.key == *path ) )
+		.map( |(path, _)| path.clone() )
+		.collect();
+
+
+	let text = match replaced.is_empty()
+	{
+		true  => text                             ,
+		false => remove_rules( &text, &replaced ) ,
+	};
+
 	let appended = match changes.is_empty()
 	{
 		true  => text                             ,
@@ -776,11 +793,17 @@ fn remove_rules( text: &str, keys: &[String] ) -> String
 //
 fn to_track( repo: &Repository ) -> Result< Vec<String> >
 {
-	let mut paths = match repo.head().ok().and_then( |h| h.target() )
-	{
-		Some( head ) => tracked( repo, head )? ,
-		None         => HashSet::new()         ,
-	};
+	// The files: those of the index (as `git add --all` would keep them: an ignored file stays tracked
+	// while it is in the index), without gitlinks.
+	//
+	let mut files: HashSet<String> = repo
+
+		.index()?
+		.iter()
+		.filter( |e| e.mode != 0o160000 )
+		.filter_map( |e| String::from_utf8( e.path ).ok() )
+		.collect();
+
 
 	let mut options = StatusOptions::new();
 
@@ -797,24 +820,30 @@ fn to_track( repo: &Repository ) -> Result< Vec<String> >
 		};
 
 
-		if entry.status().is_wt_deleted()
-		{
-			paths.remove( path );
-			continue;
-		}
-
+		if entry.status().is_wt_deleted() { files.remove( path ); }
 
 		if entry.status().is_wt_new()
 		{
-			let mut dir = String::new();
+			files.insert( path.to_string() );
+		}
+	}
 
-			for component in path.split('/')
-			{
-				if !dir.is_empty() { dir.push('/') }
 
-				dir.push_str( component );
-				paths.insert( dir.clone() );
-			}
+	// The directories: those that hold a file, and only those.
+	//
+	let mut paths: HashSet<String> = HashSet::new();
+
+
+	for file in &files
+	{
+		let mut dir = String::new();
+
+		for component in file.split('/')
+		{
+			if !dir.is_empty() { dir.push('/') }
+
+			dir.push_str( component );
+			paths.insert( dir.clone() );
 		}
 	}
 

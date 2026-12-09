@@ -534,3 +534,26 @@ fn broken_sshd_config_rejected()
 
 	assert_eq!( fs::read_to_string( f.path("ssh/sshd_config") ).expect("read"), ok );
 }
+
+
+
+/// A path with a rule of its own changed on the server: its line is replaced by the recorded one, not
+/// duplicated (the rules are a YAML mapping: a key twice doesn't parse).
+//
+#[ test ]
+//
+fn recorded_rule_replaces_its_own()
+{
+	let f   = root_fixture();
+	let yml = "permissions:\n  \"**\": 0644\n  b.conf: 0640 # mine\n  c.conf: 0600\n";
+
+	deploy_first( &f, &[(".gitofish.yml", yml), ("b.conf", "b"), ("c.conf", "c")] ).expect( "deploy" );
+
+	chmod( &f, "b.conf", 0o644 );
+
+	assert_eq!
+	(
+		rules_after_sync( &f ),
+		"permissions:\n  \"**\": 0644\n  c.conf: 0600\n\n  # Recorded by gitofish: changed on the server.\n  \"b.conf\": 0644\n",
+	);
+}

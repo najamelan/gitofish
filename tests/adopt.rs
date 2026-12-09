@@ -51,7 +51,7 @@ fn populate( f: &Fixture )
 		( "ssl/private/key"  , 0o600 ) ,
 	]
 	{
-		f.write( path, path );
+		f.write( path, &format!( "# {path}\n" ) );
 		chmod( f, path, mode );
 	}
 
@@ -205,11 +205,17 @@ fn existing_history_kept()
 
 	old.config().expect( "config" ).set_str( "user.name", "etckeeper" ).expect( "user.name" );
 
+	// etckeeper tracks everything: private keys, with modes "**" doesn't give them, and a folder that
+	// holds nothing else.
+	//
 	f.write( "ssh/ssh_host_ed25519_key", "private" );
+	chmod( &f, "ssh/ssh_host_ed25519_key", 0o600 );
+	chmod( &f, "ssh"                     , 0o755 );
 
 	let mut index = old.index().expect( "index" );
 	index.add_path( std::path::Path::new( "hostname"                 ) ).expect( "add" );
 	index.add_path( std::path::Path::new( "ssh/ssh_host_ed25519_key" ) ).expect( "add" );
+	index.add_path( std::path::Path::new( "ssl/private/key"          ) ).expect( "add" );
 	index.write().expect( "write index" );
 
 	let tree      = old.find_tree( index.write_tree().expect("tree") ).expect( "tree" );
@@ -236,7 +242,7 @@ fn existing_history_kept()
 
 	// The installer's block for private keys.
 	//
-	f.write( ".gitignore", "ssh/ssh_host_*_key\n" );
+	f.write( ".gitignore", "ssh/ssh_host_*_key\nssl/private/\n" );
 	fs::set_permissions( f.path(".gitignore"), fs::Permissions::from_mode(0o644) ).expect( "chmod" );
 
 	let commit = adopt( &f.target, &identity() ).expect( "adopt" ).committed().expect( "the adoption commit" );
@@ -252,7 +258,25 @@ fn existing_history_kept()
 	let files: Vec<String> = f.files_of( &f.bare, commit ).into_iter().map( |(p, _)| p ).collect();
 
 	assert!( !files.iter().any( |p| p.starts_with( "ssh/" ) ), "the private key is untracked: {files:?}" );
+	assert!( !files.iter().any( |p| p.starts_with( "ssl/" ) ), "so is ssl/private/: {files:?}" );
 	assert!( f.path( "ssh/ssh_host_ed25519_key" ).exists(), "and stays in the tree" );
+
+	// No rule for what isn't tracked any more: a deploy on top of the adoption works (it fails on a
+	// literal rule for a path that isn't tracked).
+	//
+	let yml = f.files_of( &f.bare, commit ).into_iter().find( |(p, _)| p == ".gitofish.yml" ).expect( "yml" ).1;
+
+	assert!( !yml.contains( "ssh_host" ) && !yml.contains( "ssl" ), "{yml}" );
+
+	let mut next: Vec<(String, String)> = f.files_of( &f.bare, commit );
+
+	next.iter_mut().filter( |(p, _)| p == "hostname" ).for_each( |(_, c)| *c = "renamed".into() );
+
+	let next: Vec<(&str, &str)> = next.iter().map( |(p, c)| ( p.as_str(), c.as_str() ) ).collect();
+	let w2 = f.dev_commit( &[commit], &next );
+
+	libgitofish::deploy( &f.target, &identity(), commit, w2 ).expect( "a deploy after the adoption" );
+	assert_eq!( fs::read_to_string( f.path("hostname") ).expect("read"), "renamed" );
 }
 
 

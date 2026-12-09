@@ -56,7 +56,10 @@ etc:
 | hosting user | `gitetc`, home `/home/gitetc` `0700`, member of `gitolite` |
 | file owner | `root`, fixed; also its gitolite name in the access rules |
 | repo | `etc`: `GTF_TREE = /etc`, `GTF_GITDIR = /var/lib/gitofish-etc/etc.git` |
-| sudoers | `gitetc ALL = (root) NOPASSWD: /usr/local/lib/gitofish/gitofish …` (the same command line as the content instance's rule, as root) |
+| sudoers | `gitetc ALL = (root) NOPASSWD: /usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml *`: the binary as root, with the etc instance's configuration only |
+| configuration | `/etc/gitofish/etc.yml` (`root:root 0600`): `file_owner: root`, `git_dirs: /var/lib/gitofish-etc`, `remote: /usr/local/lib/gitofish/remote-etc` |
+| remote wrapper | `remote-etc`: the content instance's wrapper, for `gitetc` and the gitolite name `root` |
+| gitolite code | `LOCAL_CODE = /usr/local/lib/gitofish/gitolite-etc`: the same triggers and hook, calling gitofish with `--config /etc/gitofish/etc.yml` |
 
 The access rules are those of §3.4 with `root` as the file owner. There is one repo; more trees
 owned by root are not part of this module.
@@ -166,9 +169,13 @@ own, with modes the file owner sets anyway at every deploy.
 The content module refuses to deploy into a non-empty tree. `/etc` is never empty: the installer
 adopts it, and the server's state becomes the first commit developers clone.
 
-1. **The git dir.** If `/etc/.git` is a directory (etckeeper or plain git was in use), it moves to
-   `/var/lib/gitofish-etc/etc.git`, keeping its history, and its branch (etckeeper uses `master`) is
-   renamed to the deploy branch. Otherwise a new git dir. Then the gitfile and `core.worktree`.
+1. **The git dir.** If `/etc/.git` is a directory (etckeeper or plain git was in use), the installer
+   moves it to `/var/lib/gitofish-etc/etc.git` (`mv`: `/var` may be another file system), keeping its
+   history. `gitofish adopt` then renames its current branch (etckeeper uses `master`) to the deploy
+   branch, sets its configuration aside as `config.before-gitofish` (gitofish accepts only the keys
+   it writes, §6.2) and removes its remotes: gitolite is the only one. A repository format version 1
+   (sha256, extensions) is refused. Without an existing git dir, a new one with the deploy branch
+   unborn. Then the gitfile (`0600`) and `core.worktree`.
 2. **etckeeper**, if installed, is removed (`apt-get purge etckeeper`): its apt hooks and timer would
    commit with the git command line, outside gitofish's lock (§7.10). Its `.etckeeper` file is
    removed from the tree: `.gitofish.yml` replaces it. **Only with the admin's approval:**
@@ -185,9 +192,12 @@ adopts it, and the server's state becomes the first commit developers clone.
    one exact rule for every tracked path whose owner, group or mode differs from that, in path order:
    the executable scripts (`0755`), `shadow`, `sudoers`, …. A check follows: computing the modes and owners from the generated file
    must give exactly what is on disk, or the installer stops.
-5. Everything is committed (`gitofish: adopted /etc`) and pushed to the new bare repo.
+5. Everything is committed (`gitofish: adopted the server's files`) and pushed to the new bare repo.
 
-The adoption runs at install, under the repo lock, before the access rules let anyone push.
+Steps 2 and 3, and moving the git dir, are the installer's; the rest is `gitofish adopt`, run by the
+installer as root with the repo's arguments. It runs under the repo lock, held by its own process,
+before the access rules let anyone push. An existing `.gitofish.yml` is kept, and must describe the
+tree. A mode no rule can express stops the adoption before anything is committed, listing the paths.
 
 ## 7.7 Validation before a deploy goes live (Q16)
 

@@ -19,6 +19,15 @@ set --query GL_OPTION_GTF_TREE; or exit 0
 #
 test "$GL_USER" = @FILE_OWNER@; and exit 0
 
+# The installer is upgrading this server (spec §3.6): the binary and these triggers are being replaced.
+# Checked here, not in the binary, so that it works while the binary is replaced. The file owner's own
+# fetches and pushes above still pass: they belong to an operation the installer waits for.
+#
+if test -e /run/gitofish-maintenance
+	echo "gitofish: gitofish is being upgraded on this server, try again in a minute" >&2
+	exit 1
+end
+
 # sudo resets the environment, so everything goes as arguments (spec §5.3 T1). And it keeps our
 # working directory, which the file owner may not enter (§91 X-8).
 #

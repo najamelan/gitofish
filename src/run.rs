@@ -2,8 +2,8 @@
 //
 use
 {
-	crate :: { import::*, actions, adopt, apt, cli::AptStep, deploy, lock::{ self, Holder } } ,
-	crate :: { permissions, sync, CliArgs, Command, ServerConfig, Target                    } ,
+	crate :: { import::*, actions, adopt, apt, cli::AptStep, config, deploy, lock::{ self, Holder } } ,
+	crate :: { permissions, sync, sync_locked, CliArgs, Command, ServerConfig, Target               } ,
 };
 
 
@@ -86,6 +86,17 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 		Command::Apt { step, repo } =>
 		{
+			// The installer upgrades the server (spec §3.6): the binary may be replaced under this run, and
+			// the lock is the installer's to wait for. The next operation records the changes.
+			//
+			if Path::new( config::MAINTENANCE ).exists()
+			{
+				eprintln!( "gitofish: the server is being upgraded, apt {step:?} records nothing" );
+
+				return Ok(());
+			}
+
+
 			let result = Target::from_args( &repo, config ).and_then( |target| match step
 			{
 				AptStep::Pre  => apt::pre( &target, &config.identity )  ,
@@ -108,6 +119,13 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 
 			Ok(())
+		}
+
+		Command::Commit { message, repo } =>
+		{
+			let target = Target::from_args( &repo, config )?;
+
+			sync_locked( &target, &config.identity, &message ).map( |_| () )
 		}
 
 		Command::PostGit { repo, transaction } =>

@@ -132,6 +132,24 @@ pub enum Command
 		repo: RepoArgs,
 	},
 
+	/// Commit what changed in the tree with `message`, under the repo lock, and push it: the installer's
+	/// own changes to `/etc` (spec §3.6).
+	//
+	Commit
+	{
+		/// The commit message.
+		//
+		#[ arg( long ) ]
+		//
+		message: String,
+
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+	},
+
 	/// gitolite's POST_GIT trigger: SYNC, then release the lock.
 	//
 	PostGit

@@ -8,8 +8,8 @@
 //
 use
 {
-	crate :: { import::*, hardening, permissions::{ self, TreeOwner } } ,
-	crate :: { submodule::{ self, Node }, Identity, Target, REMOTE    } ,
+	crate :: { import::*, hardening, lock::{ self, Holder }, permissions::{ self, TreeOwner } } ,
+	crate :: { submodule::{ self, Node }, Identity, Target, REMOTE                            } ,
 };
 
 
@@ -168,6 +168,26 @@ pub fn sync_with( target: &Target, identity: &Identity, message: &str ) -> Resul
 	Ok( SyncOutcome { repos } )
 }
 
+
+
+/// SYNC with `message`, under the repo lock, held by this process: a commit outside any gitolite
+/// operation, as the installer's own changes to `/etc` (spec §3.6). Waits for an operation that holds
+/// the lock.
+//
+pub fn sync_locked( target: &Target, identity: &Identity, message: &str ) -> Result<SyncOutcome>
+{
+	let holder = Holder::of_transaction( &std::process::id().to_string() )?;
+
+	lock::acquire( &target.lock, holder, |other|
+	{
+		eprintln!( "gitofish: waiting for an operation on '{}' to finish (transaction {})", target.name, other.pid )
+	})?;
+
+	let synced   = sync_with( target, identity, message );
+	let released = lock::release( &target.lock, holder );
+
+	synced.and_then( |outcome| released.map( |()| outcome ) )
+}
 
 
 /// SYNC step 2 in each repo, deepest first. Returns the server commit of each repo, in the same order.

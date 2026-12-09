@@ -43,6 +43,7 @@ fn repo_of( args: &CliArgs ) -> &RepoArgs
 		Command::Deploy  { repo, .. }  |
 		Command::Adopt   { repo     }  |
 		Command::Apt     { repo, .. }  |
+		Command::Commit  { repo, .. }  |
 		Command::PostGit { repo, .. } => repo
 	}
 }
@@ -85,6 +86,28 @@ fn deploy_and_post_git_as_the_hooks_call_them()
 {
 	parse( &[ "deploy"   ], &[ "--user"       , "admin", "--transaction", "1234" ] );
 	parse( &[ "post-git" ], &[ "--transaction", "1234"                           ] );
+}
+
+
+
+/// The installer's commit of its own changes to `/etc` (spec §3.6).
+//
+#[ test ]
+//
+fn commit_as_the_installer_calls_it()
+{
+	let args = parse( &["commit"], &["--message", "gitofish installer: v1"] );
+
+
+	let Command::Commit { message, .. } = &args.command
+
+	else
+	{
+		panic!( "{:?}", args.command )
+	};
+
+
+	assert_eq!( message, "gitofish installer: v1" );
 }
 
 

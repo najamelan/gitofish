@@ -12,6 +12,12 @@ use crate::import::*;
 pub const DEFAULT_PATH: &str = "/etc/gitofish/gitofish.yml";
 
 
+/// Present while the installer upgrades the server (spec §3.6): the triggers refuse new operations, and
+/// the apt hooks record nothing.
+//
+pub const MAINTENANCE: &str = "/run/gitofish-maintenance";
+
+
 /// The server configuration.
 ///
 /// Unknown keys are an error: a typo in a key would otherwise silently fall back to a default.

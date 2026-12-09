@@ -141,12 +141,13 @@ eq    "the state dir is root's"       ( stat_of /var/lib/gitofish-etc )         
 ok    "the apt hooks"                 root test -f /etc/apt/apt.conf.d/05gitofish
 
 set --local log ( root git --git-dir=/var/lib/gitofish-etc/etc.git log --format=%s deploy )
-eq    "the adoption commit"           "$log[1]" "gitofish: adopted the server's files"
+has   "then the installer's record"   "$log[1]" "gitofish installer: "
+eq    "the adoption commit"           "$log[2]" "gitofish: adopted the server's files"
 
 if test $mode = etckeeper
 	nok   "etckeeper removed"             root test -e /usr/bin/etckeeper
 	nok   "its .etckeeper removed"        root test -e /etc/.etckeeper
-	ok    "its history kept"              test ( count $log ) -gt 1
+	ok    "its history kept"              test ( count $log ) -gt 2
 
 	for git_dir in /var/lib/gitofish-etc/etc.git /home/gitetc/repositories/etc.git
 		set --local keys ( root git --git-dir=$git_dir log --all --format= --name-only -- "ssh/ssh_host_*_key" "ssl/private/" )
@@ -155,7 +156,7 @@ if test $mode = etckeeper
 	nok   "no backup refs left"           root git --git-dir=/var/lib/gitofish-etc/etc.git rev-parse --verify --quiet refs/original/refs/heads/master
 	ok    "the keys still ignored"        root grep --quiet --fixed-strings "ssl/private/" /etc/.gitignore
 else
-	eq    "a new history"                 ( count $log ) 1
+	eq    "a new history"                 ( count $log ) 2
 end
 
 ok    "clone etc"                     dev clone --quiet --origin live etc:etc $work/etc

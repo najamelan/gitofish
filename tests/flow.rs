@@ -4,11 +4,11 @@ mod common;
 
 use
 {
-	common            :: { identity, Fixture                     } ,
-	git2              :: Oid                                       ,
-	libgitofish       :: { deploy, sync, sync::MESSAGE, Relation } ,
-	pretty_assertions :: assert_eq                                 ,
-	std               :: { fs, os::unix::fs::PermissionsExt      } ,
+	common            :: { identity, Fixture                                                          } ,
+	git2              :: Oid                                                                            ,
+	libgitofish       :: { deploy, lock::{ self, Holder }, sync, sync::MESSAGE, sync_locked, Relation } ,
+	pretty_assertions :: assert_eq                                                                      ,
+	std               :: { fs, os::unix::fs::PermissionsExt, process::Command, thread                 } ,
 };
 
 
@@ -400,4 +400,60 @@ fn no_config_outside_the_repo()
 			entry.level()    ,
 		);
 	}
+}
+
+
+
+/// The installer's commit (spec §3.6): its own message, under the lock, which it leaves free.
+//
+#[ test ]
+//
+fn sync_locked_commits_with_its_message()
+{
+	let f  = Fixture::new();
+	let c1 = first_push( &f, &[("index.html", "v1")] );
+
+	f.write( "index.html", "installer" );
+
+	let outcome = sync_locked( &f.target, &identity(), "gitofish installer: v2" ).expect( "sync locked" );
+	let commit  = outcome.committed().expect( "a commit" );
+	let repo    = f.target.open().expect( "open" );
+	let c       = repo.find_commit( commit ).expect( "commit" );
+
+	assert_eq!( c.message().ok()               , Some("gitofish installer: v2") );
+	assert_eq!( c.parent_id(0).expect("parent"), c1                             );
+	assert_eq!( f.bare_deploy()                , Some(commit)                   );
+	assert_eq!( fs::read_to_string( &f.target.lock ).expect("lock"), "" );
+}
+
+
+
+/// It waits for an operation that holds the lock.
+//
+#[ test ]
+//
+fn sync_locked_waits_for_the_lock()
+{
+	let f = Fixture::new();
+	first_push( &f, &[("index.html", "v1")] );
+	f.write( "index.html", "installer" );
+
+	let mut child = Command::new( "sleep" ).arg( "60" ).spawn().expect( "spawn sleep" );
+	let holder    = Holder::of_transaction( &child.id().to_string() ).expect( "holder" );
+
+	lock::acquire( &f.target.lock, holder, |_| {} ).expect( "acquire" );
+
+	let target = f.target.clone();
+	let waiter = thread::spawn( move || sync_locked( &target, &identity(), "gitofish installer: v2" ) );
+
+	thread::sleep( lock::POLL * 5 );
+	assert!( !waiter.is_finished(), "sync_locked didn't wait for the lock" );
+
+	lock::release( &f.target.lock, holder ).expect( "release" );
+
+	let outcome = waiter.join().expect( "join" ).expect( "sync locked" );
+	assert!( outcome.committed().is_some() );
+
+	let _ = child.kill();
+	let _ = child.wait();
 }

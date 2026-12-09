@@ -9,10 +9,16 @@ of `set --global gtf_…` lines. Everything after that is fish.
 Lists of repos and admins become parallel fish lists: `gtf_repo_name[i]` belongs with
 `gtf_repo_tree[i]`, and so on.
 
-Usage: python3 -I config.py <config.yml>   (prints the fish file on stdout, errors on stderr)
+Usage: python3 -I config.py <config.yml> [<installed.yml>]   (prints the fish file on stdout, errors
+       on stderr)
+
+With the install record of the server (spec §3.6), it also compares the configuration with what is
+installed, and prints the plan of the run as `gtf_plan`: what changes, what is added, what is ignored.
+A change that can't be made is an error.
 """
 
 import fnmatch
+import json
 import os
 import re
 import sys
@@ -336,14 +342,174 @@ def convert_content( c, out, allow, local_file ):
 	return r
 
 
+# What the record keeps of the configuration: everything but how to reach the server and the files
+# on the dev machine.
+#
+NOT_RECORDED = { "ssh_host", "ssh_config", "binary", "admin_key", "etc_admin_key" }
+
+# Kinds of keys (spec §3.6). Everything else is fixed: changing it means moving data.
+#
+CHANGEABLE = { "host_name", "runtime_groups", "identity_name", "identity_email", "etc_identity_name", "etc_identity_email" }
+ADMINS     = { "admin_name", "etc_admin_name" }   # and repo_*: gitolite-admin's after the install
+
+# The configuration's names of the keys, for messages.
+#
+NAMES = {
+	"host_name"           : "server.host_name"        ,
+	"runtime_groups"      : "runtime_groups"          ,
+	"hosting_user"        : "content.hosting_user"    ,
+	"hosting_home"        : "content.hosting_home"    ,
+	"file_owner"          : "content.file_owner"      ,
+	"branch"              : "content.branch"          ,
+	"identity_name"       : "content.identity.name"   ,
+	"identity_email"      : "content.identity.email"  ,
+	"admin_name"          : "content.admins"          ,
+	"etc_hosting_user"    : "etc.hosting_user"        ,
+	"etc_hosting_home"    : "etc.hosting_home"        ,
+	"etc_branch"          : "etc.branch"              ,
+	"etc_remove_etckeeper": "etc.remove_etckeeper"    ,
+	"etc_scrub_history"   : "etc.scrub_history"       ,
+	"etc_identity_name"   : "etc.identity.name"       ,
+	"etc_identity_email"  : "etc.identity.email"      ,
+	"etc_admin_name"      : "etc.admins"              ,
+}
+
+
+def name_of( key ):
+
+	if key.startswith( "repo_" ):
+		return "content.repos"
+
+	if key.startswith( ( "path_", "group_" ) ):
+		return key.replace( "path_", "paths.", 1 ).replace( "group_", "groups.", 1 )
+
+	return NAMES.get( key, key )
+
+
+def module_of( key ):
+	"""content, etc, or None for keys both modules share."""
+
+	if key in ( "content", "etc" ) or key.startswith( ( "path_", "group_" ) ) or key in ( "runtime_groups", "host_name" ):
+		return None
+
+	return "etc" if key.startswith( "etc_" ) else "content"
+
+
+def shown( value ):
+
+	text = ", ".join( value ) if isinstance( value, list ) else str( value )
+
+	return f"'{text}'" if text else "(default)"
+
+
+def plan( out, record ):
+	"""
+	Compare the configuration with the install record (spec §3.6). Returns the plan's variables, and
+	the configuration to record after this run: gitolite-admin's keys keep their installed values.
+	"""
+
+	if not isinstance( record, dict ) or not isinstance( record.get( "config" ), dict ):
+		fail( "the install record on the server can't be read: /etc/gitofish/installed.yml has no 'config'" )
+
+	old    = record["config"]
+	new    = { k: v for k, v in out.items() if k not in NOT_RECORDED }
+	kept   = dict( new )
+	had    = { m: old.get( m ) == "true" for m in ( "content", "etc" ) }
+	now    = { m: new.get( m ) == "true" for m in ( "content", "etc" ) }
+	errors = []
+	lines  = []
+	admins = []
+
+	for m in ( "content", "etc" ):
+
+		if had[m] and not now[m]:
+			errors.append( f"{m}: the {m} module is installed, the configuration has none: uninstalling is out of scope" )
+
+		if now[m] and not had[m]:
+			lines.append( f"add the {m} module" )
+
+
+	# Without binary:, the placeholder would replace the binary the server runs: every push refused.
+	#
+	if not out["binary"] and record.get( "binary", "placeholder" ) != "placeholder":
+		errors.append( f"binary: the server runs {record['binary']}, the configuration names no binary: the placeholder would replace it" )
+
+
+	for key in sorted( set( old ) | set( new ) ):
+
+		m = module_of( key )
+
+		if key in ( "content", "etc" ) or ( m and not ( had[m] and now[m] ) ):
+			continue
+
+		if old.get( key ) == new.get( key ):
+			continue
+
+		if key in CHANGEABLE:
+			lines.append( f"change {name_of( key )}: {shown( old.get( key, '' ) )} → {shown( new.get( key, '' ) )}" )
+
+		elif key in ADMINS or key.startswith( "repo_" ):
+
+			if key in old:
+				kept[key] = old[key]
+			else:
+				kept.pop( key, None )
+
+			if name_of( key ) not in admins:
+				admins.append( name_of( key ) )
+
+		else:
+			errors.append( f"{name_of( key )}: installed as {shown( old.get( key, '' ) )}, the configuration says {shown( new.get( key, '' ) )}" )
+
+
+	if errors:
+		fail( "the configuration can't be applied to the installed server (spec §3.6):\n  "
+		    + "\n  ".join( errors )
+		    + "\nThese can't change: it would mean moving data. Put back the installed values. Nothing was changed." )
+
+
+	for name in admins:
+		lines.append( f"ignore {name}: after the install, repos and admins are managed in gitolite-admin" )
+
+	files = record.get( "files" ) or {}
+
+	if not isinstance( files, dict ):
+		fail( "the install record on the server can't be read: 'files' is not a mapping" )
+
+	return {
+		"installed"       : "true"                                     ,
+		"had_content"     : "true" if had["content"] else "false"      ,
+		"had_etc"         : "true" if had["etc"    ] else "false"      ,
+		"plan"            : lines                                      ,
+		"record_installer": str( record.get( "installer", "unknown" ) ),
+		"record_binary"   : str( record.get( "binary"   , "unknown" ) ),
+		"record_file"     : [ str( f ) for f in files          ]        ,
+		"record_hash"     : [ str( h ) for h in files.values() ]        ,
+	}, kept
+
+
 def main():
 
-	if len( sys.argv ) != 2:
-		print( "usage: config.py <config.yml>", file=sys.stderr )
+	if len( sys.argv ) not in ( 2, 3 ):
+		print( "usage: config.py <config.yml> [<installed.yml>]", file=sys.stderr )
 		return 2
 
 	try:
 		out = convert( sys.argv[1] )
+
+		if len( sys.argv ) == 3:
+
+			with open( sys.argv[2] ) as f:
+				extra, kept = plan( out, yaml.safe_load( f ) )
+
+		else:
+			extra, kept = { "installed": "false", "had_content": "false", "had_etc": "false" }, { k: v for k, v in out.items() if k not in NOT_RECORDED }
+
+		out.update( extra )
+
+		# The configuration for the record, as one line of JSON (which is YAML).
+		#
+		out["record_config"] = json.dumps( kept, ensure_ascii=False, sort_keys=True )
 
 	except ( ConfigError, yaml.YAMLError, OSError ) as e:
 		print( f"configuration error: {e}", file=sys.stderr )

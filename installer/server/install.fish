@@ -13,8 +13,10 @@
 #   files/        the files to install (installer/files), with @PLACEHOLDERS@
 #   binary        the gitofish server binary, if the configuration names one
 #
-# Re-running the installer on a server where it already ran is not supported (spec §3, Q21):
-# every step refuses to overwrite what it would create, rather than guess what to keep.
+# On a server without gitofish, every step refuses to overwrite what it would create, rather than guess
+# what to keep. On an installed one (spec §3.6, gtf_installed), the installer upgrades: it rewrites its
+# own files, applies what may change, adds a module the server doesn't have yet. config.py has refused
+# what can't change already.
 
 
 # Pinned gitolite (spec §3.3, Q18). The commit is checked, not only the tag, because a tag can be
@@ -39,6 +41,24 @@ if not test -f "$stage/config.fish"
 end
 
 source $stage/config.fish
+
+# A module this run installs for the first time.
+#
+set --global new_content false
+set --global new_etc     false
+
+test $gtf_content = true; and test $gtf_had_content != true; and set new_content true
+test $gtf_etc     = true; and test $gtf_had_etc     != true; and set new_etc     true
+
+# The install record (spec §3.6), and the file that stops operations while the installer upgrades: in
+# /run, so that the etc repo doesn't track it, and a reboot during an upgrade doesn't leave it.
+#
+set --global record      /etc/gitofish/installed.yml
+set --global maintenance /run/gitofish-maintenance
+
+# Every file the installer wrote in this run: their hashes go into the record.
+#
+set --global written
 
 
 # ---------------------------------------------------------------------------------------------
@@ -101,8 +121,42 @@ function install_template --argument-names source destination owner mode
 
 	set --local tmp ( mktemp )
 	printf '%s\n' $text > $tmp
-	install --owner=( string split : $owner )[1] --group=( string split : $owner )[2] --mode=$mode $tmp $destination
-	or die "installing $destination"
+	put $tmp $destination $owner $mode
+	rm $tmp
+
+end
+
+
+# Install a file the installer owns: written next to its destination and renamed into place, so that
+# nothing ever runs half a file (spec §3.6). It goes into the install record.
+#
+# usage: put <source> <destination> <owner:group> <mode>
+#
+function put --argument-names source destination owner mode
+
+	set --local new $destination.gitofish-new
+
+	install --owner=( string split : $owner )[1] --group=( string split : $owner )[2] --mode=$mode $source $new
+	and mv --force --no-target-directory $new $destination
+	or begin
+		rm --force $new
+		die "installing $destination"
+	end
+
+	contains -- $destination $written; or set --append --global written $destination
+
+end
+
+
+# Lines into a file the installer owns, through `put`.
+#
+# usage: put_lines <destination> <owner:group> <mode> <lines…>
+#
+function put_lines --argument-names destination owner mode
+
+	set --local tmp ( mktemp )
+	printf '%s\n' $argv[4..] > $tmp
+	put $tmp $destination $owner $mode
 	rm $tmp
 
 end
@@ -133,7 +187,7 @@ end
 # the name is taken by something else, whose members we would then trust.
 #
 function new_group --argument-names group
-	getent group $group > /dev/null; and die "group '$group' exists already (re-running the installer is not supported)"
+	getent group $group > /dev/null; and die "group '$group' exists already (it is not gitofish's: there is no install record)"
 	groupadd --system $group; or die "groupadd $group"
 end
 
@@ -190,11 +244,24 @@ function step_groups
 
 	title "Groups: $gtf_group_gitolite, $gtf_group_gitofish"
 
-	new_group $gtf_group_gitolite
-	new_group $gtf_group_gitofish
+	if test $gtf_installed = true
 
-	# Runtime groups belong to the web stack (php-fpm pools etc.), not to gitofish: they must exist.
+		for group in $gtf_group_gitolite $gtf_group_gitofish
+			getent group $group > /dev/null; or die "group '$group' is gone: the server isn't as the installer left it"
+		end
+
+	else
+
+		new_group $gtf_group_gitolite
+		new_group $gtf_group_gitofish
+
+	end
+
+	# Runtime groups belong to the web stack (php-fpm pools etc.), not to gitofish: they must exist. Only
+	# for a content module this run installs: after that, repos are gitolite-admin's (§3.6).
 	#
+	test $new_content = true; or return 0
+
 	for group in ( string match --invert '' -- $gtf_repo_runtime_group | sort --unique )
 		getent group $group > /dev/null; or die "runtime group '$group' does not exist: create it first (it belongs to the web stack)"
 	end
@@ -206,11 +273,39 @@ function step_gitolite
 
 	title "Gitolite $gitolite_tag into $gtf_path_gitolite"
 
-	test -e $gtf_path_gitolite; and die "$gtf_path_gitolite exists already"
+	set --local commit
 
-	git clone --quiet --no-checkout $gitolite_url $gtf_path_gitolite                  ; or die "cloning gitolite"
+	if test $gtf_installed = true
 
-	set --local commit ( git -C $gtf_path_gitolite rev-parse "$gitolite_tag^{commit}" )
+		test -d $gtf_path_gitolite/.git; or die "$gtf_path_gitolite is gone: the server isn't as the installer left it"
+
+		# Installed already, at the pin: nothing to do but the permissions below. Otherwise fetch the
+		# pinned tag (spec §3.6); `gitolite setup` runs for each instance later.
+		#
+		if test ( git -C $gtf_path_gitolite rev-parse HEAD ) = $gitolite_commit
+
+			set commit $gitolite_commit
+			echo "at $gitolite_commit already"
+
+		else
+
+			git -C $gtf_path_gitolite fetch --quiet --force origin "refs/tags/$gitolite_tag:refs/tags/$gitolite_tag"
+			or die "fetching gitolite $gitolite_tag"
+
+			set commit ( git -C $gtf_path_gitolite rev-parse "$gitolite_tag^{commit}" )
+			echo "upgrading to $gitolite_tag"
+
+		end
+
+	else
+
+		test -e $gtf_path_gitolite; and die "$gtf_path_gitolite exists already"
+
+		git clone --quiet --no-checkout $gitolite_url $gtf_path_gitolite              ; or die "cloning gitolite"
+
+		set commit ( git -C $gtf_path_gitolite rev-parse "$gitolite_tag^{commit}" )
+
+	end
 
 	test "$commit" = $gitolite_commit
 	or die "gitolite tag $gitolite_tag points to $commit, expected $gitolite_commit"
@@ -233,7 +328,7 @@ function step_gitofish
 
 	title "gitofish into $gtf_path_gitofish"
 
-	test -e $gtf_path_gitofish; and die "$gtf_path_gitofish exists already"
+	test $gtf_installed = true; or not test -e $gtf_path_gitofish; or die "$gtf_path_gitofish exists already"
 
 	set --local gf $gtf_path_gitofish
 	set --local g  $gtf_group_gitofish
@@ -245,7 +340,7 @@ function step_gitofish
 
 	if test -n "$gtf_binary"
 
-		install --owner=root --group=$g --mode=0750 $stage/binary $gf/gitofish        ; or die "installing the binary"
+		put $stage/binary $gf/gitofish root:$g 0750
 
 	else
 
@@ -259,15 +354,13 @@ function step_gitofish
 	# /etc/gitofish: the runtime group allowlist for join-runtime-group. (Permissions come from each
 	# repo's .gitofish.yml, applied without root: spec Q64.)
 	#
-	test -e /etc/gitofish; and die "/etc/gitofish exists already"
+	test $gtf_installed = true; or not test -e /etc/gitofish; or die "/etc/gitofish exists already"
 
 	install --directory --owner=root --group=root --mode=0755 /etc/gitofish
 	or die "mkdir /etc/gitofish"
 
-	printf '%s\n' "# Groups the file owner may join (exact names or globs), see join-runtime-group." $gtf_runtime_groups \
-		> /etc/gitofish/runtime-groups
-
-	chmod 0644 /etc/gitofish/runtime-groups
+	put_lines /etc/gitofish/runtime-groups root:root 0644 \
+		"# Groups the file owner may join (exact names or globs), see join-runtime-group." $gtf_runtime_groups
 
 end
 
@@ -315,7 +408,7 @@ function step_sudoers
 
 	set --local file /etc/sudoers.d/gitofish
 
-	test -e $file; and die "$file exists already"
+	test $new_content = true; and test -e $file; and die "$file exists already"
 
 	set --local hu $gtf_hosting_user
 	set --local fo $gtf_file_owner
@@ -349,7 +442,7 @@ function step_sudoers
 
 	visudo --check --quiet --file=$tmp > /dev/null; or die "the generated sudoers file does not validate: $tmp"
 
-	install --owner=root --group=root --mode=0440 $tmp $file; or die "installing $file"
+	put $tmp $file root:root 0440
 	rm $tmp
 
 end
@@ -428,13 +521,54 @@ end
 function gitolite_instance --argument-names hu home code keydir conf
 
 	set --local admins $argv[6..]
-	set --local rc     $home/.gitolite.rc
 
-	# gitolite logs every command, also print-default-rc below, and gives up without its logs dir.
+	# gitolite logs every command, also print-default-rc, and gives up without its logs dir.
 	#
 	install --directory --owner=$hu --group=$hu --mode=0700 $home/.gitolite $home/.gitolite/logs $home/.gitolite/conf $home/.gitolite/keydir
 	or die "mkdir $home/.gitolite"
 
+	gitolite_rc $hu $home $code
+
+
+	# The initial gitolite.conf and the admins' keys. gitolite setup keeps an existing conf and
+	# commits it, with the keydir, into the gitolite-admin repo. After that, gitolite-admin is the
+	# configuration (spec §3.4, Q52).
+	#
+	set --local tmp
+
+	for admin in $admins
+		install --owner=$hu --group=$hu --mode=0600 $stage/$keydir/$admin.pub $home/.gitolite/keydir/$admin.pub
+		or die "installing the key of $admin"
+	end
+
+	set tmp ( mktemp )
+	$conf > $tmp
+	install --owner=$hu --group=$hu --mode=0600 $tmp $home/.gitolite/conf/gitolite.conf; or die "writing gitolite.conf"
+	rm $tmp
+
+	as_user $hu $gtf_path_gitolite/src/gitolite setup > /dev/null; or die "gitolite setup"
+
+	# gitolite setup commits keydir only with `-pk`, which takes a single key. Without the keys in
+	# gitolite-admin, the admins' first push to it would remove their keys from authorized_keys and
+	# lock them out. So commit keydir the way setup does: ~/.gitolite is the work tree.
+	#
+	set --local git_admin env GIT_WORK_TREE=$home/.gitolite git -C $home/repositories/gitolite-admin.git
+
+	as_user $hu $git_admin add keydir                                                  ; or die "git add keydir"
+	as_user $hu $git_admin commit --quiet --message "gitofish install: admin keys" > /dev/null
+	or die "committing keydir to gitolite-admin"
+
+
+	rc_in_effect $hu $code
+
+end
+
+
+# gitolite's rc (spec §3.3 step 7), written again on every run (§3.6).
+#
+# usage: gitolite_rc <hosting user> <home> <LOCAL_CODE dir name>
+#
+function gitolite_rc --argument-names hu home code
 
 	# The rc file: gitolite's own default of the pinned version, with exactly these edits. Each edit
 	# must apply, so that a gitolite update that changes the default can't silently skip one.
@@ -474,43 +608,33 @@ function gitolite_instance --argument-names hu home code keydir conf
 		"    POST_GIT   => [ 'gitofish-post-git' ]," \
 		"    POST_COMPILE => [ 'gitofish-post-compile' ],"
 
-	set --local tmp ( mktemp )
-	printf '%s\n' $text > $tmp
-	install --owner=$hu --group=$hu --mode=0600 $tmp $rc; or die "writing $rc"
-	rm $tmp
+	put_lines $home/.gitolite.rc $hu:$hu 0600 $text
+
+end
 
 
-	# The initial gitolite.conf and the admins' keys. gitolite setup keeps an existing conf and
-	# commits it, with the keydir, into the gitolite-admin repo. After that, gitolite-admin is the
-	# configuration (spec §3.4, Q52).
-	#
-	for admin in $admins
-		install --owner=$hu --group=$hu --mode=0600 $stage/$keydir/$admin.pub $home/.gitolite/keydir/$admin.pub
-		or die "installing the key of $admin"
-	end
+# The rc must really be in effect.
+#
+function rc_in_effect --argument-names hu code
 
-	set tmp ( mktemp )
-	$conf > $tmp
-	install --owner=$hu --group=$hu --mode=0600 $tmp $home/.gitolite/conf/gitolite.conf; or die "writing gitolite.conf"
-	rm $tmp
-
-	as_user $hu $gtf_path_gitolite/src/gitolite setup > /dev/null; or die "gitolite setup"
-
-	# gitolite setup commits keydir only with `-pk`, which takes a single key. Without the keys in
-	# gitolite-admin, the admins' first push to it would remove their keys from authorized_keys and
-	# lock them out. So commit keydir the way setup does: ~/.gitolite is the work tree.
-	#
-	set --local git_admin env GIT_WORK_TREE=$home/.gitolite git -C $home/repositories/gitolite-admin.git
-
-	as_user $hu $git_admin add keydir                                                  ; or die "git add keydir"
-	as_user $hu $git_admin commit --quiet --message "gitofish install: admin keys" > /dev/null
-	or die "committing keydir to gitolite-admin"
-
-
-	# The rc must really be in effect.
-	#
 	test ( as_user $hu $gtf_path_gitolite/src/gitolite query-rc LOCAL_CODE ) = $gtf_path_gitofish/$code
 	or die "gitolite does not use LOCAL_CODE $gtf_path_gitofish/$code"
+
+end
+
+
+# An instance installed before, upgraded (spec §3.6): its rc again, and `gitolite setup`, which installs
+# gitolite's hooks and ours in every repo again, for a new gitolite or new hooks.
+#
+# usage: gitolite_upgrade <hosting user> <home> <LOCAL_CODE dir name>
+#
+function gitolite_upgrade --argument-names hu home code
+
+	gitolite_rc $hu $home $code
+
+	as_user $hu $gtf_path_gitolite/src/gitolite setup > /dev/null; or die "gitolite setup ($hu)"
+
+	rc_in_effect $hu $code
 
 end
 
@@ -596,7 +720,7 @@ function step_server_config
 		"  name:  \"$gtf_identity_name\"" \
 		"  email: \"$gtf_identity_email\"" > $tmp
 
-	install --owner=root --group=$gtf_group_gitofish --mode=0640 $tmp /etc/gitofish/gitofish.yml; or die "writing gitofish.yml"
+	put $tmp /etc/gitofish/gitofish.yml root:$gtf_group_gitofish 0640
 	rm $tmp
 
 end
@@ -620,7 +744,7 @@ function step_etc_checks
 	getent passwd $gtf_etc_hosting_user > /dev/null; and die "user '$gtf_etc_hosting_user' exists already"
 
 	for path in $etc_state $gtf_etc_hosting_home /etc/sudoers.d/gitofish-etc
-		test -e $path; and die "$path exists already (re-running the installer is not supported)"
+		test -e $path; and die "$path exists already (the install record has no etc module)"
 	end
 
 	test -f /etc/.git; and die "/etc/.git is a file: /etc is in a git repo elsewhere already, adopt it by hand"
@@ -701,6 +825,8 @@ function step_etc_gitofish
 
 	set --local file  /etc/sudoers.d/gitofish-etc
 	set --local hu    $gtf_etc_hosting_user
+
+	test $new_etc = true; and test -e $file; and die "$file exists already"
 	set --local gf    $gtf_path_gitofish
 	set --local shell $gtf_path_gitolite/src/gitolite-shell
 
@@ -722,7 +848,7 @@ function step_etc_gitofish
 
 	visudo --check --quiet --file=$tmp > /dev/null; or die "the generated sudoers file does not validate: $tmp"
 
-	install --owner=root --group=root --mode=0440 $tmp $file; or die "installing $file"
+	put $tmp $file root:root 0440
 	rm $tmp
 
 
@@ -743,7 +869,7 @@ function step_etc_gitofish
 		"  name:  \"$gtf_etc_identity_name\"" \
 		"  email: \"$gtf_etc_identity_email\"" > $tmp
 
-	install --owner=root --group=root --mode=0600 $tmp $etc_config; or die "writing $etc_config"
+	put $tmp $etc_config root:root 0600
 	rm $tmp
 
 end
@@ -866,6 +992,24 @@ function scrub_history
 end
 
 
+# apt's hooks for the etc repo (spec §7.8).
+#
+function etc_apt_hooks
+
+	command --query apt-get; or return 0
+
+	set --local args --repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
+	set --local cmd  "$gtf_path_gitofish/gitofish --config $etc_config apt"
+
+	put_lines /etc/apt/apt.conf.d/05gitofish root:root 0644 \
+		"// Written by the gitofish installer: record package installs in the etc repo (spec §7.8)." \
+		"// A hook never stops apt." \
+		"DPkg::Pre-Invoke  { \"$cmd pre  $args || true\"; };" \
+		"DPkg::Post-Invoke { \"$cmd post $args || true\"; };"
+
+end
+
+
 function step_etc_adopt
 
 	title "Etc module: adopting /etc"
@@ -921,23 +1065,165 @@ function step_etc_adopt
 
 	# The apt hooks (spec §7.8), before the adoption: they are part of /etc as adopted.
 	#
-	if command --query apt-get
-
-		set --local args --repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
-		set --local cmd  "$gtf_path_gitofish/gitofish --config $etc_config apt"
-
-		printf '%s\n' \
-			"// Written by the gitofish installer: record package installs in the etc repo (spec §7.8)." \
-			"// A hook never stops apt." \
-			"DPkg::Pre-Invoke  { \"$cmd pre  $args || true\"; };" \
-			"DPkg::Post-Invoke { \"$cmd post $args || true\"; };" > /etc/apt/apt.conf.d/05gitofish
-
-		chmod 0644 /etc/apt/apt.conf.d/05gitofish
-	end
+	etc_apt_hooks
 
 
 	$gtf_path_gitofish/gitofish --config $etc_config adopt --repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
 	or die "gitofish adopt: /etc is not adopted"
+
+end
+
+
+# ---------------------------------------------------------------------------------------------
+# Running it again (spec §3.6)
+# ---------------------------------------------------------------------------------------------
+
+# Before anything changes: the files the installer wrote last time must be as it wrote them. An edit
+# is never overwritten silently, nor merged: the admin moves it where it belongs. A missing file is
+# written again.
+#
+function step_changed_by_hand
+
+	title "Files changed by hand since the last install"
+
+	set --local changed
+
+	for i in ( seq ( count $gtf_record_file ) )
+
+		set --local file $gtf_record_file[$i]
+
+		test -e $file; or continue
+
+		test ( sha256sum $file | string split --fields 1 ' ' ) = $gtf_record_hash[$i]
+		or set --append changed $file
+
+	end
+
+	set --query changed[1]; or begin; echo "none"; return 0; end
+
+	die "these files were changed since the last install:"\n( printf '  %s\n' $changed | string collect )\n \
+		"The installer writes them again, and doesn't overwrite an edit. Move the change where it belongs" \
+		"(gitolite.conf in gitolite-admin for gitolite, a file of your own in sudoers.d for sudo) and put" \
+		"the file back, or remove it to have it written again. Nothing was changed."
+
+end
+
+
+# The holder of a repo lock (§2.4: "<pid> <start time>"), if its process still runs: prints the pid.
+#
+function lock_holder --argument-names file
+
+	set --local holder ( string split ' ' -- ( cat $file 2>/dev/null ) )
+	set --query holder[2]; or return 1
+
+	set --local stat ( cat /proc/$holder[1]/stat 2>/dev/null ); or return 1
+
+	# Field 22, the start time. The command name, field 2, may hold spaces: count from the last ')'.
+	#
+	set --local fields ( string split ' ' -- ( string replace --regex '^.*\) ' '' -- "$stat" ) )
+
+	test "$fields[20]" = "$holder[2]"; or return 1
+
+	echo $holder[1]
+
+end
+
+
+# Stop new operations (the pre-git trigger and the apt hooks check the maintenance file), then wait
+# for those that run: at most 5 minutes. The maintenance file goes when the installer exits, also when
+# it fails: a failed upgrade must not leave the server refusing every push.
+#
+function step_maintenance
+
+	title "Stopping operations while upgrading"
+
+	echo "Upgrading. Started "( date --iso-8601=seconds ) > $maintenance; or die "writing $maintenance"
+
+	function remove_maintenance --on-event fish_exit
+		rm --force $maintenance
+	end
+
+	set --local locks
+
+	test $gtf_had_content = true; and set --append locks $gtf_path_git_dirs/*.lock
+	test $gtf_had_etc     = true; and set --append locks $etc_state/etc.lock
+
+	set --local deadline ( math ( date +%s ) + 300 )
+	set --local told
+
+	while true
+
+		set --local busy
+
+		for lock in $locks
+			set --local pid ( lock_holder $lock ); and set --append busy ( path change-extension '' ( path basename $lock ) )" (process $pid)"
+		end
+
+		set --query busy[1]; or break
+
+		if test "$told" != "$busy"
+			echo "waiting for: $busy"
+			set told $busy
+		end
+
+		test ( date +%s ) -lt $deadline
+		or die "still running after 5 minutes: $busy. Nothing was changed: run the installer again later."
+
+		sleep 1
+
+	end
+
+	echo "no operation runs"
+
+end
+
+
+# The record of this run (spec §3.6), at the end of a run that succeeded, and only then.
+#
+function step_record
+
+	title "Install record $record"
+
+	set --local binary placeholder
+
+	test -n "$gtf_binary"; and set binary ( $gtf_path_gitofish/gitofish --version 2>/dev/null | string collect )
+
+	set --local lines \
+		"# Written by the gitofish installer (spec §3.6): what it installed. Its next run reads it: don't edit." \
+		"" \
+		"installer: \"$gtf_installer_version\"" \
+		"binary: \"$binary\"" \
+		"gitolite: \"$gitolite_commit\"" \
+		"" \
+		"config: $gtf_record_config" \
+		"" \
+		"files:"
+
+	# Sorted: the steps of a first install and of a run again write them in different orders.
+	#
+	for file in ( printf '%s\n' $written | sort )
+		set --append lines "  \"$file\": \""( sha256sum $file | string split --fields 1 ' ' )"\""
+	end
+
+	put_lines $record root:root 0600 $lines
+
+end
+
+
+# With the etc module, what the installer wrote into /etc is tracked: commit it under a message of its
+# own, rather than leave it to the next operation as a SECURITY commit.
+#
+function step_etc_commit
+
+	title "Etc module: committing the installer's changes to /etc"
+
+	$gtf_path_gitofish/gitofish --config $etc_config commit --message "gitofish installer: $gtf_installer_version" \
+		--repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
+	or begin
+		set_color --bold yellow
+		echo "warning: committing failed: the next operation on the etc repo records the changes as a SECURITY commit"
+		set_color normal
+	end
 
 end
 
@@ -948,7 +1234,15 @@ end
 
 test ( id --user ) -eq 0; or die "must run as root"
 
-test $gtf_etc = true; and step_etc_checks
+# Checks, before anything changes on the server.
+#
+test $gtf_installed = true; and step_changed_by_hand
+test $new_etc       = true; and step_etc_checks
+
+if test "$gtf_dry_run" = true
+	title "Dry run: the checks passed, nothing changed."
+	exit 0
+end
 
 # Packages are installed with the system's umask: their maintainer scripts expect it.
 #
@@ -958,24 +1252,47 @@ step_prerequisites
 #
 umask 0077
 
+test $gtf_installed = true; and step_maintenance
+
 step_groups
 step_gitolite
 step_gitofish
 
-if test $gtf_content = true
+if test $new_content = true
+
 	step_content_users
 	step_content_gitofish
 	step_sudoers
 	step_content_gitolite
 	step_server_config
+
+else if test $gtf_content = true
+
+	step_content_gitofish
+	step_sudoers
+	step_server_config
+	gitolite_upgrade $gtf_hosting_user $gtf_hosting_home gitolite
+
 end
 
-if test $gtf_etc = true
+if test $new_etc = true
+
 	step_etc_users
 	step_etc_gitofish
 	step_etc_gitolite
 	step_etc_adopt
+
+else if test $gtf_etc = true
+
+	step_etc_gitofish
+	etc_apt_hooks
+	gitolite_upgrade $gtf_etc_hosting_user $gtf_etc_hosting_home gitolite-etc
+
 end
+
+step_record
+
+test $gtf_etc = true; and step_etc_commit
 
 title "Installed."
 

@@ -2,7 +2,11 @@
 #
 # gitofish installer, phase 1 (spec §3): run on the dev machine.
 #
-#   installer/gitofish-install.fish <config.yml>
+#   installer/gitofish-install.fish [--dry-run] <config.yml>
+#
+# On a server with gitofish already, the same command upgrades it and adds modules (spec §3.6): it
+# compares the configuration with the server's install record and prints the plan first. With
+# --dry-run, it stops after the plan and the checks, and changes nothing.
 #
 # Does as much as possible from here, over SSH, to prepare for the interactive installer of phase 2
 # (spec §3.1, Q48):
@@ -32,9 +36,16 @@ function die
 end
 
 
+set --local dry_run false
+
+if test "$argv[1]" = --dry-run
+	set dry_run true
+	set --erase argv[1]
+end
+
 if test ( count $argv ) -ne 1; or contains -- $argv[1] -h --help
 
-	sed --quiet '3,22p' ( status filename ) | string replace --regex '^# ?' ''
+	sed --quiet '3,27p' ( status filename ) | string replace --regex '^# ?' ''
 	exit 2
 
 end
@@ -112,6 +123,46 @@ set ssh $ssh $gtf_ssh_host
 $ssh true; or die "can't reach the server with: $ssh"
 
 $ssh sudo --non-interactive true; or die "the ssh user can't run sudo without a password on the server"
+
+
+# The install record (spec §3.6): a first install, or what is installed. `test` and `cat` work the same
+# in any login shell.
+#
+set --local record /etc/gitofish/installed.yml
+
+if $ssh sudo --non-interactive test -f $record
+
+	$ssh sudo --non-interactive cat $record > $stage/installed.yml; or die "reading $record on the server"
+
+	python3 -I $installer/lib/config.py $config_file $stage/installed.yml > $stage/config.fish; or exit 1
+	source $stage/config.fish
+
+	echo "gitofish is installed on this server: installer $gtf_record_installer, binary $gtf_record_binary."
+	echo "This run will:"
+	printf '  - %s\n' $gtf_plan "install again the binary, the triggers and hooks, the sudoers files, the server configurations, gitolite's rc and the pinned gitolite"
+
+else if $ssh sudo --non-interactive test -e /etc/gitofish -o -e $gtf_path_gitofish
+
+	die "the server has gitofish (/etc/gitofish or $gtf_path_gitofish), but no install record ($record):" \
+		"it was installed before the installer kept one. Running the installer again needs the record."
+
+else
+
+	echo "No gitofish on this server: a first install."
+
+	if test $dry_run = true
+		echo "Dry run: nothing changed."
+		exit 0
+	end
+
+end
+
+
+# What the record says installed this. Not a release version: the installer's commit.
+#
+set --local version ( git -C $installer describe --always --tags --dirty 2>/dev/null ); or set version unknown
+
+printf 'set --global %s %s\n' gtf_installer_version ( string escape -- $version ) gtf_dry_run $dry_run >> $stage/config.fish
 
 
 # 2. fish on the server. This is the one command that isn't fish: there is no fish yet. The

@@ -1,0 +1,296 @@
+#!/usr/bin/fish --no-config
+#
+# Running the installer again (spec §3.6 Tests), on a fresh `provisioned` VM: install the content
+# module, then run again, add the etc module, try changes that can't be made, upgrade while an operation
+# holds a lock, upgrade the binary.
+#
+#   ci/vm.fish test-reinstall       (builds the static binary, restores `provisioned`, runs this)
+#
+#   tests/vm/reinstall.fish <static gitofish binary>
+#
+# Output: one PASS/FAIL line per check. Exit status: the number of failures.
+
+set --global repo     ( realpath ( status dirname )/../.. )
+set --global vagrant  ssh -F $repo/vm/.state/ssh_config default
+set --global work     ( mktemp --directory --tmpdir gitofish-reinstall.XXXXXX )
+set --global failures 0
+set --global binary   $argv[1]
+set --global install  $repo/installer/gitofish-install.fish
+
+test -f "$binary"; or begin; echo "usage: reinstall.fish <static gitofish binary>"; exit 2; end
+
+
+function root; $vagrant sudo $argv; end
+
+# A shell script (the arguments, one line each) as root on the server. The vagrant user's login shell
+# is fish: the script goes to sh on stdin.
+#
+function root_sh; string join \n -- $argv | $vagrant sudo sh -e; end
+
+function ok  --argument-names what; if $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what"; set failures (math $failures + 1); end; end
+function nok --argument-names what; if not $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what (succeeded)"; set failures (math $failures + 1); end; end
+function eq  --argument-names what actual expected
+	if test "$actual" = "$expected"; echo "PASS  $what"; else; echo "FAIL  $what: expected '$expected', got '$actual'"; set failures (math $failures + 1); end
+end
+function has --argument-names what text pattern
+	if string match --quiet -- "*$pattern*" "$text"; echo "PASS  $what"; else; echo "FAIL  $what: no '$pattern' in:"; printf '      %s\n' $text; set failures (math $failures + 1); end
+end
+function hasnt --argument-names what text pattern
+	if not string match --quiet -- "*$pattern*" "$text"; echo "PASS  $what"; else; echo "FAIL  $what: '$pattern' in:"; printf '      %s\n' $text; set failures (math $failures + 1); end
+end
+
+function stat_of; root stat --format %U:%G:%a $argv[1]; end
+function sum_of ; root sha256sum $argv[1] | string split --fields 1 ' '; end
+
+
+# ---- Setup -------------------------------------------------------------------------------------
+
+echo "== setup"
+
+mkdir -p $work/tpl
+ssh-keygen -q -t ed25519 -N "" -C admin@reinstall-test -f $work/admin
+
+set --local host_ip ( string match --regex --groups-only '^\s*HostName\s+(\S+)' < $repo/vm/.state/ssh_config )[1]
+set --local port    ( string match --regex --groups-only '^\s*Port\s+(\S+)'     < $repo/vm/.state/ssh_config )[1]
+
+for spec in content:gitcontent etc:gitetc
+	set --local f ( string split : $spec )
+	printf '%s\n' "Host $f[1]" "  HostName $host_ip" "  Port $port" "  User $f[2]" "  IdentityFile $work/admin" \
+		"  IdentitiesOnly yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
+end
+
+function dev
+	env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=$work/tpl \
+		GIT_AUTHOR_NAME=admin GIT_AUTHOR_EMAIL=a@x GIT_COMMITTER_NAME=admin GIT_COMMITTER_EMAIL=a@x \
+		GIT_SSH_COMMAND="ssh -F $work/ssh_config" git $argv
+end
+
+# The installer's configuration.
+#
+#   config [--etc] [--file-owner <name>] [--binary <file>] [--repo <name>]
+#
+function config
+
+	argparse etc file-owner= binary= repo= -- $argv; or return 1
+
+	set --local owner  content
+	set --local bin    $binary
+	set --local extra  ""
+	set --local etc
+
+	set --query _flag_file_owner; and set owner $_flag_file_owner
+	set --query _flag_binary    ; and set bin   $_flag_binary
+	set --query _flag_repo      ; and set extra "    - { name: $_flag_repo, runtime_group: www-data }"
+	set --query _flag_etc       ; and set etc "etc:" "  admins:" "    - { name: admin, key: $work/admin.pub }"
+
+	printf '%s\n' \
+		"server:" \
+		"  host: default" \
+		"  ssh_config: $repo/vm/.state/ssh_config" \
+		"binary: $bin" \
+		"content:" \
+		"  file_owner: $owner" \
+		"  admins:" \
+		"    - { name: admin, key: $work/admin.pub }" \
+		"  repos:" \
+		"    - { name: website, runtime_group: www-data }" \
+		$extra \
+		$etc > $work/install.yml
+
+	echo $work/install.yml
+end
+
+# Push a new index.html to website's deploy branch.
+#
+function push_website --argument-names text
+	echo $text > $work/website/index.html
+	dev -C $work/website add index.html
+	and dev -C $work/website commit --quiet --message "$text"
+	and dev -C $work/website push --quiet origin deploy 2>&1
+end
+
+
+# ---- A first install ---------------------------------------------------------------------------
+
+echo "== first install"
+
+set --local out ( $install ( config ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+has   "it says it is a first install"       "$out" "a first install"
+eq    "the install record is root's"        ( stat_of /etc/gitofish/installed.yml ) "root:root:600"
+
+set --local record ( root cat /etc/gitofish/installed.yml | string collect )
+
+has   "it records the binary"               "$record" "binary: \"gitofish "
+has   "the configuration"                   "$record" "\"file_owner\": \"content\""
+has   "the sudoers file's hash"             "$record" "\"/etc/sudoers.d/gitofish\": \""
+has   "the binary's hash"                   "$record" "\"/usr/local/lib/gitofish/gitofish\": \""
+has   "gitolite's rc"                       "$record" "\"/home/gitcontent/.gitolite.rc\": \""
+hasnt "no key"                              "$record" "ssh-ed25519"
+
+dev clone --quiet content:website $work/website 2>/dev/null
+dev -C $work/website checkout --quiet -b deploy
+ok    "a push"                              push_website v1
+eq    "deployed"                            ( root cat /srv/gitofish/website/index.html ) v1
+
+
+# ---- Again, nothing changed --------------------------------------------------------------------
+
+echo "== again, the same configuration"
+
+set --local before ( sum_of /etc/gitofish/installed.yml )
+set out ( $install ( config ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+has   "it knows what is installed"          "$out" "gitofish is installed on this server"
+has   "and installs again"                  "$out" "install again the binary"
+eq    "the record is unchanged"             ( sum_of /etc/gitofish/installed.yml ) $before
+nok   "no maintenance file left"            root test -e /run/gitofish-maintenance
+ok    "a push"                              push_website v2
+eq    "deployed"                            ( root cat /srv/gitofish/website/index.html ) v2
+
+
+# ---- A repo added in the configuration: gitolite-admin's ---------------------------------------
+
+echo "== a repo added in the configuration"
+
+set out ( $install ( config --repo blog ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+has   "repos are ignored, with a notice"    "$out" "ignore content.repos: after the install, repos and admins are managed in gitolite-admin"
+nok   "no repo blog"                        root test -e /home/gitcontent/repositories/blog.git
+eq    "the record keeps the repos"          ( sum_of /etc/gitofish/installed.yml ) $before
+
+
+# ---- What can't change -------------------------------------------------------------------------
+
+echo "== a changed file_owner"
+
+set out ( $install ( config --file-owner web ) 2>&1 )
+nok   "refused"                             test $status -eq 0
+has   "it says what"                        "$out" "content.file_owner: installed as 'content', the configuration says 'web'"
+has   "and that nothing changed"            "$out" "Nothing was changed"
+nok   "no user web"                         root getent passwd web
+eq    "the record is unchanged"             ( sum_of /etc/gitofish/installed.yml ) $before
+
+
+echo "== no binary: the placeholder would replace it"
+
+set out ( $install ( config --binary "" ) 2>&1 )
+nok   "refused"                             test $status -eq 0
+has   "it says why"                         "$out" "the placeholder would replace it"
+
+
+echo "== a sudoers file edited by hand"
+
+root_sh "echo '# a quick fix' >> /etc/sudoers.d/gitofish"
+
+set out ( $install ( config ) 2>&1 )
+nok   "refused"                             test $status -eq 0
+has   "it lists the file"                   "$out" "  /etc/sudoers.d/gitofish"
+has   "the file keeps the edit"             ( root cat /etc/sudoers.d/gitofish | string collect ) "# a quick fix"
+nok   "no maintenance file left"            root test -e /run/gitofish-maintenance
+
+root rm /etc/sudoers.d/gitofish
+
+set out ( $install ( config ) 2>&1 )
+ok    "removed, it is written again"        test $status -eq 0
+hasnt "without the edit"                    ( root cat /etc/sudoers.d/gitofish | string collect ) "# a quick fix"
+eq    "as it was"                           ( stat_of /etc/sudoers.d/gitofish ) "root:root:440"
+ok    "a push"                              push_website v3
+
+
+# ---- Adding the etc module ---------------------------------------------------------------------
+
+echo "== --dry-run with etc added"
+
+set out ( $install --dry-run ( config --etc ) 2>&1 )
+ok    "the dry run"                         test $status -eq 0
+has   "the plan adds the module"            "$out" "add the etc module"
+has   "it changes nothing"                  "$out" "Dry run: the checks passed, nothing changed"
+nok   "no user gitetc"                      root getent passwd gitetc
+
+
+echo "== etc added"
+
+set out ( $install ( config --etc ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+ok    "user gitetc"                         root test -d /home/gitetc
+ok    "/etc adopted"                        root test -f /etc/.git
+eq    "the website untouched"               ( root cat /srv/gitofish/website/index.html ) v3
+
+set --local subject ( root git --git-dir=/home/gitetc/repositories/etc.git log -1 --format=%s deploy )
+has   "the installer commits its record"    "$subject" "gitofish installer: "
+has   "the record has etc"                  ( root cat /etc/gitofish/installed.yml | string collect ) "\"/etc/sudoers.d/gitofish-etc\": \""
+ok    "a push to website"                   push_website v4
+
+
+# ---- An operation that holds a lock ------------------------------------------------------------
+
+echo "== upgrading while an operation runs"
+
+# A live process holds website's lock, as a push between PRE_GIT and POST_GIT would.
+#
+set --local holder ( root_sh \
+	"sleep 120 < /dev/null > /dev/null 2>&1 &" \
+	"pid=\$!" \
+	"start=\$( sed 's/.*) //' /proc/\$pid/stat | cut -d ' ' -f 20 )" \
+	"echo \"\$pid \$start\" > /var/lib/gitofish/website.lock" \
+	"echo \$pid" )
+
+# In the background, with its status in a file: fish's `wait` doesn't give it.
+#
+fish --no-config --command "$install "( config --etc )" > $work/upgrade.out 2>&1; echo \$status > $work/upgrade.status" &
+set --local installer_pid $last_pid
+
+for i in ( seq 60 )
+	root test -e /run/gitofish-maintenance; and break
+	sleep 1
+end
+
+ok    "the maintenance file is there"       root test -e /run/gitofish-maintenance
+
+set out ( dev -C $work/website fetch --quiet origin 2>&1 )
+has   "a fetch is refused"                  "$out" "gitofish is being upgraded on this server, try again in a minute"
+
+sleep 3
+ok    "the installer waits"                 kill -0 $installer_pid
+has   "and says for what"                   ( cat $work/upgrade.out | string collect ) "waiting for: website (process $holder)"
+
+root kill $holder
+
+for i in ( seq 120 )
+	test -e $work/upgrade.status; and break
+	sleep 1
+end
+
+eq    "the installer goes on"               ( cat $work/upgrade.status ) 0
+nok   "the maintenance file is gone"        root test -e /run/gitofish-maintenance
+ok    "a push"                              push_website v5
+
+
+# ---- A new binary ------------------------------------------------------------------------------
+
+echo "== a new binary"
+
+# The same program with a byte appended: another file, as a new build would be.
+#
+cp $binary $work/gitofish-new
+printf '\n' >> $work/gitofish-new
+
+set --local old_sum ( sum_of /usr/local/lib/gitofish/gitofish )
+set out ( $install ( config --etc --binary $work/gitofish-new ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+eq    "the binary is the new one"           ( sum_of /usr/local/lib/gitofish/gitofish ) ( sha256sum $work/gitofish-new | string split --fields 1 ' ' )
+has   "the record has its hash"             ( root cat /etc/gitofish/installed.yml | string collect ) ( sha256sum $work/gitofish-new | string split --fields 1 ' ' )
+eq    "owner and mode"                      ( stat_of /usr/local/lib/gitofish/gitofish ) "root:gitofish:750"
+ok    "a push"                              push_website v6
+eq    "deployed"                            ( root cat /srv/gitofish/website/index.html ) v6
+
+set subject ( root git --git-dir=/home/gitetc/repositories/etc.git log -1 --format=%s deploy )
+has   "the record change is the installer's commit" "$subject" "gitofish installer: "
+
+
+rm -rf $work
+
+echo
+test $failures -eq 0; and echo "All passed."; or echo "$failures failed."
+exit $failures

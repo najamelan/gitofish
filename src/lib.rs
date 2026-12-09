@@ -51,12 +51,12 @@ pub mod validate    ;
 
 pub use
 {
-	adopt  :: adopt                                                ,
-	cli    :: { CliArgs, Command, RepoArgs                       } ,
-	config :: { Identity, ServerConfig                           } ,
-	deploy :: deploy                                               ,
-	sync   :: { sync, sync_with, Relation, RepoSync, SyncOutcome } ,
-	target :: Target                                               ,
+	adopt  :: adopt                                                             ,
+	cli    :: { CliArgs, Command, RepoArgs                                    } ,
+	config :: { Identity, ServerConfig                                        } ,
+	deploy :: deploy                                                            ,
+	sync   :: { sync, sync_locked, sync_with, Relation, RepoSync, SyncOutcome } ,
+	target :: Target                                                            ,
 };
 
 

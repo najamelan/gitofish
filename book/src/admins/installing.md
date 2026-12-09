@@ -61,9 +61,34 @@ gitolite configuration with your repos and admins, and installs gitofish.
 Without `binary:`, a placeholder is installed that refuses every operation on managed repos, until
 you install the real binary.
 
-**The installer runs once.** It refuses to overwrite what it would create; re-running it on an
-installed server isn't supported. Add repos and admins later through `gitolite-admin` (next
-chapter).
+Add repos and admins later through `gitolite-admin` (next chapter).
+
+## Running it again
+
+Run the same command again to upgrade gitofish (a new `binary:`, a new installer), to add the
+module you didn't install the first time (`etc:` or `content:`), or to change the identity of server
+commits or `runtime_groups`. See what it would do first:
+
+```sh
+installer/gitofish-install.fish --dry-run my-server.yml
+```
+
+The installer keeps a record of what it installed, in `/etc/gitofish/installed.yml`, and compares
+your configuration with it:
+
+- **Repos and admins** in the configuration are ignored: after the install, they are managed in
+  `gitolite-admin`. The installer says so.
+- **Users, paths, groups, branches** can't change: they would mean moving data. The installer
+  stops, says which, and changes nothing. So does it when the configuration drops a module.
+- **Files it wrote** that someone edited since, like a line added to `/etc/sudoers.d/gitofish`:
+  it stops and lists them, rather than overwrite your edit. Move the change into a file of your
+  own (another file in `sudoers.d`, `gitolite.conf` for gitolite), then put the file back or delete
+  it: a missing file is written again.
+
+While it upgrades, pushes and fetches are refused with "gitofish is being upgraded on this server,
+try again in a minute". It waits for those that run, for at most 5 minutes. With the etc module,
+the installer commits its own changes to `/etc` as `gitofish installer: <version>`: fetch and merge
+it like any server commit.
 
 ## 4. Check it
 

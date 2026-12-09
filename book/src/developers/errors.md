@@ -127,3 +127,7 @@ server is not in the state gitofish expects, and it refuses to guess.
 
 **`gitofish: waiting for another operation on '…' to finish (transaction …)`**
 : Not an error. Someone else's push or fetch is running; yours continues when it is done.
+
+**`gitofish is being upgraded on this server, try again in a minute`**
+: Your administrator is running the installer to upgrade gitofish. Nothing was done: run the same
+  command again once the upgrade is over.

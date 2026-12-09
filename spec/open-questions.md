@@ -26,8 +26,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 
 ## Deferred to the failure pass (§6)
 
-- **Q28.** A tree that disappears after it was deployed.
-- **Q29.** Stale git locks.
+(none left)
 
 ## Answered
 
@@ -68,6 +67,11 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q28 → §6.1 E1.** A tree that is missing, or whose tracked files are all gone at once, after
+  it was deployed: fail with a message, record nothing.
+- **Q29 → §6.1 E5.** Stale git locks are removed with a warning: under the repo lock, any git
+  lock is left by a crashed run. A pid in git's lock files is not possible (libgit2 writes the
+  new index into `index.lock`) and not needed (the repo lock has the pid and start time).
 - **Q25 → DEPLOY.** A failed deploy restores `old`: forced checkout that also removes files the
   deploy added, submodules aligned back (added ones removed, removed ones fetched again), then
   `.gitofish.yml` of `old` applied. On the first push the tree is left as it is.

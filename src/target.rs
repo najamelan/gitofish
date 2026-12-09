@@ -126,10 +126,27 @@ impl Target
 	}
 
 
+
 	/// Open the tree's repository, through its git dir.
 	//
 	pub fn open( &self ) -> Result<Repository>
 	{
+		// The git dir exists, so the tree was deployed before. A missing tree needs an admin (spec E1,
+		// Q28): never sync it as "every file deleted".
+		//
+		if !self.tree.is_dir()
+		{
+			bail!
+			(
+				"the tree {} of '{}' is missing, but it was deployed before (its git dir exists): restore \
+				 it, or remove {} to deploy it afresh",
+				self.tree.display(),
+				self.name,
+				self.git_dir.display(),
+			);
+		}
+
+
 		let repo =
 
 			Repository::open( &self.git_dir ).with_context( || format!( "opening {}", self.git_dir.display() ) )?;

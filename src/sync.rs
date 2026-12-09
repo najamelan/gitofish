@@ -127,6 +127,8 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 	}
 
 
+	hardening::remove_stale_git_locks( &target.git_dir )?;
+
 	let nodes     = submodule::walk( target.open()?, &target.name )?;
 	let committed = commit_all( &nodes, &target.branch, identity )?;
 	let mut repos = Vec::with_capacity( nodes.len() );
@@ -187,6 +189,7 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 	// (spec §6.2).
 	//
 	hardening::clear_index_bits( &mut index )?;
+	hardening::check_not_emptied( repo, &index, &node.label )?;
 
 	let gitlinks = submodule::moved_gitlinks( repo, &index )?;
 	let statuses = repo.statuses( Some( &mut options ) )?;

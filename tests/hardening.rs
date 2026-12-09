@@ -253,3 +253,96 @@ fn info_files_refused()
 
 	assert_eq!( sync( &f.target, &identity() ).expect( "comments are fine" ).committed(), None );
 }
+
+
+
+/// A deployed tree that is missing fails, with a message saying what to do (E1, Q28): SYNC and
+/// DEPLOY alike, and nothing is pushed.
+//
+#[ test ]
+//
+fn missing_tree()
+{
+	let f = website();
+
+	fs::remove_dir_all( &f.target.tree ).expect( "rm tree" );
+
+	let e = err( &f );
+
+	assert!( e.contains("is missing, but it was deployed before"), "{e}" );
+
+	let w2 = f.dev_commit( &[f.bare_deploy().expect( "deploy" )], &[("a.txt", "2")] );
+	let e  = deploy( &f.target, &identity(), f.bare_deploy().expect("deploy"), w2 ).expect_err( "deploy must refuse" );
+
+	assert!( format!( "{e:#}" ).contains("is missing"), "{e:#}" );
+}
+
+
+
+/// An empty tree where files were (an unmounted disk) fails instead of committing the deletion of
+/// everything (Q28). Deleting some files is a change like any other.
+//
+#[ test ]
+//
+fn emptied_tree()
+{
+	let f      = website();
+	let before = f.bare_deploy();
+
+	fs::remove_dir_all( &f.target.tree ).expect( "rm tree" );
+	fs::create_dir( &f.target.tree ).expect( "empty tree" );
+
+	let e = err( &f );
+
+	assert!( e.contains("every file of"), "{e}" );
+	assert_eq!( f.bare_deploy(), before, "nothing pushed" );
+
+	f.write( "a.txt", "back" );
+
+	assert!( sync( &f.target, &identity() ).expect( "one file is enough" ).committed().is_some() );
+}
+
+
+
+/// Git lock files left by a crashed run are removed (Q29), also in submodules.
+//
+#[ test ]
+//
+fn stale_git_locks_removed()
+{
+	let f   = Fixture::new();
+	let css = f.add_repo( "css" );
+	let c1  = css.commit( &[], &[("style.css", "1")], &[] );
+	let w1  = f.dev_commit_with( &[], &[( ".gitmodules", &gitmodules( &[("css", &css.name)] ) )], &[("css", c1)] );
+
+	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
+	f.move_bare(w1);
+
+
+	let locks = [
+		"index.lock",
+		"HEAD.lock",
+		"refs/heads/deploy.lock",
+		"modules/css/index.lock",
+	]
+
+	.map( |l| f.target.git_dir.join(l) );
+
+
+	for lock in &locks
+	{
+		fs::write( lock, "" ).expect( "lock" );
+	}
+
+
+	f.write( "css/style.css", "changed" );
+
+	let outcome = sync( &f.target, &identity() ).expect( "sync despite the locks" );
+
+	assert!( outcome.committed().is_some() );
+
+	for lock in &locks
+	{
+		assert!( !lock.exists(), "{}", lock.display() );
+	}
+}

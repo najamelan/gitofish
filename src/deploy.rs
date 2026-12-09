@@ -4,7 +4,11 @@
 //! push, the pushed objects are in the bare repo, but its deploy branch still points to `old`. An
 //! error here fails the developer's push, so the tree and the bare repo stay in step.
 //
-use crate::{ import::*, claim, permissions::Rules, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
+use
+{
+	crate :: { import::*, claim, hardening, permissions::Rules           } ,
+	crate :: { submodule::{ self, Node }, sync, Identity, Target, REMOTE } ,
+};
 
 
 
@@ -22,6 +26,7 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 	// (spec Q65).
 	//
 	claim::claim( &target.claims, &target.name, &target.name )?;
+	hardening::remove_stale_git_locks( &target.git_dir )?;
 
 	let repo = match target.git_dir.exists()
 	{

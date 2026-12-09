@@ -14,7 +14,8 @@
 //!   `info/attributes`, and the assume-unchanged and skip-worktree bits of the index. These are
 //!   checked here, or cleared ([`clear_index_bits`]).
 //
-use crate::{ import::*, transport };
+use crate              :: { import::*, transport } ;
+use std::os::unix::ffi :: OsStrExt                 ;
 
 
 
@@ -126,6 +127,93 @@ pub fn clear_index_bits( index: &mut Index ) -> Result<()>
 		entry.flags_extended &= !SKIP_WORKTREE;
 
 		index.add( &entry )?;
+	}
+
+
+	Ok(())
+}
+
+
+
+/// Every tracked file of the repo is gone from its work tree, at once: an unmounted disk, a restore
+/// that didn't run, not a change to record (spec E1, Q28). Fail instead of committing the deletion of
+/// everything.
+//
+pub fn check_not_emptied( repo: &Repository, index: &Index, label: &str ) -> Result<()>
+{
+	let Some( work_dir ) = repo.workdir()
+
+	else
+	{
+		return Ok(());
+	};
+
+
+	let mut files = index.iter().filter( |e| e.mode != 0o160000 ).peekable();
+
+
+	if files.peek().is_none()
+	{
+		return Ok(());
+	}
+
+
+	let any_left = files.any( |e|
+	{
+		let path = std::ffi::OsStr::from_bytes( &e.path );
+		fs::symlink_metadata( work_dir.join(path) ).is_ok()
+	});
+
+
+	if !any_left
+	{
+		bail!
+		(
+			"{label}: every file of {} is gone: an unmounted disk? Refusing to record it as deleted (spec Q28)",
+			work_dir.display()
+		);
+	}
+
+
+	Ok(())
+}
+
+
+
+/// Delete the lock files git leaves in a git dir (`index.lock`, `HEAD.lock`, `refs/…/x.lock`, …),
+/// submodules included (spec E5, Q29).
+///
+/// Call only while holding the repo's own lock (`lock.rs`): only gitofish writes in the git dirs, and
+/// only under that lock, so any git lock file found then was left by a run that crashed. libgit2 would
+/// refuse to work until an admin removed it.
+//
+pub fn remove_stale_git_locks( git_dir: &Path ) -> Result<()>
+{
+	if !git_dir.is_dir()
+	{
+		return Ok(());
+	}
+
+
+	for entry in fs::read_dir( git_dir ).with_context( || format!( "reading {}", git_dir.display() ) )?
+	{
+		let entry = entry?;
+		let path  = entry.path();
+		let kind  = entry.file_type()?;
+
+		// objects/ holds no git locks, and can be large.
+		//
+		if kind.is_dir() && entry.file_name() != "objects"
+		{
+			remove_stale_git_locks( &path )?;
+		}
+
+		else if    kind.is_file()
+		          && path.extension().is_some_and( |e| e == "lock" )
+		{
+			warn!( "removing the stale git lock {}", path.display() );
+			fs::remove_file( &path ).with_context( || format!( "removing {}", path.display() ) )?;
+		}
 	}
 
 

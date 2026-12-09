@@ -1,8 +1,9 @@
-# 8. Checks and actions around a deploy (Q11)  [draft]
+# 8. Checks and actions around a deploy (Q11)  [agreed, §8.6 draft]
 
 A deployed file often does nothing on its own. A new `nginx.conf` takes effect when nginx reloads, a
 new `composer.lock` when `composer install` runs. Today the developer has to ssh in for that, which
-gitofish is meant to make unnecessary. This section adds commands that a deploy runs.
+gitofish is meant to make unnecessary. This section adds commands that a deploy runs, **in the etc
+module only** for now (§8.4, Q74).
 
 ## 8.1 Two kinds
 
@@ -40,8 +41,18 @@ on_deploy:
 - **`check` and `run`:** a command line, split on spaces, **without a shell**: no pipes, no
   quoting, no variables. A list (`[ systemctl, reload, nginx ]`) for an argument with spaces. The
   program is an absolute path, or is looked for in `/usr/sbin:/usr/bin:/sbin:/bin`.
-- **Order:** the entries in the order written; within an entry, `check` before `run`. All checks of
-  a deploy run before any action.
+- **Order:** the built-in entries (§8.6) first, in their order, then the file's, in the order
+  written; within an entry, `check` before `run`. All checks of a deploy run before any action.
+- **Built-in entries** (§8.6) come with gitofish. The file replaces one by giving an entry of the
+  same name, which keeps the built-in's place in the order, or turns it off with `false`:
+
+  ```yaml
+  on_deploy:
+    nginx: false
+    sshd :
+      when: [ "ssh/sshd_config" ]
+      run : systemctl reload sshd
+  ```
 - Unknown keys are an error, as everywhere in the file.
 
 Who may declare what, and as which user it runs, differs per module: §8.4.
@@ -49,7 +60,7 @@ Who may declare what, and as which user it runs, differs per module: §8.4.
 ## 8.3 When they run
 
 **Checks:** in DEPLOY, after FIX-PERMISSIONS and the validators (§7.7), before the deploy branch
-moves (P8). In the content module, after FIX-PERMISSIONS. The first that fails stops the others,
+moves (P8). The first that fails stops the others,
 restores `old` and rejects the push with its output. After a restore, nothing runs: the files of
 `old` are back, and no action ever ran for `new`.
 
@@ -75,12 +86,14 @@ Entries come from `/etc/.gitofish.yml` and run **as root**. Whoever can push to 
 already (§7.1): a cron file does the same, a minute later. There is nothing to protect here, and
 the convenience is real.
 
-### The content module
+### The content module: not yet (Q74)
 
-Here it is not free. The trees of all sites belong to **one file owner** (T3). A command that runs
-as the file owner and runs code from the repo (`composer install` runs the packages' scripts,
-`php artisan cache:clear` runs the site) lets the developers of one site write the files of every
-other site. Today they can't. And a reload of `php-fpm` needs root. Q74.
+`on_deploy` in a content tree fails the deploy: "checks and actions exist only in the etc module".
+The trees of all sites belong to **one file owner** (T3). A command that runs as the file owner and
+runs code from the repo (`composer install` runs the packages' scripts, `php artisan cache:clear`
+runs the site) would let the developers of one site write the files of every other site. Today they
+can't. And a reload of `php-fpm` needs root. Content sites build before the push and reload by hand,
+until one file owner per site (Q74 (c)) makes it safe.
 
 ## 8.5 How a command runs
 
@@ -93,13 +106,50 @@ other site. Today they can't. And a reload of `php-fpm` needs root. Q74.
 - stdout and stderr are combined. What a check prints reaches the developer only when it fails;
   what an action prints always does. Both go to the journal.
 
-## 8.6 Tests
+## 8.6 Built-in entries  [draft]
+
+What a Debian server needs after the usual changes to `/etc`, so that nobody has to write it. A
+built-in entry is **skipped when what it needs isn't installed**: its programs (on the fixed `PATH`),
+and for a service, its unit (known to systemd: `systemctl try-reload-or-restart` fails with
+status 5 for an unknown unit, found in the VM). A glob unit (`php*-fpm`) matching nothing is fine. An entry of the file is never skipped: a missing
+program fails it, since that is a typo.
+
+| Name | When | Check | Run |
+|---|---|---|---|
+| `systemd` | `systemd/**`, `fstab`, `crypttab` | | `systemctl daemon-reload` |
+| `sysctl` | `sysctl.conf`, `sysctl.d/**` | | `sysctl --system` |
+| `udev` | `udev/rules.d/**` | | `udevadm control --reload` |
+| `sshd` | `ssh/sshd_config`, `ssh/sshd_config.d/**` | (the validator, §7.7) | `systemctl try-reload-or-restart ssh` |
+| `nginx` | `nginx/**` | `nginx -t` | `systemctl try-reload-or-restart nginx` |
+| `apache2` | `apache2/**` | `apache2ctl configtest` | `systemctl try-reload-or-restart apache2` |
+| `php-fpm` | `php/*/fpm/**` | | `systemctl try-reload-or-restart php*-fpm` |
+| `postfix` | `postfix/**` | `postfix check` | `systemctl try-reload-or-restart postfix` |
+| `aliases` | `aliases` | | `newaliases` |
+
+- **`systemd` first:** a changed unit file and its service's configuration in one push need the
+  daemon-reload before the reload. A changed `fstab` makes new mount units, but mounts nothing: the
+  book says to mount by hand.
+- **`try-reload-or-restart`** reloads a service that runs, and leaves one that is stopped alone: a
+  push doesn't start what the admin stopped.
+- **No check of `fstab`,** though a broken one can stop the next boot. `findmnt --verify` (util-linux
+  2.41, found in the VM) refuses too much: a mount point that doesn't exist yet (systemd creates it)
+  is an error, so is a device that isn't attached, even with `nofail`; a garbage line is not a parse
+  error. The book shows it as an entry to add for those whose `fstab` passes it.
+- **Not built in, on purpose:** the network (`network/interfaces`, `netplan/**`,
+  `systemd/network/**`) and the firewall (`nftables.conf`, `iptables/**`). Reloading them can cut the
+  connection the push came through, and lock everyone out. The book shows how to add such an entry,
+  with that warning.
+- The validators (§7.7) stay separate: they can't be turned off.
+
+## 8.7 Tests
 
 L2: parsing (`when`, the command split, a list, unknown keys, a relative program not on the fixed
-`PATH`), the selection by changed paths (submodules, the first deploy), a failing check restores
-`old`, the actions file written by DEPLOY and consumed by POST_GIT, the time limit, the cleared
-environment.
+`PATH`, `false`, a replaced built-in keeping its place), `on_deploy` refused in a content tree, the
+selection by changed paths (submodules, the first deploy), a built-in skipped when its program is
+missing, a failing check restores `old`, the actions file written by DEPLOY and consumed by
+POST_GIT, the time limit, the cleared environment.
 
 L3 (`test-etc`): nginx installed; a pushed `nginx.conf` that fails `nginx -t` is rejected and the
 running nginx is untouched; a good one is live after the push, served by the reloaded nginx; a
-failing action is shown and the deploy stays.
+changed unit file is picked up (daemon-reload); a failing action is shown and the deploy stays; the
+output of an action reaches the developer.

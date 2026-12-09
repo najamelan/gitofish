@@ -11,20 +11,6 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 ## Features: decide before implementation
 
 - **Q10.** Should detection also run without a git operation (timer + alert)?
-- **Q11 → §8 [draft].** Checks before a deploy goes live and actions after it (reloads, composer,
-  cache clear), declared in `.gitofish.yml` under `on_deploy`. To agree: the split into checks and
-  actions, the format, when they run.
-- **Q74.** Checks and actions in the content module (§8.4). The file owner is shared by all sites,
-  so a command run as the file owner that runs the repo's code gives one site's developers the files
-  of every site. Options:
-  - **(a) etc module only, for now.** Content sites keep doing their builds before the push
-    (`vendor/` committed) and their reloads by hand. Nothing to weaken. *(recommended first step)*
-  - **(b) Commands the admin allows,** in the installer configuration per repo (`after_deploy:
-    systemctl reload php8.2-fpm`), with a sudo rule the installer writes for exactly that command;
-    `.gitofish.yml` can only name them. Safe for reloads; nothing that runs the repo's code.
-  - **(c) One file owner per site,** so that the repo's code can run as that site's own owner.
-    The model for `composer install` and cache clears, but a change to T3 and to the installer:
-    a module of its own.
 
 ## etc and homes (later modules)
 
@@ -84,6 +70,11 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q69 → §7.4.** A path no rule of `.gitofish.yml` matches gets `root:root`, files `0600`,
   directories `0700` (`0700` for an executable file): the same mechanism as the content module, with
   owners. Modes stay exact.
+- **Q11 → §8.** Checks before a deploy goes live (can refuse it) and actions after it (can't),
+  declared in `.gitofish.yml` under `on_deploy`, with built-in entries for the usual services.
+- **Q74 → §8.4.** The etc module only, for now: the content module's file owner is shared by all
+  sites, so a command running the repo's code would reach every site. Later, with one file owner per
+  site.
 - **Q73 → §7.6.** An adopted history keeps its private keys unless the admin lists them in
   `scrub_history`: the installer then removes them from every commit, before anyone clones. It warns
   when a history holds keys and nothing is scrubbed. No rewrite after installation: a new key instead.

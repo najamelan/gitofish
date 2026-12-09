@@ -232,8 +232,8 @@ the duration of the check (milliseconds): `sudo` reads `sudoers` at each call, `
 restart.
 
 The validators are part of gitofish, not of the repo or of gitolite.conf: a push can't turn them
-off. More of them (`nginx -t`, `named-checkconf`, …), and actions after a
-deploy (reloading sshd, nginx), belong to Q11.
+off. Checks a repo declares (`nginx -t`) and actions after a deploy (reloading sshd, nginx) are
+§8.
 
 gitofish can't catch everything that locks people out (a wrong `authorized_keys`, a firewall rule).
 The book says so.

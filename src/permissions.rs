@@ -560,9 +560,9 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 
 
 
-/// Adoption of a root tree (spec §7.6 step 4): write `.gitofish.yml` from the tree's state, a `"**": 0644`
-/// rule (directories `0755`) then one exact rule for every path the next commit will track whose
-/// owner, group or mode differs from it. Then check that the file reproduces the tree exactly.
+/// Adoption of a root tree (spec §7.6 step 4): write `.gitofish.yml` from the tree's state, one exact rule
+/// for every path the next commit will track whose owner, group or mode differs from the defaults. No
+/// pattern, so that a path added later gets the defaults. Then check that the file reproduces the tree exactly.
 ///
 /// An existing `.gitofish.yml` is kept, and must describe the tree. Fails, listing them, on modes no
 /// rule can express.
@@ -574,8 +574,10 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 
 	if !file.exists()
 	{
-		let base  = "permissions:\n  \"**\": 0644\n";
-		let rules = Rules::parse( base )?;
+		// No pattern: each path that differs from the defaults gets its own rule, so that a file added
+		// later gets the defaults (0600, 0700 when executable in git, root:root).
+		//
+		let rules = Rules::default();
 		let ids   = Ids::resolve( &rules, uid, gid )?;
 
 		let (changes, inexpressible) = differences( tree, &rules, &ids, to_track( repo )? )?;
@@ -603,29 +605,27 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 			"# The owners and modes of {}: see the gitofish book, \"Permissions: .gitofish.yml\".\n\
 			 #\n\
 			 # Written by gitofish when it adopted the server's {0}: the rules below describe it as it was then.\n\
+			 # A path without a rule is root:root, 0600 for a file (0700 when executable in git) and 0700 for a\n\
+			 # directory.\n\
 			 #\n\
-			 {base}",
+			 permissions:{}\n",
 			tree.display(),
+			if changes.is_empty() { " {}" } else { "" },
 		);
 
 
-		if !changes.is_empty()
+		for (path, rule) in &changes
 		{
-			text.push_str( "\n  # What differs from \"**\" at adoption.\n" );
+			let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
 
-			for (path, rule) in &changes
-			{
-				let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
-
-				text.push_str( &format!( "  \"{key}\": {rule}\n" ) );
-			}
+			text.push_str( &format!( "  \"{key}\": {rule}\n" ) );
 		}
 
 
 		Rules::parse( &text ).context( "the generated rules don't parse" )?;
 
 		fs::write( &file, &text ).with_context( || format!( "writing {}", file.display() ) )?;
-		fs::set_permissions( &file, fs::Permissions::from_mode(0o644) )?;
+		fs::set_permissions( &file, fs::Permissions::from_mode(0o600) )?;
 	}
 
 

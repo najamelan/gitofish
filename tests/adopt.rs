@@ -145,11 +145,13 @@ fn generated_rules_reproduce_the_tree()
 
 
 	for rule in [
+		"\"cron.daily\": 0755",
 		"\"cron.daily/backup\": 0755",
+		"\"hostname\": 0644",
 		"\"shadow\": 0640",
-		"\"sudoers\": 0440",
+		"\"ssl\": 0755",
 		"\"ssl/private\": 0710",
-		"\"ssl/private/key\": 0600",
+		"\"sudoers\": 0440",
 	]
 	{
 		assert!( yml.contains(rule), "{rule} in:\n{yml}" );
@@ -158,9 +160,9 @@ fn generated_rules_reproduce_the_tree()
 
 	assert!
 	(
-		   !yml.contains( "\"hostname\"" )
-		&& !yml.contains( "\"ssl\":" ),
-		"no rule where \"**\" fits:\n{yml}",
+		   !yml.contains( "\"**\"" )
+		&& !yml.contains( "\"ssl/private/key\"" ),
+		"no pattern, and no rule where the defaults fit:\n{yml}",
 	);
 
 	assert_eq!( f.bare.find_commit( commit ).expect( "commit" ).message().ok(), Some(libgitofish::adopt::MESSAGE) );
@@ -182,7 +184,7 @@ fn generated_rules_reproduce_the_tree()
 	after.remove( ".gitofish.yml" );
 
 	assert_eq!( after                    , before                               );
-	assert_eq!( f.mode( ".gitofish.yml" ), 0o644                                );
+	assert_eq!( f.mode( ".gitofish.yml" ), 0o600                                );
 	assert_eq!( f.mode( ".git"          ), 0o600 , "the gitfile is root's only" );
 
 	assert!( libgitofish::sync( &f.target, &identity() ).expect( "sync" ).committed().is_none() );

@@ -2,8 +2,6 @@
 
 [![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 [![Build Status](https://github.com/najamelan/gitofish/workflows/ci/badge.svg?branch=release)](https://github.com/najamelan/gitofish/actions)
-[![Docs](https://docs.rs/gitofish/badge.svg)](https://docs.rs/gitofish)
-[![crates.io](https://img.shields.io/crates/v/gitofish.svg)](https://crates.io/crates/gitofish)
 
 
 > Deploy to your server with git push

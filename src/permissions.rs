@@ -8,9 +8,9 @@
 //!
 //! ```yaml
 //! permissions:
-//!   uploads    : "2770"
-//!   config.php : "0600"
-//!   "**/*.sh"  : "0750"
+//!   uploads    : 2770
+//!   config.php : 0600
+//!   "**/*.sh"  : 0750
 //! ```
 //!
 //! The runtime user may write to parts of the tree (uploads). So:
@@ -158,6 +158,7 @@ impl Rules
 
 
 		let settings: Settings = serde_norway::from_str( text )?;
+		let plain     = plain_numbers( text );
 		let mut rules = Vec::new();
 
 
@@ -171,16 +172,29 @@ impl Rules
 			};
 
 
-			let mode = match value
+			// Unquoted, `0640` is a string to YAML, but `2770` is a number. Either way, the digits are the
+			// mode, read as octal.
+			//
+			let mode = match &value
 			{
-				serde_norway::Value::String( mode ) =>
+				serde_norway::Value::String( mode ) => mode.clone(),
+
+				serde_norway::Value::Number(n) if n.as_u64().is_some_and( |n| plain.contains( &n.to_string() ) ) =>
 				{
-					parse_mode( &mode ).with_context( || format!( "the mode of '{key}'" ) )?
+					n.to_string()
 				}
 
-				other => bail!( "the mode of '{key}' must be a quoted octal string like \"0640\", not {other:?}" )
+				other =>
+				{
+					bail!
+					(
+						"the mode of '{key}' must be octal digits like 0640, not {other:?} (YAML's 0o, 0x and 0b numbers mean something else)"
+					)
+				}
 			};
 
+
+			let mode = parse_mode( &mode ).with_context( || format!( "the mode of '{key}'" ) )?;
 
 			let pattern = parse_pattern( &key )?;
 			let literal = !key.contains( ['*', '?'] );
@@ -241,6 +255,32 @@ impl Rules
 
 		last
 	}
+}
+
+
+
+/// The values written as plain digits, unquoted (`uploads: 2770`). YAML reads them as decimal numbers,
+/// but it also reads `0o640`, `0x1a0` or `0b111` as numbers, whose decimal digits would be a different
+/// mode. So a number is a mode only when it was written as plain digits.
+///
+/// Block style only, one `key: value` per line: anything else (flow style, a key with ` #` in it) is
+/// simply not found here, and the mode is refused rather than misread.
+//
+fn plain_numbers( text: &str ) -> std::collections::HashSet<String>
+{
+	text
+
+		.lines()
+		.filter_map( |line|
+		{
+			let line       = line.split( " #" ).next()?;
+			let (_, value) = line.rsplit_once(':')?;
+			let value      = value.trim();
+
+			(   !value.is_empty()
+			 && value.bytes().all( |b| b.is_ascii_digit() )).then( || value.to_string() )
+		})
+		.collect()
 }
 
 
@@ -571,7 +611,30 @@ mod tests
 		assert!( rules.rules[0].literal );
 		assert!( !rules.rules[1].literal );
 
-		assert!( Rules::parse( "permissions:\n  uploads: 2770\n" ).is_err(), "unquoted mode" );
+
+		for unquoted in [
+			"uploads: 2770",
+			"uploads: 0640",
+			"uploads: 755",
+			"uploads: 2770 # a comment: here",
+		]
+		{
+			assert!( Rules::parse( &format!( "permissions:\n  {unquoted}\n" ) ).is_ok(), "{unquoted}" );
+		}
+
+
+		for misread in ["a: 0o640", "a: 0x1a0", "a: 0b111", "a: 6.4e2", "{ a: 640 }"]
+		{
+			assert!( Rules::parse( &format!( "permissions:\n  {misread}\n" ) ).is_err(), "{misread}" );
+		}
+
+
+		assert_eq!
+		(
+			Rules::parse( "permissions:\n  a: 2770\n"     ).unwrap() ,
+			Rules::parse( "permissions:\n  a: \"2770\"\n" ).unwrap() ,
+		);
+
 		assert!( Rules::parse( "permission:\n  uploads: \"2770\"\n" ).is_err(), "unknown key" );
 		assert_eq!( Rules::parse("").unwrap(), Rules::default() );
 		assert_eq!( Rules::parse( "{}" ).unwrap(), Rules::default() );

@@ -149,7 +149,7 @@ echo "== FIX-PERMISSIONS: the modes of .gitofish.yml, set by the file owner"
 ok  "merge the server commits" dev -C $work/web merge -q --no-edit origin/deploy
 mkdir -p $work/web/uploads; touch $work/web/uploads/.keep
 printf '%s\n' 'uploads/*' '!uploads/.keep' > $work/web/.gitignore
-printf '%s\n' 'permissions:' '  uploads: "2770"' '  index.html: "0600"' > $work/web/.gitofish.yml
+printf '%s\n' 'permissions:' '  uploads: 2770' '  index.html: 0600' > $work/web/.gitofish.yml
 echo v6 > $work/web/index.html; dev -C $work/web add index.html .gitofish.yml .gitignore uploads; dev -C $work/web commit -qm web6
 ok  "push" dev -C $work/web push -q origin deploy
 eq  "tree v6" ( root cat $T/index.html ) v6
@@ -158,7 +158,7 @@ eq  "uploads 2770, the runtime group may write" ( root stat --format="'%a %U:%G'
 eq  "other files keep the defaults" ( root stat --format=%a $T/css/style.css ) 640
 as_www "sh -c 'echo upload > $T/uploads/photo.jpg'"
 eq  "the runtime user can upload" ( root cat $T/uploads/photo.jpg ) upload
-printf '%s\n' 'permissions:' '  uploads: "2770"' '  index.html: "0600"' '  missing.php: "0600"' > $work/web/.gitofish.yml
+printf '%s\n' 'permissions:' '  uploads: 2770' '  index.html: 0600' '  missing.php: 0600' > $work/web/.gitofish.yml
 echo v7 > $work/web/index.html; dev -C $work/web commit -qam web7
 nok "a rule for a missing path rejects the push" dev -C $work/web push -q origin deploy
 eq  "tree back to v6" ( root cat $T/index.html ) v6

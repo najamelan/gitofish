@@ -130,9 +130,9 @@ The file is data that gitofish parses, never code that it runs. (etc, later: `et
 ```yaml
 # .gitofish.yml
 permissions:
-  uploads    : "2770"   # the runtime group may write here
-  config.php : "0600"   # not even the runtime group may read it
-  "**/*.sh"  : "0750"
+  uploads    : 2770   # the runtime group may write here
+  config.php : 0600   # not even the runtime group may read it
+  "**/*.sh"  : 0750   # a key with * must be quoted: YAML reserves it
 ```
 
 - **Read from the commit**, not from the tree: the file of `new` after a deploy, of `old` after
@@ -147,9 +147,10 @@ permissions:
   - A key without `*` or `?` names one path, which **must exist** and must not be a symlink:
     a typo fails the deploy instead of being ignored.
   - A pattern may match nothing.
-- **Modes are octal strings** (`"2770"`; quote them). A number is an error: YAML reads an
-  unquoted `2770` as the decimal number 2770. (An unquoted `0640` reaches gitofish as the
-  string `0640`, so it works, but quoting is the rule.)
+- **Modes are octal digits,** quoted or not: `2770`, `0640`, `"0640"`. gitofish reads the
+  digits as written. YAML's own number notations (`0o640`, `0x1a0`, `0b111`) are refused: their
+  digits would be a different mode. (Implementation: YAML reads `2770` as a number and `0640`
+  as a string; a number counts only if the file has it as plain digits.)
 - **Allowed bits:** read, write and execute for the owner and the group; read and execute for
   others; the setgid bit and sticky bit on directories. Never setuid, never setgid on a file,
   never write for others.

@@ -13,7 +13,7 @@ use
 };
 
 
-const RULES: &str = "permissions:\n  uploads: \"2770\"\n  config.php: \"0600\"\n  \"**/*.sh\": \"0700\"\n";
+const RULES: &str = "permissions:\n  uploads: 2770\n  config.php: 0600\n  \"**/*.sh\": 0700\n";
 
 
 /// Without `.gitofish.yml`: the defaults of T3. Directories 2750, files 0640, 0750 with git's
@@ -175,11 +175,11 @@ fn missing_path_restores_old()
 fn invalid_file()
 {
 	for (text, message) in [
-		( "permissions:\n  a: 2770\n"       , "quoted octal string" ) ,
-		( "permissions:\n  a: \"4755\"\n"   , "setuid"              ) ,
-		( "permissions:\n  a: \"0666\"\n"   , "write for others"    ) ,
-		( "permissions:\n  ../a: \"0600\"\n", "relative"            ) ,
-		( "permission:\n  a: \"0600\"\n"    , "unknown field"       ) ,
+		( "permissions:\n  a: 0o640\n"      , "octal digits"     ) ,
+		( "permissions:\n  a: \"4755\"\n"   , "setuid"           ) ,
+		( "permissions:\n  a: \"0666\"\n"   , "write for others" ) ,
+		( "permissions:\n  ../a: \"0600\"\n", "relative"         ) ,
+		( "permission:\n  a: \"0600\"\n"    , "unknown field"    ) ,
 	]
 	{
 		let f  = Fixture::new();

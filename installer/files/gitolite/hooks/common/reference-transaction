@@ -9,7 +9,7 @@
 #
 # stdin: `<old> <new> <ref>` lines, passed on to the binary unchanged; it picks the deploy branch.
 #
-# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@, @CONFIG@ (the server configuration of the instance).
 
 test "$argv[1]" = prepared; or exit 0
 set --query GL_OPTION_GTF_TREE; or exit 0
@@ -17,7 +17,7 @@ test "$GL_USER" = @FILE_OWNER@; and exit 0
 
 cd /
 
-exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish deploy \
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ deploy \
 	--repo          $GL_REPO                          \
 	--user          $GL_USER                          \
 	--transaction   $GL_TID                           \

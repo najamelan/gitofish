@@ -100,3 +100,34 @@ content:
     #
     - name:   css
       deploy: false
+
+
+# The etc module (spec §7): /etc in git, deployed by push, as root. Optional: without this section,
+# /etc is left alone. It needs the binary (binary: above): the installer adopts /etc as it is, and
+# the first commit developers clone describes it, owners and modes included.
+#
+# etc:
+#   # Default: gitetc, /home/gitetc. A separate gitolite instance: its admins can change anything in
+#   # /etc, so they must be the server's root admins.
+#   #
+#   # hosting_user: gitetc
+#   # hosting_home: /home/gitetc
+#
+#   # Default: content.branch, or deploy.
+#   #
+#   # branch: deploy
+#
+#   # A server that uses etckeeper: the installer removes it, keeping its history, but only when
+#   # this says so. Default: false, and the installer stops before changing anything.
+#   #
+#   # remove_etckeeper: false
+#
+#   # The author of server commits. Default: root, root@<host name>.
+#   #
+#   # identity:
+#   #   name:  root
+#   #   email: root@server.example.org
+#
+#   admins:
+#     - name: alice
+#       key:  ~/.ssh/id_ed25519.pub

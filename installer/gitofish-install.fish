@@ -60,19 +60,39 @@ python3 -I $installer/lib/config.py $config_file > $stage/config.fish; or exit 1
 
 source $stage/config.fish
 
-mkdir $stage/keydir
+# The admins' keys, one keydir per instance: keydir/ (content), keydir-etc/ (etc).
+#
+# usage: stage_keys <keydir> <names…> -- <key files…>
+#
+function stage_keys --inherit-variable stage --argument-names keydir
 
-for i in ( seq ( count $gtf_admin_name ) )
-
-	# One line, a valid public key: gitolite would refuse it later, on the server, with less context.
+	# Ranges must not run backwards: fish would read $argv[2..1] as two elements, reversed.
 	#
-	test ( count ( string match --invert '' < $gtf_admin_key[$i] ) ) -eq 1         ; or die "$gtf_admin_key[$i]: a public key file has exactly one line"
-	ssh-keygen -l -f $gtf_admin_key[$i] > /dev/null 2>&1                           ; or die "$gtf_admin_key[$i]: not a valid ssh public key"
-	string match --quiet --regex 'PRIVATE KEY' < $gtf_admin_key[$i]               ; and die "$gtf_admin_key[$i]: this is a private key"
+	set --local sep ( contains --index -- -- $argv )
+	set --local names
+	set --local keys
 
-	cp $gtf_admin_key[$i] $stage/keydir/$gtf_admin_name[$i].pub
+	test $sep -gt 2              ; and set names $argv[2..( math $sep - 1 )]
+	test $sep -lt ( count $argv ); and set keys  $argv[( math $sep + 1 )..]
+
+	mkdir $stage/$keydir
+
+	for i in ( seq ( count $names ) )
+
+		# One line, a valid public key: gitolite would refuse it later, on the server, with less context.
+		#
+		test ( count ( string match --invert '' < $keys[$i] ) ) -eq 1         ; or die "$keys[$i]: a public key file has exactly one line"
+		ssh-keygen -l -f $keys[$i] > /dev/null 2>&1                           ; or die "$keys[$i]: not a valid ssh public key"
+		string match --quiet --regex 'PRIVATE KEY' < $keys[$i]               ; and die "$keys[$i]: this is a private key"
+
+		cp $keys[$i] $stage/$keydir/$names[$i].pub
+
+	end
 
 end
+
+stage_keys keydir     $gtf_admin_name     -- $gtf_admin_key
+stage_keys keydir-etc $gtf_etc_admin_name -- $gtf_etc_admin_key
 
 cp -r $installer/server $installer/files $stage/
 

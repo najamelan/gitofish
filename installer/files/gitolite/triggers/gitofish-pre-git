@@ -8,7 +8,7 @@
 # It only hands over to the gitofish binary, as the file owner. The binary takes the lock and runs
 # SYNC. The command line of the binary is provisional until the Rust port defines it.
 #
-# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@, @CONFIG@ (the server configuration of the instance).
 
 # A repo without a tree is not managed (P1), e.g. a repo only used as submodule.
 #
@@ -24,7 +24,7 @@ test "$GL_USER" = @FILE_OWNER@; and exit 0
 #
 cd /
 
-exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish pre-git \
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ pre-git \
 	--repo          $GL_REPO                          \
 	--user          $GL_USER                          \
 	--access        $argv[4]                          \

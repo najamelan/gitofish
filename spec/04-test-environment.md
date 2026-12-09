@@ -109,6 +109,13 @@ that puts them there.
   its `gitolite.conf` compared with the book, a second developer and his rights, a site with its
   own runtime group, a repo used as a submodule through the submodules chapter's commands. A
   change to these chapters that breaks them fails this test. No snapshot is taken.
+- **The etc module:** `ci/vm.fish test-etc` builds the static binary and runs `tests/vm/etc.fish`
+  twice from `provisioned`: on a plain `/etc`, and on one etckeeper manages (the installer must
+  stop without `remove_etckeeper`, and keep the history with it). Then: the adoption (gitfile, git
+  dir, the clone equals `/etc`, no server commit after it, no private keys), deploys with owners
+  and modes, `chmod`/`chgrp` on the server recorded and reverted, a broken `sudoers` and
+  `sshd_config` rejected, `apt-get install` committed after a separate `SECURITY` commit, and
+  isolation from the content instance. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

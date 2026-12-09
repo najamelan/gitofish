@@ -1,0 +1,255 @@
+#!/usr/bin/fish --no-config
+#
+# The etc module (spec §7.11 L3) on a fresh `provisioned` VM: the installer adopts /etc, then pushes,
+# server changes, validators, apt and isolation, as root for real.
+#
+#   ci/vm.fish test-etc           (builds the static binary, runs this twice: plain, then etckeeper)
+#
+#   tests/vm/etc.fish <static gitofish binary> plain|etckeeper
+#
+# - plain: /etc has no git repo. Adoption starts a new history.
+# - etckeeper: etckeeper is installed and has committed /etc first. Without `remove_etckeeper`, the
+#   installer must stop before changing anything; with it, the history is kept.
+#
+# Output: one PASS/FAIL line per check. Exit status: the number of failures.
+
+set --global repo     ( realpath ( status dirname )/../.. )
+set --global vagrant  ssh -F $repo/vm/.state/ssh_config default
+set --global work     ( mktemp --directory --tmpdir gitofish-etc.XXXXXX )
+set --global failures 0
+set --global binary   $argv[1]
+set --global mode     $argv[2]
+
+test -f "$binary"; and contains -- "$mode" plain etckeeper
+or begin; echo "usage: etc.fish <static gitofish binary> plain|etckeeper"; exit 2; end
+
+
+function root; $vagrant sudo $argv; end
+
+# A shell script (the arguments, one line each) as root on the server. The vagrant user's login shell
+# is fish: the script goes to sh on stdin.
+#
+function root_sh; string join \n -- $argv | $vagrant sudo sh -e; end
+
+function ok  --argument-names what; if $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what"; set failures (math $failures + 1); end; end
+function nok --argument-names what; if not $argv[2..]; echo "PASS  $what"; else; echo "FAIL  $what (succeeded)"; set failures (math $failures + 1); end; end
+function eq  --argument-names what actual expected
+	if test "$actual" = "$expected"; echo "PASS  $what"; else; echo "FAIL  $what: expected '$expected', got '$actual'"; set failures (math $failures + 1); end
+end
+function has --argument-names what text pattern
+	if string match --quiet -- "*$pattern*" "$text"; echo "PASS  $what"; else; echo "FAIL  $what: no '$pattern' in:"; printf '      %s\n' $text; set failures (math $failures + 1); end
+end
+function hasnt --argument-names what text pattern
+	if not string match --quiet -- "*$pattern*" "$text"; echo "PASS  $what"; else; echo "FAIL  $what: '$pattern' in:"; printf '      %s\n' $text; set failures (math $failures + 1); end
+end
+
+# Owner, group and mode of a path on the server: `root:shadow:640`. No spaces: the command goes through
+# the remote login shell as words.
+#
+function stat_of; root stat --format %U:%G:%a $argv[1]; end
+
+
+# ---- Setup -------------------------------------------------------------------------------------
+
+echo "== setup ($mode)"
+
+# admin: admin of both instances. dev: a content developer only.
+#
+mkdir -p $work/tpl
+ssh-keygen -q -t ed25519 -N "" -C admin@etc-test -f $work/admin
+ssh-keygen -q -t ed25519 -N "" -C dev@etc-test   -f $work/dev
+
+set --local host_ip ( string match --regex --groups-only '^\s*HostName\s+(\S+)' < $repo/vm/.state/ssh_config )[1]
+set --local port    ( string match --regex --groups-only '^\s*Port\s+(\S+)'     < $repo/vm/.state/ssh_config )[1]
+
+for spec in etc:gitetc:admin dev-etc:gitetc:dev content:gitcontent:admin
+	set --local f ( string split : $spec )
+	printf '%s\n' "Host $f[1]" "  HostName $host_ip" "  Port $port" "  User $f[2]" "  IdentityFile $work/$f[3]" \
+		"  IdentitiesOnly yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
+end
+
+function dev
+	env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=$work/tpl \
+		GIT_AUTHOR_NAME=admin GIT_AUTHOR_EMAIL=a@x GIT_COMMITTER_NAME=admin GIT_COMMITTER_EMAIL=a@x \
+		GIT_SSH_COMMAND="ssh -F $work/ssh_config" git $argv
+end
+
+function config --argument-names remove_etckeeper
+	printf '%s\n' \
+		"server:" \
+		"  host: default" \
+		"  ssh_config: $repo/vm/.state/ssh_config" \
+		"binary: $binary" \
+		"content:" \
+		"  admins:" \
+		"    - { name: admin, key: $work/admin.pub }" \
+		"    - { name: dev,   key: $work/dev.pub   }" \
+		"  repos:" \
+		"    - { name: website, runtime_group: www-data }" \
+		"etc:" \
+		"  remove_etckeeper: $remove_etckeeper" \
+		"  admins:" \
+		"    - { name: admin, key: $work/admin.pub }" > $work/install.yml
+	echo $work/install.yml
+end
+
+
+if test $mode = etckeeper
+
+	root_sh "DEBIAN_FRONTEND=noninteractive apt-get -q -y install etckeeper > /dev/null" \
+		"etckeeper commit 'before gitofish' > /dev/null || true"
+
+	ok "etckeeper has committed /etc" root test -d /etc/.git
+
+
+	echo "== install without remove_etckeeper: refused, nothing changed"
+
+	set --local out ( $repo/installer/gitofish-install.fish ( config false ) 2>&1 )
+	has   "the installer stops"           "$out" "To approve, add 'remove_etckeeper: true'"
+	nok   "no user gitetc"                root getent passwd gitetc
+	nok   "no user gitcontent"            root getent passwd gitcontent
+	nok   "no /etc/gitofish"              root test -e /etc/gitofish
+	ok    "etckeeper still installed"     root test -x /usr/bin/etckeeper
+
+	set --global history_before ( root git -C /etc rev-parse HEAD )
+end
+
+
+echo "== install"
+
+ok "the installer" $repo/installer/gitofish-install.fish ( config true )
+
+
+# ---- Adoption ----------------------------------------------------------------------------------
+
+echo "== adoption"
+
+eq    "/etc/.git is a gitfile"        ( stat_of /etc/.git )                       "root:root:600"
+eq    "the git dir is root's"         ( stat_of /var/lib/gitofish-etc/etc.git )   "root:root:700"
+eq    "the state dir is root's"       ( stat_of /var/lib/gitofish-etc )           "root:root:700"
+ok    "the apt hooks"                 root test -f /etc/apt/apt.conf.d/05gitofish
+
+set --local log ( root git --git-dir=/var/lib/gitofish-etc/etc.git log --format=%s deploy )
+eq    "the adoption commit"           "$log[1]" "gitofish: adopted the server's files"
+
+if test $mode = etckeeper
+	nok   "etckeeper removed"             root test -e /usr/bin/etckeeper
+	nok   "its .etckeeper removed"        root test -e /etc/.etckeeper
+	ok    "its history kept"              root git --git-dir=/var/lib/gitofish-etc/etc.git merge-base --is-ancestor $history_before deploy
+else
+	eq    "a new history"                 ( count $log ) 1
+end
+
+ok    "clone etc"                     dev clone --quiet --origin live etc:etc $work/etc
+
+set --local clone $work/etc
+
+ok    "shadow is tracked"             test -f $clone/shadow
+nok   "the ssh host keys are not"     test -e $clone/ssh/ssh_host_ed25519_key
+ok    "their public halves are"       test -f $clone/ssh/ssh_host_ed25519_key.pub
+ok    ".gitofish.yml"                 test -f $clone/.gitofish.yml
+has   "with shadow's owner and mode"  ( cat $clone/.gitofish.yml | string collect ) '"shadow": 0640 :shadow'
+eq    "hostname as on the server"     ( cat $clone/hostname ) ( root cat /etc/hostname )
+
+# Applying the generated rules changes nothing: the next SYNC finds no difference, and makes no commit.
+#
+ok    "fetch"                         dev -C $clone fetch --quiet live
+eq    "no server commit after it"     ( dev -C $clone rev-parse live/deploy ) ( dev -C $clone rev-parse HEAD )
+
+
+# ---- Deploying -----------------------------------------------------------------------------------
+
+echo "== deploying owners and modes"
+
+echo "plain = 1"  > $clone/gitofish-a.conf
+echo "group = 1"  > $clone/gitofish-b.conf
+printf '%s\n' "" "  gitofish-b.conf: 0640 :adm" >> $clone/.gitofish.yml
+
+ok    "push"                          dev -C $clone add --all
+ok    "commit"                        dev -C $clone commit --quiet --message "two config files"
+ok    "push them"                     dev -C $clone push --quiet live deploy
+
+eq    "a new file without a rule"     ( stat_of /etc/gitofish-a.conf ) "root:root:600"  # no "**" rule after adoption
+eq    "with a rule"                   ( stat_of /etc/gitofish-b.conf ) "root:adm:640"
+
+
+echo "== owners and modes changed on the server"
+
+root_sh "chmod 0644 /etc/shadow" "chgrp www-data /etc/gitofish-b.conf"
+
+ok    "fetch"                         dev -C $clone fetch --quiet live
+eq    "a SECURITY commit"             ( dev -C $clone log -1 --format=%s live/deploy ) "SECURITY: New/Modified files appeared on server"
+
+set --local diff ( dev -C $clone diff HEAD live/deploy -- .gitofish.yml | string collect )
+has   "shadow's change recorded"      "$diff" '+  "shadow": 0644 :shadow'
+has   "the chgrp recorded"            "$diff" '+  "gitofish-b.conf": 0640 :www-data'
+
+# The developer undoes it: merge, take back their own .gitofish.yml (the recorded rule for
+# gitofish-b.conf replaced theirs), push. The deploy puts the owners and modes back.
+#
+ok    "merge"                         dev -C $clone merge --quiet --ff-only live/deploy
+ok    "their own rules back"          dev -C $clone checkout HEAD~ -- .gitofish.yml
+ok    "commit the revert"             dev -C $clone commit --quiet --all --message "undo the server's changes"
+ok    "push the revert"               dev -C $clone push --quiet live deploy
+
+eq    "shadow restored"               ( stat_of /etc/shadow )          "root:shadow:640"
+eq    "the group restored"            ( stat_of /etc/gitofish-b.conf ) "root:adm:640"
+
+ok    "fetch"                         dev -C $clone fetch --quiet live
+eq    "nothing more to record"        ( dev -C $clone rev-parse live/deploy ) ( dev -C $clone rev-parse HEAD )
+
+
+# ---- Validators ----------------------------------------------------------------------------------
+
+echo "== validators"
+
+echo "vagrant ALL=(ALL ALL" > $clone/sudoers.d/zz-broken
+ok    "commit a broken sudoers"       dev -C $clone add --all
+ok    "commit"                        dev -C $clone commit --quiet --message "broken sudoers"
+set --local out ( dev -C $clone push live deploy 2>&1 | string collect )
+has   "the push is rejected"          "$out" "the sudoers validator rejected"
+nok   "the file is not in /etc"       root test -e /etc/sudoers.d/zz-broken
+ok    "sudo still works"              root true
+ok    "drop the commit"               dev -C $clone reset --quiet --hard HEAD~
+
+echo "Portx 22" >> $clone/ssh/sshd_config
+ok    "commit a broken sshd_config"   dev -C $clone commit --quiet --all --message "broken sshd_config"
+set out ( dev -C $clone push live deploy 2>&1 | string collect )
+has   "the push is rejected"          "$out" "the sshd validator rejected"
+ok    "sshd_config restored"          root sshd -t
+ok    "drop the commit"               dev -C $clone reset --quiet --hard HEAD~
+
+
+# ---- apt -----------------------------------------------------------------------------------------
+
+echo "== apt"
+
+root_sh "echo manual > /etc/gitofish-manual.conf"
+set out ( root_sh "DEBIAN_FRONTEND=noninteractive apt-get -q -y install screen 2>&1" | string collect )
+hasnt "the hooks didn't fail"         "$out" "gitofish: the apt hook failed"
+
+set --local subjects ( root git --git-dir=/var/lib/gitofish-etc/etc.git log -2 --format=%s deploy )
+has   "a commit named after it"       "$subjects[1]" "apt: installed screen"
+eq    "the change before: its own"    "$subjects[2]" "SECURITY: New/Modified files appeared on server"
+
+ok    "fetch"                         dev -C $clone fetch --quiet live
+eq    "pushed"                        ( dev -C $clone log -1 --format=%s live/deploy ) "$subjects[1]"
+ok    "screenrc in it"                dev -C $clone cat-file -e live/deploy:screenrc
+eq    "the lock is free"              ( root cat /var/lib/gitofish-etc/etc.lock | string collect --allow-empty ) ""
+
+
+# ---- Isolation -----------------------------------------------------------------------------------
+
+echo "== isolation"
+
+nok   "a content developer can't reach the etc instance"  ssh -F $work/ssh_config -o BatchMode=yes dev-etc info
+nok   "the content file owner can't read the etc state"   root -u content ls /var/lib/gitofish-etc
+nok   "nor the content hosting user"                      root -u gitcontent ls /var/lib/gitofish-etc
+nok   "gitetc can't read the git dir"                     root -u gitetc ls /var/lib/gitofish-etc
+
+
+rm -rf $work
+
+echo
+echo "$failures failure(s)"
+exit $failures

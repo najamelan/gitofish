@@ -8,6 +8,7 @@
 #        ci/vm.fish test-push      # build the static binary, `installed`, then run tests/vm/push-flow.fish
 #        ci/vm.fish test-e2e       # build the static binary, install it on a fresh VM, run all VM tests
 #        ci/vm.fish test-tutorial  # build the static binary, `provisioned`, run the book's tutorial
+#        ci/vm.fish test-etc       # build the static binary, the etc module from `provisioned`, twice
 #        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
 #        ci/vm.fish status         # show the VM and its snapshots
 #        ci/vm.fish destroy        # remove the VM entirely (from scratch next time)
@@ -194,6 +195,25 @@ function e2e --argument-names repo
 end
 
 
+# The etc module, from `provisioned`: once on a plain /etc, once on one that etckeeper manages.
+#
+function etc_tests --argument-names repo
+
+	static_binary $repo; or return 1
+
+	set --local failures 0
+
+	for mode in plain etckeeper
+		provisioned $repo; or return 1
+		$repo/tests/vm/etc.fish $static_binary $mode
+		set failures ( math $failures + $status )
+	end
+
+	return $failures
+
+end
+
+
 # The server binary, built static for musl (spec §3.5). Needs musl-gcc on the host (§91 X-17).
 #
 function static_binary --argument-names repo
@@ -218,13 +238,14 @@ switch "$argv[1]"
 	case test-push   ; static_binary $repo; and installed $repo; and $repo/tests/vm/push-flow.fish $static_binary
 	case test-e2e    ; e2e $repo
 	case test-tutorial; static_binary $repo; and provisioned $repo; and $repo/tests/vm/tutorial.fish $static_binary
+	case test-etc    ; etc_tests $repo
 	case ssh-config  ; ssh_config
 	case status      ; vagrant status; snapshots
 	case destroy     ; vagrant destroy --force
 
 	case '*'
 
-		sed -n '5,13p' ( status filename )
+		sed -n '5,14p' ( status filename )
 		exit 1
 
 end

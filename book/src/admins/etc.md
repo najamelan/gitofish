@@ -1,0 +1,109 @@
+# `/etc` in git
+
+With the **etc module**, `/etc` is a git repo like a site: you clone it, change a configuration file,
+push, and the push puts it live, with its owner and mode. Changes made on the server, by hand or by a
+package install, come back to you as commits.
+
+> **Whoever can push to `/etc` is root on the server.** A pushed `sudoers` or `cron.d` file is live
+> the moment the push succeeds. Make only the server's root admins admins of the etc instance.
+
+## Installing it
+
+Add an `etc` section to the [installer configuration](../reference/installer-configuration.md). It
+needs the gitofish binary (`binary:`):
+
+```yaml
+etc:
+  admins:
+    - name: alice
+      key:  ~/.ssh/id_ed25519.pub
+```
+
+The etc module is a gitolite instance of its own, with its own hosting user, `gitetc`, and its own
+`gitolite-admin`. Its only repo is `etc`. gitofish runs as root for it.
+
+The installer **adopts `/etc` as it is**: the first commit you clone is the server's `/etc`, and its
+`.gitofish.yml` describes the owner and mode of every file: one line for each file or folder that isn't
+`0600 root:root` (`0700` for an executable or a folder). That is most of `/etc`, so the list is long:
+replace lines with patterns as you like. The installer
+checks that these rules reproduce `/etc` exactly before it commits anything.
+
+What is not committed, in `/etc/.gitignore`:
+
+- the server's **private keys**: `ssh/ssh_host_*_key` and `ssl/private/`. A copy would let anyone
+  impersonate the server. The installer adds these lines to an existing `.gitignore` too;
+- files that are generated or change on their own (`mtab`, `ld.so.cache`, `adjtime`, `*.dpkg-old`, …),
+  if `/etc` had no `.gitignore`.
+
+`shadow` *is* committed: a new account or a changed password hash is exactly what you want to see.
+
+### A server with etckeeper
+
+etckeeper also keeps `/etc` in git, and would commit behind gitofish's back. The installer removes it,
+keeping its history as the history of the `etc` repo, **only if you say so**:
+
+```yaml
+etc:
+  remove_etckeeper: true
+```
+
+Without it, the installer stops before changing anything, and says so.
+
+**The history keeps what etckeeper committed,** private keys included: etckeeper commits everything.
+The adoption commit removes them from the repo, but every clone still gets them in the older commits.
+If that matters for your server, generate new host keys after the installation.
+
+## Working with `/etc`
+
+Clone it **into a folder only you can read**: every clone holds the password hashes of `shadow` and
+the passwords in configuration files.
+
+```bash
+umask 077
+git clone --origin live gitetc@server.example.org:etc server-etc
+```
+
+Then work as with a site: change, commit, `git push live deploy`. See
+[Permissions](../developers/permissions.md#in-etc-owners-too) for owners and modes: a new file
+without a rule is `0600 root:root`.
+
+### What a push can't break
+
+Before a deploy goes live, gitofish checks:
+
+- `sudoers` and its includes, with `visudo --check`;
+- `ssh/sshd_config` and its includes, with `sshd -t`.
+
+If either fails, the push is rejected with the validator's message, and `/etc` is left as it was.
+gitofish can't catch everything that locks people out: a wrong `authorized_keys`, a firewall rule, a
+broken PAM configuration. Push those with care, and keep a second session open.
+
+gitofish doesn't reload services: after changing `sshd_config` or an nginx configuration, reload them
+yourself.
+
+### Package installs
+
+The installer adds apt hooks (`/etc/apt/apt.conf.d/05gitofish`). After every `apt-get` run that
+changed `/etc`, there is a commit named after the packages:
+
+```text
+apt: installed screen 4.9.1-3, upgraded openssl 3.5.1-1 → 3.5.4-1
+```
+
+A change made by hand before the apt run gets a `SECURITY` commit of its own first, so the two never
+mix. Fetch and merge them like any server commit.
+
+While apt runs, a push to `/etc` waits, and the other way round. If the hook fails, apt goes on: the
+changes are then recorded by the next fetch or push, as a `SECURITY` commit.
+
+## The files
+
+| Path | Owner | What |
+|---|---|---|
+| `/home/gitetc/repositories/etc.git` | `gitetc` | the bare repo |
+| `/var/lib/gitofish-etc/etc.git` | root, `0700` | the git dir of `/etc` |
+| `/var/lib/gitofish-etc/etc.lock`, `etc.packages` | root | the repo lock, the package list of the last apt run |
+| `/etc/.git` | root, `0600` | a link to the git dir |
+| `/etc/gitofish/etc.yml` | root, `0600` | gitofish's configuration for this instance |
+| `/etc/sudoers.d/gitofish-etc` | root | `gitetc` may run gitofish as root, with that configuration only |
+| `/usr/local/lib/gitofish/gitolite-etc/`, `remote-etc` | root | the instance's gitolite triggers and hook, and its way to gitolite |

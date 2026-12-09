@@ -18,6 +18,7 @@
 - [Installing](admins/installing.md)
 - [Repos and developers: gitolite-admin](admins/adding-a-repo.md)
 - [The server](admins/the-server.md)
+- [/etc in git](admins/etc.md)
 - [Troubleshooting](admins/troubleshooting.md)
 
 # Reference

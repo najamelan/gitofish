@@ -4,14 +4,14 @@
 # fetches and rejected pushes. The binary runs SYNC, which also pushes what a deploy committed (the
 # deploy hook can't push: its transaction holds the ref), then releases the lock that PRE_GIT took.
 #
-# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@, @CONFIG@ (the server configuration of the instance).
 
 set --query GL_OPTION_GTF_TREE; or exit 0
 test "$GL_USER" = @FILE_OWNER@; and exit 0
 
 cd /
 
-exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish post-git \
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ post-git \
 	--repo           $GL_REPO                          \
 	--transaction    $GL_TID                           \
 	--tree           $GL_OPTION_GTF_TREE               \

@@ -79,8 +79,7 @@ fails with the reason.
 
 ## In `/etc`: owners too
 
-> The etc module is being built: the installer can't set it up yet. This section describes how
-> `.gitofish.yml` works in the `/etc` repo.
+This section is for the `/etc` repo of the [etc module](../admins/etc.md).
 
 In the `/etc` repo, gitofish runs as root, so `.gitofish.yml` also sets **owners and groups**, after
 the mode:
@@ -114,7 +113,8 @@ another user, add a rule for it in the same commit. Executable files (committed 
 bit) get `0700`.
 
 When you first clone `/etc`, its `.gitofish.yml` already describes it: the installer wrote it from the
-server's state, a `"**": 0644` rule and one line for every file or folder that differs.
+server's state: one line for every file or folder that differs from the defaults above. There is no
+pattern like `"**": 0644`, so a file you add later gets the defaults, until you write one.
 
 ### Owners and modes changed on the server
 

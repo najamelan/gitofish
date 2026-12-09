@@ -80,6 +80,11 @@ Look for the `gitofish:` line above them.
 **`… has submodules: a tree that belongs to root can't have them`**
 : The `/etc` repo can't have submodules.
 
+**`the sudoers validator rejected …`**, **`the sshd validator rejected …`**
+: You pushed a `sudoers` or `sshd_config` (or one of their includes) that doesn't validate: it would
+  lock people out. `/etc` is left as it was. The message ends with what `visudo` or `sshd` said. See
+  [What a push can't break](../admins/etc.md#what-a-push-cant-break).
+
 **`…: mode … was set on the server, and .gitofish.yml can't express it …`**
 : Someone set a mode in `/etc` that a rule can't express (setuid, write for others). Every operation
   fails until an admin looks at it. See

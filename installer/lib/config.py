@@ -91,7 +91,7 @@ def convert( path ):
 	if not isinstance( cfg, dict ):
 		fail( "the configuration must be a mapping" )
 
-	known = { "server", "binary", "paths", "groups", "runtime_groups", "content" }
+	known = { "server", "binary", "paths", "groups", "runtime_groups", "content", "etc" }
 	unknown = set( cfg ) - known
 
 	if unknown:
@@ -152,7 +152,87 @@ def convert( path ):
 	if content is not None:
 		out.update( convert_content( content, out, allow, local_file ) )
 
+
+	# The etc module (spec §7). Absent means: not installed.
+	#
+	etc = get( cfg, "etc", None, dict, "config" )
+	out["etc"] = "true" if etc is not None else "false"
+
+	if etc is not None:
+		out.update( convert_etc( etc, out, local_file ) )
+
+	if content is None and etc is None:
+		fail( "the configuration has neither a content nor an etc module: nothing to install" )
+
 	return out
+
+
+def admins_of( section, where, reserved, local_file ):
+	"""The admins of an instance: names and public key files."""
+
+	admins = get( section, "admins", [], list, where )
+
+	if not admins:
+		fail( f"{where}.admins: at least one admin is required, or nobody can configure gitolite" )
+
+	names, keys = [], []
+
+	for i, a in enumerate( admins ):
+
+		w = f"{where}.admins[{i}]"
+
+		if not isinstance( a, dict ):
+			fail( f"{w}: expected a mapping with name and key" )
+
+		n = get( a, "name", None, str, w ) or fail( f"{w}.name is required" )
+
+		# gitolite user names: letters, digits, and . _ - @, starting with a letter or digit.
+		#
+		if not re.match( r"^[A-Za-z0-9][A-Za-z0-9._@-]*$", n ):
+			fail( f"{w}.name: '{n}' is not a valid gitolite user name" )
+
+		if n == reserved or n in names:
+			fail( f"{w}.name: '{n}' is used twice (the file owner's gitolite name is reserved)" )
+
+		names.append( n )
+		keys .append( local_file( get( a, "key", None, str, w ) or fail( f"{w}.key is required" ), f"{w}.key" ) )
+
+	return names, keys
+
+
+def convert_etc( e, out, local_file ):
+
+	r = {}
+	r["etc_hosting_user"] = name   ( get( e, "hosting_user", "gitetc"      , str, "etc" ), "etc.hosting_user" )
+	r["etc_hosting_home"] = abspath( get( e, "hosting_home", "/home/gitetc", str, "etc" ), "etc.hosting_home" )
+
+	# A separate instance (Q13): its hosting user is root-equivalent, it can't be one of the content
+	# module's users.
+	#
+	if r["etc_hosting_user"] in ( out.get( "hosting_user" ), out.get( "file_owner" ), "root" ):
+		fail( f"etc.hosting_user: '{r['etc_hosting_user']}' is taken (the etc instance needs a user of its own)" )
+
+	if r["etc_hosting_home"] == out.get( "hosting_home" ):
+		fail( "etc.hosting_home: the content instance uses it already" )
+
+	r["etc_branch"] = branch_name( get( e, "branch", out.get( "branch", "deploy" ), str, "etc" ), "etc.branch" )
+
+	# Adopting a server that uses etckeeper removes it (§7.6): only with the admin's approval.
+	#
+	r["etc_remove_etckeeper"] = "true" if get( e, "remove_etckeeper", False, bool, "etc" ) else "false"
+
+	identity = get( e, "identity", {}, dict, "etc" )
+	r["etc_identity_name" ] = get( identity, "name" , "root", str, "etc.identity" )
+	r["etc_identity_email"] = get( identity, "email", ""    , str, "etc.identity" )
+
+	r["etc_admin_name"], r["etc_admin_key"] = admins_of( e, "etc", "root", local_file )
+
+	# gitofish adopt runs at install: the placeholder can't.
+	#
+	if not out["binary"]:
+		fail( "etc: the etc module needs the gitofish binary (binary:), to adopt /etc at install" )
+
+	return r
 
 
 def branch_name( branch, where ):
@@ -187,33 +267,7 @@ def convert_content( c, out, allow, local_file ):
 	# Admins: developers with full rights in gitolite-admin and the developer rights of
 	# spec §3.4 on the managed repos. Their public key goes into gitolite's keydir.
 	#
-	admins = get( c, "admins", [], list, "content" )
-
-	if not admins:
-		fail( "content.admins: at least one admin is required, or nobody can configure gitolite" )
-
-	r["admin_name"] = []
-	r["admin_key" ] = []
-
-	for i, a in enumerate( admins ):
-
-		where = f"content.admins[{i}]"
-
-		if not isinstance( a, dict ):
-			fail( f"{where}: expected a mapping with name and key" )
-
-		n = get( a, "name", None, str, where ) or fail( f"{where}.name is required" )
-
-		# gitolite user names: letters, digits, and . _ - @, starting with a letter or digit.
-		#
-		if not re.match( r"^[A-Za-z0-9][A-Za-z0-9._@-]*$", n ):
-			fail( f"{where}.name: '{n}' is not a valid gitolite user name" )
-
-		if n == r["file_owner"] or n in r["admin_name"]:
-			fail( f"{where}.name: '{n}' is used twice (the file owner's gitolite name is reserved)" )
-
-		r["admin_name"].append( n )
-		r["admin_key" ].append( local_file( get( a, "key", None, str, where ) or fail( f"{where}.key is required" ), f"{where}.key" ) )
+	r["admin_name"], r["admin_key"] = admins_of( c, "content", r["file_owner"], local_file )
 
 
 	# Repos. `deploy: false` marks a repo that is only used as a submodule: it gets the

@@ -72,7 +72,8 @@ function as_user --argument-names user
 end
 
 
-# Fill in the @PLACEHOLDERS@ of a file from installer/files and install it.
+# Fill in the @PLACEHOLDERS@ of a file from installer/files and install it. The values that differ
+# between the instances come from the tpl_ variables: see `instance`.
 #
 # usage: install_template <source> <destination> <owner:group> <mode>
 #
@@ -82,8 +83,19 @@ function install_template --argument-names source destination owner mode
 
 	set text ( string replace --all @GITOFISH_DIR@ $gtf_path_gitofish  $text )
 	set text ( string replace --all @GITOLITE_DIR@ $gtf_path_gitolite  $text )
-	set text ( string replace --all @HOSTING_USER@ $gtf_hosting_user   $text )
-	set text ( string replace --all @FILE_OWNER@   $gtf_file_owner     $text )
+	# Quoted: an unset value must not shift the arguments. It can only be unset where the template
+	# doesn't use it; the check below catches the rest.
+	#
+	for placeholder in HOSTING_USER:"$tpl_hosting_user" FILE_OWNER:"$tpl_file_owner" CONFIG:"$tpl_config"
+
+		set --local name  ( string split --max 1 : $placeholder )[1]
+		set --local value ( string split --max 1 : $placeholder )[2]
+
+		string match --quiet -- "*@$name@*" $text; and test -z "$value"; and die "$source: no value for @$name@"
+
+		set text ( string replace --all -- "@$name@" "$value" $text )
+
+	end
 
 	string match --quiet --regex '@[A-Z_]+@' -- $text; and die "$source: unknown placeholder left"
 
@@ -92,6 +104,27 @@ function install_template --argument-names source destination owner mode
 	install --owner=( string split : $owner )[1] --group=( string split : $owner )[2] --mode=$mode $tmp $destination
 	or die "installing $destination"
 	rm $tmp
+
+end
+
+
+# The instance the templates are filled in for: content or etc.
+#
+function instance --argument-names which
+
+	switch $which
+
+		case content
+			set --global tpl_hosting_user $gtf_hosting_user
+			set --global tpl_file_owner   $gtf_file_owner
+			set --global tpl_config       /etc/gitofish/gitofish.yml
+
+		case etc
+			set --global tpl_hosting_user $gtf_etc_hosting_user
+			set --global tpl_file_owner   root
+			set --global tpl_config       /etc/gitofish/etc.yml
+
+	end
 
 end
 
@@ -148,6 +181,7 @@ function step_prerequisites
 	#
 	test -n "$gtf_host_name"; or set --global gtf_host_name ( hostname )
 	test -n "$gtf_identity_email"; or set --global gtf_identity_email $gtf_file_owner@$gtf_host_name
+	test -n "$gtf_etc_identity_email"; or set --global gtf_etc_identity_email root@$gtf_host_name
 
 end
 
@@ -220,22 +254,6 @@ function step_gitofish
 
 	end
 
-	install_template $stage/files/remote $gf/remote root:$g 0750
-
-	# Only root runs it (through sudo), nobody else needs to read it.
-	#
-	install_template $stage/files/join-runtime-group $gf/join-runtime-group root:root 0700
-
-
-	# gitolite's LOCAL_CODE: the hosting users run these.
-	#
-	install --directory --owner=root --group=$gl --mode=0750 $gf/gitolite $gf/gitolite/hooks $gf/gitolite/hooks/common $gf/gitolite/triggers
-	or die "mkdir $gf/gitolite"
-
-	install_template $stage/files/gitolite/hooks/common/reference-transaction $gf/gitolite/hooks/common/reference-transaction root:$gl 0750
-	install_template $stage/files/gitolite/triggers/gitofish-pre-git          $gf/gitolite/triggers/gitofish-pre-git          root:$gl 0750
-	install_template $stage/files/gitolite/triggers/gitofish-post-compile     $gf/gitolite/triggers/gitofish-post-compile     root:$gl 0750
-	install_template $stage/files/gitolite/triggers/gitofish-post-git         $gf/gitolite/triggers/gitofish-post-git         root:$gl 0750
 
 
 	# /etc/gitofish: the runtime group allowlist for join-runtime-group. (Permissions come from each
@@ -250,6 +268,43 @@ function step_gitofish
 		> /etc/gitofish/runtime-groups
 
 	chmod 0644 /etc/gitofish/runtime-groups
+
+end
+
+
+# The files of one gitolite instance in the gitofish dir: its remote wrapper, and its LOCAL_CODE (the
+# hook and triggers), which its hosting user runs. Call `instance` first.
+#
+# usage: local_code <LOCAL_CODE dir name> <remote wrapper name> <group of the remote wrapper>
+#
+function local_code --argument-names dir remote remote_group
+
+	set --local gf $gtf_path_gitofish/$dir
+	set --local gl $gtf_group_gitolite
+
+	install_template $stage/files/remote $gtf_path_gitofish/$remote root:$remote_group 0750
+
+	install --directory --owner=root --group=$gl --mode=0750 $gf $gf/hooks $gf/hooks/common $gf/triggers
+	or die "mkdir $gf"
+
+	install_template $stage/files/gitolite/hooks/common/reference-transaction $gf/hooks/common/reference-transaction root:$gl 0750
+	install_template $stage/files/gitolite/triggers/gitofish-pre-git          $gf/triggers/gitofish-pre-git          root:$gl 0750
+	install_template $stage/files/gitolite/triggers/gitofish-post-compile     $gf/triggers/gitofish-post-compile     root:$gl 0750
+	install_template $stage/files/gitolite/triggers/gitofish-post-git         $gf/triggers/gitofish-post-git         root:$gl 0750
+
+end
+
+
+function step_content_gitofish
+
+	title "Content module: gitolite code"
+
+	instance content
+	local_code gitolite remote $gtf_group_gitofish
+
+	# Only root runs it (through sudo), nobody else needs to read it.
+	#
+	install_template $stage/files/join-runtime-group $gtf_path_gitofish/join-runtime-group root:root 0700
 
 end
 
@@ -350,9 +405,30 @@ function step_content_gitolite
 
 	title "Content module: gitolite instance of $gtf_hosting_user"
 
-	set --local home $gtf_hosting_home
-	set --local hu   $gtf_hosting_user
-	set --local rc   $home/.gitolite.rc
+	gitolite_instance $gtf_hosting_user $gtf_hosting_home gitolite keydir gitolite_conf $gtf_admin_name
+
+
+	# HEAD of the bare repos: gitolite creates them pointing at master. Clones of a repo that only
+	# has a deploy branch would check out nothing (§91 X-5).
+	#
+	for i in ( seq ( count $gtf_repo_name ) )
+
+		as_user $gtf_hosting_user git -C $gtf_hosting_home/repositories/$gtf_repo_name[$i].git symbolic-ref HEAD refs/heads/$gtf_repo_branch[$i]
+		or die "setting HEAD of $gtf_repo_name[$i]"
+
+	end
+
+end
+
+
+# A gitolite instance: its rc, its admins' keys and initial gitolite.conf, `gitolite setup`.
+#
+# usage: gitolite_instance <hosting user> <home> <LOCAL_CODE dir name> <stage keydir> <conf function> <admins…>
+#
+function gitolite_instance --argument-names hu home code keydir conf
+
+	set --local admins $argv[6..]
+	set --local rc     $home/.gitolite.rc
 
 	# gitolite logs every command, also print-default-rc below, and gives up without its logs dir.
 	#
@@ -393,7 +469,7 @@ function step_content_gitolite
 	# LOCAL_CODE example of the default rc.
 	#
 	rc_edit "LOCAL_CODE" '^\s*# LOCAL_CODE\s*=>\s*"\$rc\{GL_ADMIN_BASE\}/local",' \
-		"    LOCAL_CODE => '$gtf_path_gitofish/gitolite'," \
+		"    LOCAL_CODE => '$gtf_path_gitofish/$code'," \
 		"    PRE_GIT    => [ 'gitofish-pre-git'  ]," \
 		"    POST_GIT   => [ 'gitofish-post-git' ]," \
 		"    POST_COMPILE => [ 'gitofish-post-compile' ],"
@@ -408,13 +484,13 @@ function step_content_gitolite
 	# commits it, with the keydir, into the gitolite-admin repo. After that, gitolite-admin is the
 	# configuration (spec §3.4, Q52).
 	#
-	for admin in $gtf_admin_name
-		install --owner=$hu --group=$hu --mode=0600 $stage/keydir/$admin.pub $home/.gitolite/keydir/$admin.pub
+	for admin in $admins
+		install --owner=$hu --group=$hu --mode=0600 $stage/$keydir/$admin.pub $home/.gitolite/keydir/$admin.pub
 		or die "installing the key of $admin"
 	end
 
 	set tmp ( mktemp )
-	gitolite_conf > $tmp
+	$conf > $tmp
 	install --owner=$hu --group=$hu --mode=0600 $tmp $home/.gitolite/conf/gitolite.conf; or die "writing gitolite.conf"
 	rm $tmp
 
@@ -433,19 +509,8 @@ function step_content_gitolite
 
 	# The rc must really be in effect.
 	#
-	test ( as_user $hu $gtf_path_gitolite/src/gitolite query-rc LOCAL_CODE ) = $gtf_path_gitofish/gitolite
-	or die "gitolite does not use LOCAL_CODE $gtf_path_gitofish/gitolite"
-
-
-	# HEAD of the bare repos: gitolite creates them pointing at master. Clones of a repo that only
-	# has a deploy branch would check out nothing (§91 X-5).
-	#
-	for i in ( seq ( count $gtf_repo_name ) )
-
-		as_user $hu git -C $home/repositories/$gtf_repo_name[$i].git symbolic-ref HEAD refs/heads/$gtf_repo_branch[$i]
-		or die "setting HEAD of $gtf_repo_name[$i]"
-
-	end
+	test ( as_user $hu $gtf_path_gitolite/src/gitolite query-rc LOCAL_CODE ) = $gtf_path_gitofish/$code
+	or die "gitolite does not use LOCAL_CODE $gtf_path_gitofish/$code"
 
 end
 
@@ -538,14 +603,289 @@ end
 
 
 # ---------------------------------------------------------------------------------------------
+# The etc module (spec §7)
+# ---------------------------------------------------------------------------------------------
+
+set --global etc_state  /var/lib/gitofish-etc
+set --global etc_git    $etc_state/etc.git
+set --global etc_config /etc/gitofish/etc.yml
+
+
+# Before anything changes on the server: what would stop the etc module half way.
+#
+function step_etc_checks
+
+	title "Etc module: checks"
+
+	getent passwd $gtf_etc_hosting_user > /dev/null; and die "user '$gtf_etc_hosting_user' exists already"
+
+	for path in $etc_state $gtf_etc_hosting_home /etc/sudoers.d/gitofish-etc
+		test -e $path; and die "$path exists already (re-running the installer is not supported)"
+	end
+
+	test -f /etc/.git; and die "/etc/.git is a file: /etc is in a git repo elsewhere already, adopt it by hand"
+
+
+	# etckeeper commits /etc with the git command line, outside gitofish's lock (spec §7.10): it goes,
+	# with the admin's approval only. Its history is kept.
+	#
+	if command --query etckeeper; or test -e /etc/.etckeeper
+
+		if test $gtf_etc_remove_etckeeper != true
+
+			die "this server uses etckeeper. The etc module replaces it: the installer would remove" \
+				"etckeeper, keeping its history in /etc/.git as the history of the etc repo." \
+				"To approve, add 'remove_etckeeper: true' to the etc section of the configuration." \
+				"Nothing was changed."
+		end
+
+		echo "etckeeper found: it will be removed (remove_etckeeper: true), its history kept."
+
+	else if test -d /etc/.git
+
+		echo "/etc/.git found: its history will be kept."
+
+	end
+
+end
+
+
+function step_etc_users
+
+	title "Etc module: user $gtf_etc_hosting_user"
+
+	# As the content instance's hosting user: it runs gitolite, through sshd.
+	#
+	useradd --system --create-home --home-dir $gtf_etc_hosting_home --shell /bin/sh \
+		--groups $gtf_group_gitolite $gtf_etc_hosting_user                                 ; or die "useradd $gtf_etc_hosting_user"
+
+	chmod 0700 $gtf_etc_hosting_home                                                      ; or die "chmod $gtf_etc_hosting_home"
+
+	as_user $gtf_etc_hosting_user git config --global init.defaultBranch $gtf_etc_branch  ; or die "init.defaultBranch"
+
+	# The git dir, lock, claims and package list: root's only (spec §7.3).
+	#
+	install --directory --owner=root --group=root --mode=0700 $etc_state                 ; or die "mkdir $etc_state"
+
+end
+
+
+function step_etc_gitofish
+
+	title "Etc module: gitolite code, sudoers, $etc_config"
+
+	instance etc
+
+	# Only root runs the remote wrapper of the etc instance.
+	#
+	local_code gitolite-etc remote-etc root
+
+
+	set --local file  /etc/sudoers.d/gitofish-etc
+	set --local hu    $gtf_etc_hosting_user
+	set --local gf    $gtf_path_gitofish
+	set --local shell $gtf_path_gitolite/src/gitolite-shell
+
+	set --local text \
+		"# Generated by the gitofish installer, see spec §7.2." \
+		"" \
+		"# The etc instance's triggers and hook run gitofish as root, with the etc configuration only." \
+		"# Arguments only, no environment." \
+		"#" \
+		"$hu ALL = (root) NOPASSWD: $gf/gitofish --config $etc_config *" \
+		"" \
+		"# root talks to the etc instance without SSH, under the gitolite name root: gitolite-shell" \
+		"# needs these two variables, which sshd would provide (§91 X-1)." \
+		"#" \
+		"Defaults!$shell env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION\""
+
+	set --local tmp ( mktemp )
+	printf '%s\n' $text > $tmp
+
+	visudo --check --quiet --file=$tmp > /dev/null; or die "the generated sudoers file does not validate: $tmp"
+
+	install --owner=root --group=root --mode=0440 $tmp $file; or die "installing $file"
+	rm $tmp
+
+
+	set tmp ( mktemp )
+
+	printf '%s\n' \
+		"# Written by the gitofish installer: the etc instance (spec §7.2)." \
+		"" \
+		"gitolite_dir: $gtf_path_gitolite" \
+		"gitofish_dir: $gtf_path_gitofish" \
+		"remote:       $gf/remote-etc" \
+		"hosting_user: $gtf_etc_hosting_user" \
+		"file_owner:   root" \
+		"git_dirs:     $etc_state" \
+		"branch:       \"$gtf_etc_branch\"" \
+		"" \
+		"identity:" \
+		"  name:  \"$gtf_etc_identity_name\"" \
+		"  email: \"$gtf_etc_identity_email\"" > $tmp
+
+	install --owner=root --group=root --mode=0600 $tmp $etc_config; or die "writing $etc_config"
+	rm $tmp
+
+end
+
+
+function step_etc_gitolite
+
+	title "Etc module: gitolite instance of $gtf_etc_hosting_user"
+
+	gitolite_instance $gtf_etc_hosting_user $gtf_etc_hosting_home gitolite-etc keydir-etc gitolite_conf_etc $gtf_etc_admin_name
+
+	as_user $gtf_etc_hosting_user git -C $gtf_etc_hosting_home/repositories/etc.git symbolic-ref HEAD refs/heads/$gtf_etc_branch
+	or die "setting HEAD of etc"
+
+end
+
+
+# The etc instance's initial gitolite.conf: the rules of spec §3.4, with root as the file owner.
+#
+function gitolite_conf_etc
+
+	set --local admins @etc-admins
+	set --local branch "refs/heads/$gtf_etc_branch\$"
+
+	echo "# Initial configuration written by the gitofish installer. From now on, edit it in gitolite-admin."
+	echo "#"
+	echo "# Whoever can push to etc's deploy branch is root on this server (spec §7.1)."
+	echo
+	echo "$admins = $gtf_etc_admin_name"
+	echo
+	echo "repo gitolite-admin"
+	echo "    RW+ = $admins"
+	echo
+	echo "repo etc"
+	echo
+	echo "    # Developers: fast-forward and merge on the deploy branch, never rewind or delete it (P4)."
+	echo "    # root, the file owner: may rewind it, because the deployed files are the truth (P3)."
+	echo "    #"
+	echo "    RWCM    $branch = $admins"
+	echo "    RW+C    $branch = root"
+	echo "    -       $branch = @all"
+	echo "    RW+CDM            = $admins"
+	echo "    option  deny-rules = 1"
+	echo
+	echo "    # The deploy step fetches the pushed commit by hash before any ref points to it (P8)."
+	echo "    #"
+	echo "    config  uploadpack.allowAnySHA1InWant = true"
+	echo
+	echo "    option  ENV.GTF_TREE   = /etc"
+	echo "    option  ENV.GTF_GITDIR = $etc_git"
+	echo "    option  ENV.GTF_BRANCH = $gtf_etc_branch"
+
+end
+
+
+# What gitofish ignores in /etc: files that are generated or change on their own (etckeeper's list, in
+# substance), when /etc has no .gitignore yet.
+#
+set --global etc_ignore_default \
+	"# Written by the gitofish installer: files that are generated or change on their own." \
+	"*.dpkg-*" \
+	"*.ucf-*" \
+	"*.old" \
+	"*~" \
+	".pwd.lock" \
+	"adjtime" \
+	"aliases.db" \
+	"apparmor.d/cache/" \
+	"blkid.tab" \
+	"blkid.tab.old" \
+	"ld.so.cache" \
+	"lvm/archive/" \
+	"lvm/backup/" \
+	"lvm/cache/" \
+	"mtab" \
+	"udev/hwdb.bin"
+
+# Always added (Q68): a copy of these lets anyone impersonate the server.
+#
+set --global etc_ignore_keys \
+	"# gitofish: the server's private keys stay on the server (spec §7.6, Q68)." \
+	"ssh/ssh_host_*_key" \
+	"ssl/private/"
+
+
+function step_etc_adopt
+
+	title "Etc module: adopting /etc"
+
+	# The existing history first: out of the tree, before etckeeper goes. Purging etckeeper runs
+	# `etckeeper uninit`, which deletes /etc/.git, when /etc/.etckeeper exists.
+	#
+	if test -d /etc/.git
+		mv /etc/.git $etc_git                                                   ; or die "moving /etc/.git to $etc_git"
+		chown --recursive root:root $etc_git                                    ; or die "chown $etc_git"
+		chmod 0700 $etc_git                                                     ; or die "chmod $etc_git"
+	end
+
+	if command --query etckeeper; or test -e /etc/.etckeeper
+
+		# .gitofish.yml replaces it.
+		#
+		rm --force /etc/.etckeeper
+
+		# Packages are removed with the system's umask: their maintainer scripts expect it.
+		#
+		set --local before ( umask )
+		umask 0022
+		env DEBIAN_FRONTEND=noninteractive apt-get --quiet --assume-yes purge etckeeper > /dev/null
+		set --local result $status
+		umask $before
+
+		test $result -eq 0; or die "apt-get purge etckeeper"
+
+	end
+
+
+	set --local ignore /etc/.gitignore
+
+	if not test -e $ignore
+		printf '%s\n' $etc_ignore_default > $ignore                              ; or die "writing $ignore"
+	end
+
+	if not string match --quiet -- "$etc_ignore_keys[1]" < $ignore
+		printf '\n%s\n' ( string join \n $etc_ignore_keys ) >> $ignore           ; or die "writing $ignore"
+	end
+
+	chmod 0644 $ignore
+
+
+	# The apt hooks (spec §7.8), before the adoption: they are part of /etc as adopted.
+	#
+	if command --query apt-get
+
+		set --local args --repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
+		set --local cmd  "$gtf_path_gitofish/gitofish --config $etc_config apt"
+
+		printf '%s\n' \
+			"// Written by the gitofish installer: record package installs in the etc repo (spec §7.8)." \
+			"// A hook never stops apt." \
+			"DPkg::Pre-Invoke  { \"$cmd pre  $args || true\"; };" \
+			"DPkg::Post-Invoke { \"$cmd post $args || true\"; };" > /etc/apt/apt.conf.d/05gitofish
+
+		chmod 0644 /etc/apt/apt.conf.d/05gitofish
+	end
+
+
+	$gtf_path_gitofish/gitofish --config $etc_config adopt --repo etc --tree /etc --git-dir $etc_git --branch $gtf_etc_branch
+	or die "gitofish adopt: /etc is not adopted"
+
+end
+
+
+# ---------------------------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------------------------
 
 test ( id --user ) -eq 0; or die "must run as root"
 
-# Phase 1 only has the content module (Q51); the files below are filled in from its users.
-#
-test $gtf_content = true; or die "the configuration has no content module: phase 1 installs nothing without it"
+test $gtf_etc = true; and step_etc_checks
 
 # Packages are installed with the system's umask: their maintainer scripts expect it.
 #
@@ -559,10 +899,20 @@ step_groups
 step_gitolite
 step_gitofish
 
-step_content_users
-step_sudoers
-step_content_gitolite
-step_server_config
+if test $gtf_content = true
+	step_content_users
+	step_content_gitofish
+	step_sudoers
+	step_content_gitolite
+	step_server_config
+end
+
+if test $gtf_etc = true
+	step_etc_users
+	step_etc_gitofish
+	step_etc_gitolite
+	step_etc_adopt
+end
 
 title "Installed."
 

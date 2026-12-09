@@ -7,7 +7,7 @@
 use
 {
 	crate :: { import::*, claim, hardening, permissions::{ self, Rules, TreeOwner } } ,
-	crate :: { submodule::{ self, Node }, sync, Identity, Target, REMOTE            } ,
+	crate :: { submodule::{ self, Node }, sync, validate, Identity, Target, REMOTE  } ,
 };
 
 
@@ -160,6 +160,15 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	submodule::align( root, &target.name, &target.claims, &target.branch, mode, before )?;
 
 	let nodes = finish( target, new )?;
+
+
+	// A root tree (spec §7.7): what would lock people out fails the deploy, and old is restored.
+	//
+	if let TreeOwner::Root { .. } = target.owner
+	{
+		validate::validate( &target.tree, validate::ROOT_TREE )?;
+	}
+
 
 	sync::commit_all( &nodes, &target.branch, identity )?;
 

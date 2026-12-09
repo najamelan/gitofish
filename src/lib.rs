@@ -44,6 +44,7 @@ pub mod submodule   ;
 pub mod sync        ;
 pub mod target      ;
 pub mod transport   ;
+pub mod validate    ;
 
 pub use
 {

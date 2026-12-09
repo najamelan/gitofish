@@ -93,7 +93,7 @@ fn rules()
 		&[
 			( ".gitofish.yml", yml           ) ,
 			( "hosts"        , "h"           ) ,
-			( "sudoers"      , "s"           ) ,
+			( "sudoers"      , "# s\n"       ) ,
 			( "run.sh"       , "#!/bin/sh\n" ) ,
 			( "dir/x"        , "x"           ) ,
 			( "keep/y"       , "y"           ) ,
@@ -449,4 +449,88 @@ fn deleted_file_rule_removed()
 	let w2     = f.dev_commit( &[server], &[(".gitofish.yml", &synced), ("b.conf", "b2")] );
 
 	deploy( &f.target, &identity(), server, w2 ).expect( "the deploy after it" );
+}
+
+
+
+// ---- Validators (spec §7.7) -----------------------------------------------------------------------
+
+
+fn installed( programs: &[&str] ) -> bool
+{
+	let found = programs.iter().any( |p| std::path::Path::new(p).exists() );
+
+	if !found { eprintln!( "skipped: none of {programs:?} is installed" ) }
+
+	found
+}
+
+
+
+/// A broken `sudoers` fails the deploy, and the tree is back at the old commit.
+//
+#[ test ]
+//
+fn broken_sudoers_rejected()
+{
+	if !installed( &["/usr/sbin/visudo", "/usr/bin/visudo"] ) { return }
+
+	let f  = root_fixture();
+	let ok = "root ALL=(ALL:ALL) ALL\n";
+
+	let w1 = deploy_first( &f, &[("sudoers", ok)] ).expect( "a valid sudoers deploys" );
+	let w2 = f.dev_commit( &[w1], &[( "sudoers", "root ALL=(ALL:ALL ALL\n" )] );
+
+	let e = format!( "{:#}", deploy( &f.target, &identity(), w1, w2 ).expect_err("rejected") );
+
+	assert!
+	(
+		   e.contains( "the sudoers validator rejected" )
+		&& e.contains( "restored" ),
+		"{e}",
+	);
+
+	assert_eq!( fs::read_to_string( f.path("sudoers") ).expect("read"), ok );
+	assert_eq!( f.mode("sudoers"), 0o600, "with the old commit's mode" );
+}
+
+
+
+/// The same for `ssh/sshd_config`. The test's config names its own host key: `sshd -t` needs one.
+//
+#[ test ]
+//
+fn broken_sshd_config_rejected()
+{
+	if !installed( &["/usr/sbin/sshd", "/usr/bin/sshd"] ) { return }
+
+	let f   = root_fixture();
+	let key = f.dir.path().join( "host_key" );
+
+
+	let made = std::process::Command::new( "ssh-keygen" )
+
+		.args(  ["-q", "-t", "ed25519", "-N", "", "-f"] )
+		.arg ( &key                                     )
+		.status()
+		.expect( "ssh-keygen" );
+
+
+	assert!( made.success() );
+
+	let ok = format!( "HostKey {}\n", key.display() );
+
+	let w1 = deploy_first( &f, &[("ssh/sshd_config", &ok)] ).expect( "a valid sshd_config deploys" );
+	let w2 = f.dev_commit( &[w1], &[( "ssh/sshd_config", &format!( "{ok}Portx 22\n" ) )] );
+
+	let e = format!( "{:#}", deploy( &f.target, &identity(), w1, w2 ).expect_err("rejected") );
+
+	assert!
+	(
+		   e.contains( "the sshd validator rejected" )
+		&& e.contains( "Portx" ),
+		"{e}",
+	);
+
+	assert_eq!( fs::read_to_string( f.path("ssh/sshd_config") ).expect("read"), ok );
 }

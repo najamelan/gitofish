@@ -9,7 +9,8 @@ The installer comes in two phases:
   so they don't have to fill in a big configuration file first. It produces the same
   configuration and then runs phase 1. That keeps a single install path.
 
-Re-running the installer, upgrades and uninstall are **out of scope for now**.
+Running it again on an installed server (§3.6) upgrades gitofish and adds modules. Uninstalling is
+**out of scope for now**.
 
 ## 3.1 Where it runs
 
@@ -78,8 +79,9 @@ Implemented in `installer/` (phase 1). On the dev machine, `gitofish-install.fis
 5. Runs `sudo -n fish <stage>/server/install.fish <stage>`, and removes the stage, also on failure
    (it holds the configuration).
 
-The server side (`installer/server/install.fish`) runs these steps as root, in this order. Every
-step refuses to overwrite what it would create (re-running is not supported, Q21):
+The server side (`installer/server/install.fish`) runs these steps as root, in this order. On a
+server without gitofish, every step refuses to overwrite what it would create. On an installed one,
+§3.6 says which steps run again.
 
 1. **Prerequisites:** install `git`, `perl` (for gitolite), `sudo`, `openssh-server`, with the
    detected package manager (`apt` or `dnf`). Check that git is at least 2.28 (P8). Fill in the
@@ -162,3 +164,110 @@ control of their gitolite configuration.
 The server binary is built on the dev machine, which may be any Linux, and runs on the
 server's distro. For portability it is built **statically**
 (`x86_64-unknown-linux-musl`), so it does not depend on the server's glibc version.
+
+
+
+## 3.6 Running it again  [draft]
+
+The same command, with the same kind of configuration, on a server that has gitofish already:
+
+```sh
+installer/gitofish-install.fish server.yml             # upgrade, add a module
+installer/gitofish-install.fish --dry-run server.yml   # say what it would do, change nothing
+```
+
+What it is for:
+
+- **Upgrading gitofish:** a new binary, new templates (triggers, hooks, wrappers), a new pinned
+  gitolite. Without this, a fix or a new built-in entry (§8.6) never reaches a server.
+- **Adding a module:** the etc module on a server installed with websites only, or the other way
+  round.
+- **Changing what may change:** the identity of server commits, the runtime group allowlist.
+
+### The install record
+
+The installer keeps a record of what it installed: `/etc/gitofish/installed.yml`, `root:root 0600`.
+It holds:
+
+- the configuration as the installer used it, defaults filled in (no keys: the admins' names only);
+- the version of the installer and of the binary (`gitofish --version`), the pinned gitolite commit;
+- for every file the installer writes, its path and a SHA-256 hash of what it wrote.
+
+The record is written at the end of a run that succeeded, and only then: a run that failed half way
+leaves the old record. **No record and no gitofish:** a first install (§3.3). **No record but signs
+of gitofish** (`/etc/gitofish`, its users): the installer stops; installations from before the record
+exist only in tests.
+
+### The plan
+
+On the dev machine, before anything changes on the server (as in §3.3 step 1), the installer reads
+the record over ssh and compares it with the configuration. Every key is one of:
+
+| Kind | Keys | On a change |
+|---|---|---|
+| **Rewritten** | the binary, the templates, the sudoers files, the server configurations (`gitofish.yml`, `etc.yml`), the apt hooks, `~/.gitolite.rc`, the pinned gitolite | installed again, every run |
+| **Changeable** | `content.identity`, `etc.identity`, `runtime_groups` | applied |
+| **Added** | a module the record doesn't have (`content`, `etc`) | its steps run, as on a first install, with their checks (§7.6: etckeeper) |
+| **gitolite-admin's** | `admins`, `repos` | ignored, with a notice: after the install, `gitolite-admin` is where repos and keys are managed (§3.4). The installer never pushes to it |
+| **Fixed** | users and homes, `file_owner`, `paths`, `groups`, the branches, `etc.scrub_history`, `etc.remove_etckeeper` | the installer stops: changing them means moving data it doesn't know how to move |
+| **Removed** | a module the record has, the configuration doesn't | the installer stops: uninstalling is out of scope |
+
+It prints the plan (what it will install again, apply, add, ignore), then runs it. `--dry-run`
+stops after the plan.
+
+### Files changed by hand
+
+What the installer rewrites is its own. If one of those files differs from the hash in the record,
+someone edited it: the installer **stops before changing anything** and lists the files. The admin
+moves the edit to where it belongs (`gitolite.conf` for gitolite, a file of their own in
+`sudoers.d`) and restores the file, or removes it to have it written again. The installer never
+overwrites an edit silently, and never merges one.
+
+A file the installer would write that is missing is written again: that is how the admin asks
+for it.
+
+### While operations run
+
+An upgrade replaces the binary and the triggers that call it. An operation that runs during it
+could use the old pre-git and the new post-git. So the installer stops new operations first:
+
+1. It writes `/etc/gitofish/maintenance`. The pre-git trigger checks for it before anything else and
+   refuses the operation: "gitofish is being upgraded on this server, try again in a minute". The
+   check is in the trigger script, not the binary, so it works while the binary is replaced.
+2. It waits until no repo lock is held (each lock names its holder, §2.4), at most 5 minutes; then
+   stops, removing the maintenance file, and says which operation still runs.
+3. It upgrades. Each file is written to a temporary file next to it and renamed into place.
+4. It removes the maintenance file, also when the upgrade fails: a failed upgrade must not leave
+   the server refusing every push.
+
+apt holds the etc repo's lock from its pre hook to its post hook (§7.8): the installer waits for that
+too. The apt hooks call the binary directly, not through a trigger, so `gitofish apt pre` checks for
+the maintenance file itself: during an upgrade it records nothing and lets apt go on (a hook never
+stops apt), and the next operation records the changes as a `SECURITY` commit.
+
+The first upgrade of a server installed before this section can't do step 1 (its pre-git trigger
+doesn't know the maintenance file yet): it does the rest.
+
+### Gitolite
+
+A new pinned commit: the installer fetches it into the gitolite install dir, checks that the tag
+resolves to it (§3.3), checks it out, and runs `gitolite setup` for each instance, which installs
+gitolite's own hooks again in every repo. `~/.gitolite.rc` is written again from the new
+`print-default-rc`, with the same checked edits (§3.3 step 7).
+
+### In `/etc`
+
+With the etc module installed, the files the installer writes into `/etc` (sudoers, `gitofish/`,
+the apt hooks) are tracked by the etc repo. After the run, the installer commits them with a message
+of its own, under the etc repo's lock, so that they don't arrive as a `SECURITY` commit:
+`gitofish installer: <version>`. Like any server commit, the developers fetch and merge it.
+
+### Tests
+
+L3, `ci/vm.fish test-reinstall`: install the content module; run again with the same configuration
+(nothing to do but rewrite, the record unchanged but for the hashes); run again with `etc:` added
+(the etc module added, the websites untouched); with a changed `file_owner` (refused, nothing
+changed); with a hand-edited sudoers file (refused, listed); with a push held open during the
+upgrade (the upgrade waits; a second push is refused with the maintenance message); with a new
+binary (`gitofish --version` changes, pushes work).
+

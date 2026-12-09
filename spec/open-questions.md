@@ -42,7 +42,8 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q19.** Per-repo config stays as gitolite options.
 - **Q18 → §3.3.2.** Gitolite from GitHub, pinned (`v3.6.15` + commit hash).
 - **Q20 → §3.4.** gitofish manages all access rules.
-- **Q21 → §3.** Re-running the installer, upgrade and uninstall: not for now.
+- **Q21 → §3.6.** Running the installer again upgrades gitofish and adds modules (§3.6, draft).
+  Uninstall: not for now.
 - **Q17 → §3.** Phase 1: config file + keys up front, as in fish. Phase 2: an interactive
   installer.
 - **Q48 → §3.1.** The installer runs on the dev machine and does as much as possible over SSH.

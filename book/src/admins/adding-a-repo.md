@@ -9,6 +9,9 @@ git clone gitcontent@server.example.org:gitolite-admin
 cd gitolite-admin
 ```
 
+Its branch is the instance's default branch, `deploy` unless you changed `content.branch`, not
+`master`: gitolite applies whatever branch the admin repo's `HEAD` names.
+
 It holds two things:
 
 ```text

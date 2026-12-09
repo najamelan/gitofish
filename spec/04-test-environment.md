@@ -117,8 +117,11 @@ that puts them there.
   stop without `remove_etckeeper`, and keep the history with it). Then: the adoption (gitfile, git
   dir, the clone equals `/etc`, no server commit after it, no private keys), deploys with owners
   and modes, `chmod`/`chgrp` on the server recorded and reverted, a broken `sudoers` and
-  `sshd_config` rejected, `apt-get install` committed after a separate `SECURITY` commit, and
-  isolation from the content instance. No snapshot is taken.
+  `sshd_config` rejected, `apt-get install` committed after a separate `SECURITY` commit, checks
+  and actions (§8: nginx installed, a broken `nginx.conf` refused with nginx untouched, a good one
+  served after the reload, an action's output and a failed action shown to the developer with the
+  push kept, a changed unit file needing no daemon-reload after the push), and isolation from the
+  content instance. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

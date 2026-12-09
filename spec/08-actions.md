@@ -36,8 +36,9 @@ on_deploy:
 ```
 
 - **`when`:** patterns as in `permissions` (§2.2), relative to the root of the tree. The entry runs
-  when a path that changed between `old` and `new` matches one, submodules included. Without
-  `when`, it runs on every deploy. On the first deploy (no `old`) every entry runs.
+  when a path that changed between `old` and `new` matches one (a root tree has no submodules,
+  §7.2). Without `when`, it runs on every deploy. On the first deploy (no `old`) every path of `new`
+  counts as changed: an entry runs if `new` has a path it names, not for nothing.
 - **`check` and `run`:** a command line, split on spaces, **without a shell**: no pipes, no
   quoting, no variables. A list (`[ systemctl, reload, nginx ]`) for an argument with spaces. The
   program is an absolute path, or is looked for in `/usr/sbin:/usr/bin:/sbin:/bin`.
@@ -67,9 +68,10 @@ restores `old` and rejects the push with its output. After a restore, nothing ru
 **Actions:** after the deploy is final, in POST_GIT, after its SYNC and **before UNLOCK**: a
 second push waits until the actions of the first are done, so two reloads never overlap. DEPLOY
 writes the actions it selected to a file next to the repo lock (`<lock>.actions`); POST_GIT runs
-them and removes the file. Their output goes to the developer's terminal, each line prefixed with
-the entry's name: POST_GIT runs in the developer's ssh session after git has finished, so its stderr
-should still reach them (to confirm in the VM, §91).
+them and removes the file. The file holds the transaction id: POST_GIT runs only the actions of its
+own operation, and removes the file before running them, so that a crash never runs them twice. Their output goes to the developer's terminal, each line prefixed with
+the entry's name: POST_GIT runs in the developer's ssh session after git has finished, and its stderr
+reaches them (confirmed in the VM by `test-etc`).
 
 **Never for server changes:** a `SECURITY` commit, an apt run or an adoption runs no check and no
 action. apt runs its packages' own reloads.

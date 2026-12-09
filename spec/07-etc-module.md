@@ -130,8 +130,8 @@ In a root tree, SYNC also compares every tracked path's owner, group and mode wi
 disk (P3), and the server commit shows it:
 
 ```yaml
-# Recorded by gitofish on 2026-12-10 14:02: changed on the server.
-"shadow": 0644 root:shadow
+  # Recorded by gitofish: changed on the server.
+  "shadow": 0644 :shadow
 ```
 
 The developer sees the line in the `SECURITY` commit's diff, merges it, and removes it (and the next
@@ -144,6 +144,15 @@ deploy puts `0640` back), or keeps it.
 - A file deployed with its declared mode never makes a commit: the comparison is against the rules,
   not against what was there before.
 - No `.gitofish.yml` yet: SYNC creates it.
+- The rules compared against are those of the file in the tree, so that the commit and its rules agree.
+  A file that doesn't parse (broken on the server) is left alone, with a warning: the changes are
+  committed without rules. Failing would block every fetch and push, and so the fix.
+- **A mode no rule can express fails SYNC** (P6), naming the path: setuid, write for others, setgid on
+  a file, a directory its owner can't enter. Such a file appearing in `/etc` must not pass quietly; an
+  admin looks at it and sets a mode a rule can express.
+- An owner or group without a name on the server (a deleted user) is recorded by its numeric id; rules
+  accept numeric ids where no such name exists.
+- The same recording runs in DEPLOY's step 0, the check for changes made during the push.
 
 The content module doesn't do this (yet): most of its paths are the runtime user's or the file owner's
 own, with modes the file owner sets anyway at every deploy.

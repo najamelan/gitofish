@@ -17,15 +17,16 @@ fn target() -> Target
 {
 	Target
 	{
-		name          : "website"                       .into()  ,
-		tree          : "/srv/gitofish/website"         .into()  ,
-		git_dir       : "/var/lib/gitofish/website.git" .into()  ,
-		branch        : "deploy"                        .into()  ,
-		runtime_group : None                                     ,
-		remove_dot_git: false                                    ,
-		remote_url    : transport::url( "website" )              ,
-		lock          : "/var/lib/gitofish/website.lock" .into() ,
-		claims        : "/var/lib/gitofish/claims"       .into() ,
+		name          : "website"                       .into()      ,
+		tree          : "/srv/gitofish/website"         .into()      ,
+		git_dir       : "/var/lib/gitofish/website.git" .into()      ,
+		branch        : "deploy"                        .into()      ,
+		runtime_group : None                                         ,
+		remove_dot_git: false                                        ,
+		remote_url    : transport::url( "website" )                  ,
+		lock          : "/var/lib/gitofish/website.lock" .into()     ,
+		claims        : "/var/lib/gitofish/claims"       .into()     ,
+		owner         : libgitofish::permissions::TreeOwner::Content ,
 	}
 }
 

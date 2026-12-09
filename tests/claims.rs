@@ -28,6 +28,7 @@ fn tree_of( f: &Fixture, served: &Served ) -> Target
 		remote_url    : transport::url( &name )                           ,
 		lock          : f.dir.path().join( format!( "git/{name}.lock" ) ) ,
 		claims        : f.target.claims.clone()                           ,
+		owner         : libgitofish::permissions::TreeOwner::Content      ,
 		name                                                              ,
 	}
 }

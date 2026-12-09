@@ -6,8 +6,8 @@
 //
 use
 {
-	crate :: { import::*, claim, hardening, permissions::Rules           } ,
-	crate :: { submodule::{ self, Node }, sync, Identity, Target, REMOTE } ,
+	crate :: { import::*, claim, hardening, permissions::{ self, Rules, TreeOwner } } ,
+	crate :: { submodule::{ self, Node }, sync, Identity, Target, REMOTE            } ,
 };
 
 
@@ -66,6 +66,21 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 
 
 	sync::fetch_commit( &root, new )?;
+
+
+	// A tree owned by root (spec §7): new files are created readable by root only, and get their modes
+	// and owners from FIX-PERMISSIONS afterwards; a new `shadow` is never readable by others. Submodules
+	// are not supported there.
+	//
+	if let TreeOwner::Root { .. } = target.owner
+	{
+		nix::sys::stat::umask( nix::sys::stat::Mode::from_bits_truncate(0o077) );
+
+		if root.repo.find_commit(new)?.tree()?.get_path( Path::new(".gitmodules") ).is_ok()
+		{
+			bail!( "{new} has submodules: a tree that belongs to root can't have them (spec §7.2)" );
+		}
+	}
 
 
 	if !fresh && !root.repo.graph_descendant_of( new, old )?
@@ -158,7 +173,14 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
 {
 	let nodes = submodule::walk( target.open()?, &target.name )?;
-	let rules = Rules::of_commit( &target.open()?, commit )?;
+	let repo  = target.open()?;
+	let rules = Rules::of_commit( &repo, commit )?;
+
+	let tracked = match target.owner
+	{
+		TreeOwner::Root { .. } => permissions::tracked( &repo, commit )? ,
+		TreeOwner::Content     => Default::default()                     ,
+	};
 
 
 	if target.remove_dot_git
@@ -167,7 +189,7 @@ fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
 	}
 
 
-	rules.apply( &target.tree )?;
+	rules.apply( &target.tree, target.owner, &tracked )?;
 
 	Ok( nodes )
 }

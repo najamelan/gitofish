@@ -20,6 +20,11 @@
 //!   walk can't redirect a change;
 //! - paths the file owner doesn't own are left alone: they are the runtime user's, and the file owner
 //!   couldn't change them anyway.
+//!
+//! A tree owned by root (the etc module, spec §7.4) differs: rules may name an owner and a group
+//! (`0640 root:shadow`), the defaults are `root:root`, files `0600` (`0700` executable), directories
+//! `0700` without a forced setgid, and only tracked paths and the directories that hold them are set:
+//! untracked files in `/etc` (`mtab`, `ld.so.cache`) keep their modes.
 //
 use crate::import::*;
 
@@ -27,8 +32,10 @@ use crate::import::*;
 
 use
 {
-	nix :: { dir::Dir, fcntl::{ openat, AtFlags, OFlag }                                   } ,
-	nix :: { sys::stat::{ fchmod, fstat, fstatat, FileStat, Mode, SFlag }, unistd::geteuid } ,
+	nix::unistd      :: { fchownat, Gid, Group, Uid, User                                               } ,
+	nix              :: { dir::Dir, fcntl::{ openat, AtFlags, OFlag }                                   } ,
+	nix              :: { sys::stat::{ fchmod, fstat, fstatat, FileStat, Mode, SFlag }, unistd::geteuid } ,
+	std::collections :: { HashMap, HashSet                                                              } ,
 };
 
 
@@ -49,6 +56,16 @@ const DEFAULT_DIR: u32 = 0o2750;
 /// Mode of files without a rule (T3); with git's executable bit: `0750`.
 //
 const DEFAULT_FILE: u32 = 0o640;
+
+
+/// Mode of directories without a rule in a root tree (spec §7.4).
+//
+const ROOT_DIR: u32 = 0o700;
+
+
+/// Mode of files without a rule in a root tree; with git's executable bit: `0700`.
+//
+const ROOT_FILE: u32 = 0o600;
 
 
 /// The bits a rule may set: rwx for the owner and the group, r-x for others, setgid and sticky (on
@@ -98,8 +115,55 @@ struct Rule
 	literal: bool,
 
 	mode: u32,
+
+	/// The owner and group, by name: only in a root tree. `None`: root.
+	//
+	owner: Option<String>,
+	group: Option<String>,
 }
 
+
+
+/// Who a tree belongs to, which decides how FIX-PERMISSIONS sets it (spec §7.4).
+//
+#[ derive( Debug, Clone, Copy, PartialEq, Eq ) ]
+//
+pub enum TreeOwner
+{
+	/// The file owner of a content instance: modes only, on the paths it owns.
+	//
+	Content,
+
+	/// Root: owners and modes, on the tracked paths. `uid` and `gid` are the owner and group of a path
+	/// no rule names: root's, except in tests, which can't be root.
+	//
+	Root
+	{
+		/// The owner of a path no rule names.
+		//
+		uid: u32,
+
+		/// The group of a path no rule names.
+		//
+		gid: u32,
+	},
+}
+
+
+
+impl TreeOwner
+{
+	/// From the effective uid of this process: gitofish runs as the file owner.
+	//
+	pub fn of_process() -> Self
+	{
+		match geteuid().is_root()
+		{
+			true  => Self::Root { uid: 0, gid: 0 },
+			false => Self::Content
+		}
+	}
+}
 
 
 #[ derive( Debug, Clone, PartialEq, Eq ) ]
@@ -173,11 +237,11 @@ impl Rules
 
 
 			// Unquoted, `0640` is a string to YAML, but `2770` is a number. Either way, the digits are the
-			// mode, read as octal.
+			// mode, read as octal. In a root tree an owner may follow: `0640 root:shadow`.
 			//
-			let mode = match &value
+			let text = match &value
 			{
-				serde_norway::Value::String( mode ) => mode.clone(),
+				serde_norway::Value::String( text ) => text.clone(),
 
 				serde_norway::Value::Number(n) if n.as_u64().is_some_and( |n| plain.contains( &n.to_string() ) ) =>
 				{
@@ -194,12 +258,35 @@ impl Rules
 			};
 
 
-			let mode = parse_mode( &mode ).with_context( || format!( "the mode of '{key}'" ) )?;
+			let mut words = text.split_whitespace();
+			let mode      = words.next().unwrap_or_default();
+			let mode      = parse_mode( mode ).with_context( || format!( "the mode of '{key}'" ) )?;
+
+
+			let (owner, group) = match ( words.next(), words.next() )
+			{
+				( None     , _    ) => (None, None)                                                           ,
+				( Some(who), None ) => parse_owner(who).with_context( || format!( "the owner of '{key}'" ) )? ,
+
+				( Some(_), Some(_) ) =>
+				{
+					bail!( "'{key}': expected a mode and an owner, like \"0640 root:shadow\", got '{text}'" )
+				}
+			};
+
 
 			let pattern = parse_pattern( &key )?;
 			let literal = !key.contains( ['*', '?'] );
 
-			rules.push( Rule { key, pattern, literal, mode } );
+			rules.push( Rule
+			{
+				key     ,
+				pattern ,
+				literal ,
+				mode    ,
+				owner   ,
+				group   ,
+			});
 		}
 
 
@@ -208,18 +295,43 @@ impl Rules
 
 
 
-	/// Set the mode of every file and directory the file owner owns in `tree`, submodules included. The
-	/// root of the tree is left as it is: an admin may have created it (CREATE step 1).
+	/// Set the modes in `tree`, submodules included. The root of the tree is left as it is: an admin may
+	/// have created it (CREATE step 1).
+	///
+	/// - [`TreeOwner::Content`]: the mode of every file and directory the file owner owns. Owners in the
+	///   rules are an error. `tracked` is not used.
+	/// - [`TreeOwner::Root`]: owner, group and mode of every path in `tracked` (the tracked files and the
+	///   directories that hold them, `/` between components, see [`tracked`]).
 	//
-	pub fn apply( &self, tree: &Path ) -> Result<()>
+	pub fn apply( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
 	{
 		let root = fs::File::open( tree ).with_context( || format!( "opening {}", tree.display() ) )?;
 
+
+		let ids = match owner
+		{
+			TreeOwner::Content =>
+			{
+				if let Some( rule ) = self.rules.iter().find( |r| r.owner.is_some() || r.group.is_some() )
+				{
+					bail!( "'{}' in {FILE}: owners can only be set in a tree that belongs to root", rule.key );
+				}
+
+
+				None
+			}
+
+			TreeOwner::Root { uid, gid } => Some( Ids::resolve( self, uid, gid )? )
+		};
+
+
 		let mut walk = Walk
 		{
-			rules: self                          ,
-			uid  : geteuid().as_raw()            ,
-			found: vec![false; self.rules.len()] ,
+			rules  : self                          ,
+			uid    : geteuid().as_raw()            ,
+			found  : vec![false; self.rules.len()] ,
+			ids                                    ,
+			tracked                                ,
 		};
 
 		walk.dir( &OwnedFd::from( root ), &mut Vec::new() )?;
@@ -227,7 +339,14 @@ impl Rules
 
 		for (rule, found) in self.rules.iter().zip( walk.found )
 		{
-			if rule.literal && !found { bail!( "'{}' in {FILE} doesn't exist in the tree", rule.key ); }
+			if rule.literal && !found
+			{
+				match owner
+				{
+					TreeOwner::Content     => bail!( "'{}' in {FILE} doesn't exist in the tree", rule.key ) ,
+					TreeOwner::Root { .. } => bail!( "'{}' in {FILE} is not a tracked path"    , rule.key ) ,
+				}
+			}
 		}
 
 
@@ -266,7 +385,7 @@ impl Rules
 /// Block style only, one `key: value` per line: anything else (flow style, a key with ` #` in it) is
 /// simply not found here, and the mode is refused rather than misread.
 //
-fn plain_numbers( text: &str ) -> std::collections::HashSet<String>
+fn plain_numbers( text: &str ) -> HashSet<String>
 {
 	text
 
@@ -306,6 +425,128 @@ fn parse_mode( text: &str ) -> Result<u32>
 	if mode & !ALLOWED != 0 { bail!( "'{text}' has bits that are not allowed" ) }
 
 	Ok( mode )
+}
+
+
+
+/// `user`, `user:group` or `:group`: names, resolved on the server when the rules are applied.
+//
+fn parse_owner( who: &str ) -> Result<(Option<String>, Option<String>)>
+{
+	let name = |n: &str| -> Result< Option<String> >
+	{
+		match n
+		{
+			"" => Ok( None ),
+
+			n if n.bytes().all( |b| b.is_ascii_alphanumeric() || b"_-.".contains( &b ) ) => Ok( Some( n.to_string() ) ),
+
+			n => bail!( "'{n}' is not a user or group name" )
+		}
+	};
+
+
+	let (user, group) = who.split_once(':').unwrap_or( (who, "") );
+	let (user, group) = ( name( user )?, name( group )? );
+
+	if user.is_none() && group.is_none() { bail!( "'{who}' names no user or group" ) }
+
+	Ok( (user, group) )
+}
+
+
+
+/// The tracked paths of `commit`, and the directories that hold them, `/` between components: what
+/// FIX-PERMISSIONS sets in a root tree. Submodules are not included.
+//
+pub fn tracked( repo: &Repository, commit: Oid ) -> Result< HashSet<String> >
+{
+	let mut paths = HashSet::new();
+
+
+	repo.find_commit( commit )?.tree()?.walk( git2::TreeWalkMode::PreOrder, |dir, entry|
+	{
+		if entry.kind() != Some( git2::ObjectType::Commit )
+		{
+			paths.insert( format!( "{dir}{}", entry.name().unwrap_or_default() ) );
+		}
+
+
+		git2::TreeWalkResult::Ok
+	})?;
+
+
+	Ok( paths )
+}
+
+
+
+/// The uids and gids of a root tree: the default owner, and those the rules name, resolved once.
+//
+struct Ids
+{
+	uid   : u32                  ,
+	gid   : u32                  ,
+	users : HashMap<String, u32> ,
+	groups: HashMap<String, u32> ,
+}
+
+
+
+impl Ids
+{
+	fn resolve( rules: &Rules, uid: u32, gid: u32 ) -> Result<Self>
+	{
+		let mut ids = Self
+		{
+			uid                    ,
+			gid                    ,
+			users : HashMap::new() ,
+			groups: HashMap::new() ,
+		};
+
+
+		for rule in &rules.rules
+		{
+			if let Some( name ) = &rule.owner
+				&& !ids.users.contains_key( name )
+			{
+				let user = User::from_name( name )?
+
+					.ok_or_else( || anyhow!( "'{}' in {FILE}: no user '{name}' on this server", rule.key ) )?;
+
+
+				ids.users.insert( name.clone(), user.uid.as_raw() );
+			}
+
+
+			if let Some( name ) = &rule.group
+				&& !ids.groups.contains_key( name )
+			{
+				let group = Group::from_name( name )?
+
+					.ok_or_else( || anyhow!( "'{}' in {FILE}: no group '{name}' on this server", rule.key ) )?;
+
+
+				ids.groups.insert( name.clone(), group.gid.as_raw() );
+			}
+		}
+
+
+		Ok(ids)
+	}
+
+
+
+	/// The owner and group a path gets: its rule's, or the default.
+	//
+	fn of( &self, rule: Option<&Rule> ) -> (u32, u32)
+	{
+		let uid = rule.and_then( |r| r.owner.as_ref() ).map_or( self.uid, |n| self.users[n] );
+		let gid = rule.and_then( |r| r.group.as_ref() ).map_or( self.gid, |n| self.groups[n] );
+
+		(uid, gid)
+	}
 }
 
 
@@ -385,6 +626,11 @@ struct Walk<'a>
 	rules: &'a Rules     ,
 	uid  :     u32       ,
 	found:     Vec<bool> ,
+
+	/// A root tree: the owners to set, and the paths to set them on.
+	//
+	ids    :     Option<Ids>     ,
+	tracked: &'a HashSet<String> ,
 }
 
 
@@ -412,6 +658,15 @@ impl Walk<'_>
 			if matches!( bytes, b"." | b".." | b".git" ) { continue }
 
 			path.push( String::from_utf8_lossy( bytes ).into_owned() );
+
+
+			if     self.ids.is_some()
+			   && !self.tracked.contains( &path.join("/") )
+			{
+				path.pop();
+				continue;
+			}
+
 
 			self.entry( dir, &name, path ).with_context( || format!( "setting the mode of {}", path.join("/") ) )?;
 
@@ -444,16 +699,19 @@ impl Walk<'_>
 		}
 
 
-		// The runtime user's files, and anything not a file or a directory: left alone.
+		// Anything not a file or a directory: left alone. In a content tree, so are the runtime user's
+		// files: the file owner can't change them, and they are the runtime user's.
 		//
-		if    stat.st_uid != self.uid
+		if    (self.ids.is_none() && stat.st_uid != self.uid)
 		   || (kind != SFlag::S_IFDIR && kind != SFlag::S_IFREG)
 		{
 			return Ok(());
 		}
 
 
-		let rule = rule.map( |(_, mode)| mode );
+		let rules = self.rules;
+		let rule  = rule.map( |(i, _)| &rules.rules[i] );
+		let mode  = rule.map( |r| r.mode );
 
 
 		if kind == SFlag::S_IFDIR
@@ -466,8 +724,13 @@ impl Walk<'_>
 				Mode::empty()                                                               ,
 			)?;
 
-			let stat = owned( fstat( &fd )?, self.uid )?;
-			let want = rule.map_or( DEFAULT_DIR, dir_mode );
+			let want = match self.ids
+			{
+				None    => mode.map_or( DEFAULT_DIR, dir_mode      ) ,
+				Some(_) => mode.map_or( ROOT_DIR   , root_dir_mode ) ,
+			};
+
+			let stat = self.set_owner( &fd, rule )?;
 
 
 			if stat.st_mode & 0o7777 != want
@@ -491,9 +754,15 @@ impl Walk<'_>
 			Mode::empty()                                        ,
 		)?;
 
-		let stat = owned( fstat( &fd )?, self.uid )?;
-		let exec = if stat.st_mode & 0o100 != 0 { 0o110 } else { 0 };
-		let want = rule.map_or( DEFAULT_FILE | exec, |m| m & 0o775 );
+		let stat = self.set_owner( &fd, rule )?;
+		let exec = stat.st_mode & 0o100 != 0;
+
+		let want = match ( self.ids.is_some(), mode )
+		{
+			( _    , Some(m) ) => m & 0o775,
+			( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 },
+			( true , None    ) => ROOT_FILE | if exec { 0o100 } else { 0 },
+		};
 
 
 		if stat.st_mode & 0o7777 != want
@@ -503,6 +772,47 @@ impl Walk<'_>
 
 
 		Ok(())
+	}
+
+
+
+	/// In a root tree, give the opened path its owner and group, and return its state after. In a content
+	/// tree, check that it is still the file owner's.
+	//
+	fn set_owner( &self, fd: &OwnedFd, rule: Option<&Rule> ) -> Result<FileStat>
+	{
+		let stat = fstat(fd)?;
+
+
+		let Some(ids) = &self.ids
+
+		else
+		{
+			return owned( stat, self.uid );
+		};
+
+
+		let (uid, gid) = ids.of( rule );
+
+
+		if stat.st_uid == uid && stat.st_gid == gid
+		{
+			return Ok( stat );
+		}
+
+
+		// Through the handle (AT_EMPTY_PATH): the path itself may have been swapped since.
+		//
+		fchownat
+		(
+			fd                         ,
+			c""                        ,
+			Some( Uid::from_raw(uid) ) ,
+			Some( Gid::from_raw(gid) ) ,
+			AtFlags::AT_EMPTY_PATH     ,
+		)?;
+
+		Ok( fstat(fd)? )
 	}
 }
 
@@ -515,6 +825,15 @@ impl Walk<'_>
 fn dir_mode( mode: u32 ) -> u32
 {
 	mode | ((mode & 0o444) >> 2) | 0o700 | 0o2000
+}
+
+
+/// A rule's mode on a directory of a root tree: as [`dir_mode`], without forcing setgid: `/etc` doesn't
+/// use it. An explicit setgid in the rule stays.
+//
+fn root_dir_mode( mode: u32 ) -> u32
+{
+	mode | ((mode & 0o444) >> 2) | 0o700
 }
 
 
@@ -639,7 +958,42 @@ mod tests
 		);
 
 		assert!( Rules::parse( "permission:\n  uploads: \"2770\"\n" ).is_err(), "unknown key" );
-		assert_eq!( Rules::parse("").unwrap(), Rules::default() );
+	}
+
+
+
+	#[ test ]
+	//
+	fn owners()
+	{
+		let owner_of = |value: &str|
+		{
+			let rules = Rules::parse( &format!( "permissions:\n  a: {value}\n" ) )?;
+			anyhow::Ok( ( rules.rules[0].mode, rules.rules[0].owner.clone(), rules.rules[0].group.clone() ) )
+		};
+
+		let s = |n: &str| Some( n.to_string() );
+
+		assert_eq!( owner_of( "0640 root:shadow"     ).unwrap(), ( 0o640 , s("root")     , s( "shadow"   ) ) );
+		assert_eq!( owner_of( "0640 :ssl-cert"       ).unwrap(), ( 0o640 , None          , s( "ssl-cert" ) ) );
+		assert_eq!( owner_of( "0600 postfix"         ).unwrap(), ( 0o600 , s( "postfix" ), None            ) );
+		assert_eq!( owner_of( "\"0640 root:shadow\"" ).unwrap(), ( 0o640 , s( "root"    ), s("shadow")     ) );
+		assert_eq!( owner_of( "2770"                 ).unwrap(), ( 0o2770, None          , None            ) );
+
+
+		for bad in [
+			"0640 root shadow",
+			"0640 :",
+			"0640 ro$t",
+			"0640 root:sh/adow",
+			"root:shadow 0640",
+		]
+		{
+			assert!( owner_of(bad).is_err(), "{bad}" );
+		}
+
+
+		assert_eq!( Rules::parse( ""   ).unwrap(), Rules::default() );
 		assert_eq!( Rules::parse( "{}" ).unwrap(), Rules::default() );
 	}
 }

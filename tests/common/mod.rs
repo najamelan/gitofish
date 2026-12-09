@@ -313,6 +313,7 @@ impl Fixture
 			remote_url    : transport::url( &name )                         ,
 			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
 			claims        : dir.path().join( "git/claims" )                 ,
+			owner         : libgitofish::permissions::TreeOwner::Content    ,
 			name                                                            ,
 		};
 

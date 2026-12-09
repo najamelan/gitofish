@@ -1,6 +1,6 @@
 //! A managed repo: everything gitofish needs to know about one tree and its gitolite repo.
 //
-use crate::{ import::*, hardening, transport, ServerConfig };
+use crate::{ import::*, hardening, permissions::TreeOwner, transport, ServerConfig };
 
 
 /// One managed repo (spec §2.1 P1): a gitolite repo, its deploy branch, and the tree it is deployed to.
@@ -50,6 +50,10 @@ pub struct Target
 	/// The URL of the tree's remote: `gitofish://gitolite/<name>`, served by gitofish's transport.
 	//
 	pub remote_url: String,
+
+	/// Who the tree belongs to (spec §7.4): root for the etc module, from the effective uid.
+	//
+	pub owner: TreeOwner,
 }
 
 
@@ -85,6 +89,7 @@ impl Target
 			remote_url    : transport::url( &args.repo )                                   ,
 			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )        ,
 			claims        : config.git_dirs.join( "claims"                        )        ,
+			owner         : TreeOwner::of_process()                                        ,
 			git_dir ,
 			branch  ,
 		};

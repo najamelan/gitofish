@@ -205,8 +205,11 @@ fn existing_history_kept()
 
 	old.config().expect( "config" ).set_str( "user.name", "etckeeper" ).expect( "user.name" );
 
+	f.write( "ssh/ssh_host_ed25519_key", "private" );
+
 	let mut index = old.index().expect( "index" );
-	index.add_path( std::path::Path::new("hostname") ).expect( "add" );
+	index.add_path( std::path::Path::new( "hostname"                 ) ).expect( "add" );
+	index.add_path( std::path::Path::new( "ssh/ssh_host_ed25519_key" ) ).expect( "add" );
 	index.write().expect( "write index" );
 
 	let tree      = old.find_tree( index.write_tree().expect("tree") ).expect( "tree" );
@@ -231,6 +234,11 @@ fn existing_history_kept()
 	drop( old  );
 	fs::rename( f.path(".git"), &f.target.git_dir ).expect( "move the git dir, as the installer does" );
 
+	// The installer's block for private keys.
+	//
+	f.write( ".gitignore", "ssh/ssh_host_*_key\n" );
+	fs::set_permissions( f.path(".gitignore"), fs::Permissions::from_mode(0o644) ).expect( "chmod" );
+
 	let commit = adopt( &f.target, &identity() ).expect( "adopt" ).committed().expect( "the adoption commit" );
 
 	assert_eq!( f.bare.find_commit( commit ).expect( "commit" ).parent_id(0).expect("parent"), first );
@@ -240,6 +248,11 @@ fn existing_history_kept()
 	assert!( repo.find_reference( "refs/heads/master" ).is_err(), "master renamed" );
 	assert_eq!( repo.head().expect( "head" ).name().ok(), Some("refs/heads/deploy") );
 	assert!( f.target.git_dir.join( "config.before-gitofish" ).exists() );
+
+	let files: Vec<String> = f.files_of( &f.bare, commit ).into_iter().map( |(p, _)| p ).collect();
+
+	assert!( !files.iter().any( |p| p.starts_with( "ssh/" ) ), "the private key is untracked: {files:?}" );
+	assert!( f.path( "ssh/ssh_host_ed25519_key" ).exists(), "and stays in the tree" );
 }
 
 

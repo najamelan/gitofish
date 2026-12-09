@@ -187,7 +187,9 @@ adopts it, and the server's state becomes the first commit developers clone.
    `ld.so.cache`, `mtab`, `adjtime`, `udev/hwdb.bin`, …). In both cases it adds a block of its own for
    **private keys** (Q68): `ssh/ssh_host_*_key` and `ssl/private/`. They rarely change, and a copy lets
    anyone impersonate the server. `shadow` and `gshadow` stay tracked: a new account or a changed hash
-   is exactly what should show up.
+   is exactly what should show up. A file the kept history tracks and `.gitignore` now ignores is
+   removed from the repo (not from the tree) by the adoption commit; **commits before it still hold
+   it** (Q73).
 4. **`.gitofish.yml`** is generated from the state of `/etc`: `"**": 0644` (directories `0755`), then
    one exact rule for every tracked path whose owner, group or mode differs from that, in path order:
    the executable scripts (`0755`), `shadow`, `sudoers`, …. A check follows: computing the modes and owners from the generated file

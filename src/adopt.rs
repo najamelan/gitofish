@@ -87,6 +87,7 @@ fn adopt_locked( target: &Target, identity: &Identity, uid: u32, gid: u32 ) -> R
 
 	let repo = target.open()?;
 
+	untrack_ignored( &repo )?;
 	permissions::adopt_rules( &repo, &target.tree, uid, gid )?;
 
 	info!( "{}: adopting {}", target.name, target.tree.display() );
@@ -216,6 +217,38 @@ fn configure( repo: &Repository, target: &Target ) -> Result<()>
 
 	config.set_str( &format!( "branch.{}.remote", target.branch ),  REMOTE              )?;
 	config.set_str( &format!( "branch.{}.merge" , target.branch ), &target.branch_ref() )?;
+
+	Ok(())
+}
+
+
+
+/// Files the history tracks that `.gitignore` now ignores (an etckeeper history tracks everything, the
+/// server's private keys included) leave the index: the adoption commit deletes them from the repo,
+/// not from the tree. Commits before it still hold them.
+//
+fn untrack_ignored( repo: &Repository ) -> Result<()>
+{
+	let mut index = repo.index()?;
+
+
+	let ignored: Vec<PathBuf> = index
+
+		.iter()
+		.filter_map( |e| String::from_utf8( e.path ).ok() )
+		.map( PathBuf::from )
+		.filter( |p| repo.status_should_ignore(p).unwrap_or( false ) )
+		.collect();
+
+
+	for path in &ignored
+	{
+		warn!( "{}: ignored now, removed from the repo (it stays in the tree, and in older commits)", path.display() );
+		index.remove_path( path )?;
+	}
+
+
+	if !ignored.is_empty() { index.write()? }
 
 	Ok(())
 }

@@ -99,8 +99,8 @@ that puts them there.
 - **Release check:** `ci/vm.fish test-e2e` builds the static binary, restores `provisioned`,
   runs the installer with `binary:` set (the test configuration, written to `vm/.state`), then
   the install checks with `--binary` (the real binary instead of the placeholder) and the push
-  flow, with nothing installed by hand. Then the etc module's tests (`test-etc`, below). No snapshot
-  is taken.
+  flow, with nothing installed by hand. Then the etc module's tests (`test-etc`, below) and running
+  the installer again (`test-reinstall`, below). No snapshot is taken.
 - **The book's tutorial:** `ci/vm.fish test-tutorial` builds the static binary, restores
   `provisioned`, and runs `tests/vm/tutorial.fish`. It executes the code blocks of
   `book/src/tutorial.md` themselves, read from the markdown, against the VM playing
@@ -122,6 +122,9 @@ that puts them there.
   served after the reload, an action's output and a failed action shown to the developer with the
   push kept, a changed unit file needing no daemon-reload after the push), and isolation from the
   content instance. No snapshot is taken.
+- **Running the installer again:** `ci/vm.fish test-reinstall` builds the static binary and runs
+  `tests/vm/reinstall.fish` from `provisioned`: the scenarios of §3.6 Tests, one installation run
+  again and again. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

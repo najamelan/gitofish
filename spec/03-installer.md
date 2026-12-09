@@ -167,7 +167,7 @@ server's distro. For portability it is built **statically**
 
 
 
-## 3.6 Running it again  [draft]
+## 3.6 Running it again  [agreed]
 
 The same command, with the same kind of configuration, on a server that has gitofish already:
 
@@ -189,19 +189,24 @@ What it is for:
 The installer keeps a record of what it installed: `/etc/gitofish/installed.yml`, `root:root 0600`.
 It holds:
 
-- the configuration as the installer used it, defaults filled in (no keys: the admins' names only);
-- the version of the installer and of the binary (`gitofish --version`), the pinned gitolite commit;
+- the configuration as the installer used it, defaults filled in (no keys: the admins' names only),
+  as one line of JSON (which is YAML). `admins` and `repos` keep their installed values (below);
+- the version of the installer (`git describe` of its checkout) and of the binary (`gitofish
+  --version`, or `placeholder`), the pinned gitolite commit;
 - for every file the installer writes, its path and a SHA-256 hash of what it wrote.
+
+With the etc module, the record is in the etc repo like the rest of `/etc`.
 
 The record is written at the end of a run that succeeded, and only then: a run that failed half way
 leaves the old record. **No record and no gitofish:** a first install (§3.3). **No record but signs
-of gitofish** (`/etc/gitofish`, its users): the installer stops; installations from before the record
-exist only in tests.
+of gitofish** (`/etc/gitofish`, or the gitofish dir): the installer stops; installations from before
+the record exist only in tests.
 
 ### The plan
 
 On the dev machine, before anything changes on the server (as in §3.3 step 1), the installer reads
-the record over ssh and compares it with the configuration. Every key is one of:
+the record over ssh and compares it with the configuration (`installer/lib/config.py`). Every key is
+one of:
 
 | Kind | Keys | On a change |
 |---|---|---|
@@ -212,8 +217,17 @@ the record over ssh and compares it with the configuration. Every key is one of:
 | **Fixed** | users and homes, `file_owner`, `paths`, `groups`, the branches, `etc.scrub_history`, `etc.remove_etckeeper` | the installer stops: changing them means moving data it doesn't know how to move |
 | **Removed** | a module the record has, the configuration doesn't | the installer stops: uninstalling is out of scope |
 
-It prints the plan (what it will install again, apply, add, ignore), then runs it. `--dry-run`
-stops after the plan.
+A module's keys are compared only when the module is in both. The keys of gitolite-admin's kind
+keep their installed values in the new record: the notice comes again on the next run, until the
+configuration says what gitolite-admin does or the admin stops caring.
+
+One more refusal: a configuration without `binary:` on a server that runs a real binary. The
+placeholder would replace it, and every push would be refused.
+
+It prints the plan (what it will install again, apply, add, ignore), then runs it. All refusals
+come at once, before the server is changed. `--dry-run` stops after the plan and the checks of the
+server (files changed by hand, below; §7.6 for an added etc module), and changes nothing. On a server
+without gitofish, it stops after saying it would be a first install.
 
 ### Files changed by hand
 
@@ -231,9 +245,12 @@ for it.
 An upgrade replaces the binary and the triggers that call it. An operation that runs during it
 could use the old pre-git and the new post-git. So the installer stops new operations first:
 
-1. It writes `/etc/gitofish/maintenance`. The pre-git trigger checks for it before anything else and
-   refuses the operation: "gitofish is being upgraded on this server, try again in a minute". The
-   check is in the trigger script, not the binary, so it works while the binary is replaced.
+1. It writes `/run/gitofish-maintenance`: in `/run`, so that the etc repo doesn't track it, and a
+   reboot during an upgrade doesn't leave it. The pre-git trigger refuses the operation when it
+   exists: "gitofish is being upgraded on this server, try again in a minute". The check is in the
+   trigger script, not the binary, so it works while the binary is replaced. It comes after the loop
+   avoidance: the file owner's own fetches and pushes belong to an operation that is running, which the
+   installer waits for. Repos that gitofish doesn't manage (no tree) aren't stopped.
 2. It waits until no repo lock is held (each lock names its holder, §2.4), at most 5 minutes; then
    stops, removing the maintenance file, and says which operation still runs.
 3. It upgrades. Each file is written to a temporary file next to it and renamed into place.
@@ -241,9 +258,12 @@ could use the old pre-git and the new post-git. So the installer stops new opera
    the server refusing every push.
 
 apt holds the etc repo's lock from its pre hook to its post hook (§7.8): the installer waits for that
-too. The apt hooks call the binary directly, not through a trigger, so `gitofish apt pre` checks for
-the maintenance file itself: during an upgrade it records nothing and lets apt go on (a hook never
+too. The apt hooks call the binary directly, not through a trigger, so `gitofish apt` checks for the
+maintenance file itself: during an upgrade both hooks record nothing and let apt go on (a hook never
 stops apt), and the next operation records the changes as a `SECURITY` commit.
+
+The steps before 1 (the checks, the prerequisite packages) change nothing gitofish runs on, and run
+before it.
 
 The first upgrade of a server installed before this section can't do step 1 (its pre-git trigger
 doesn't know the maintenance file yet): it does the rest.
@@ -258,16 +278,26 @@ gitolite's own hooks again in every repo. `~/.gitolite.rc` is written again from
 ### In `/etc`
 
 With the etc module installed, the files the installer writes into `/etc` (sudoers, `gitofish/`,
-the apt hooks) are tracked by the etc repo. After the run, the installer commits them with a message
-of its own, under the etc repo's lock, so that they don't arrive as a `SECURITY` commit:
-`gitofish installer: <version>`. Like any server commit, the developers fetch and merge it.
+the apt hooks, the record) are tracked by the etc repo. After the run, the installer commits them with
+a message of its own, under the etc repo's lock, so that they don't arrive as a `SECURITY` commit:
+`gitofish installer: <version>`, with `gitofish commit --message … --repo etc …` (SYNC with that
+message, the lock held by the binary's own process). Like any server commit, the developers fetch and
+merge it. A failed commit is a warning, not a failed install: the next operation records the changes
+as a `SECURITY` commit.
 
 ### Tests
 
-L3, `ci/vm.fish test-reinstall`: install the content module; run again with the same configuration
-(nothing to do but rewrite, the record unchanged but for the hashes); run again with `etc:` added
-(the etc module added, the websites untouched); with a changed `file_owner` (refused, nothing
-changed); with a hand-edited sudoers file (refused, listed); with a push held open during the
-upgrade (the upgrade waits; a second push is refused with the maintenance message); with a new
-binary (`gitofish --version` changes, pushes work).
+L3, `ci/vm.fish test-reinstall` (`tests/vm/reinstall.fish`), also part of `test-e2e`: install the
+content module; run again with the same configuration (the record unchanged, pushes work); with a
+repo added (ignored with the notice, the record unchanged); with a changed `file_owner` (refused,
+nothing changed); without `binary:` (refused); with a hand-edited sudoers file (refused, listed,
+kept; removed, it is written again); `--dry-run` with `etc:` added (the plan, nothing changed);
+with `etc:` added (the etc module added, the website untouched, the installer's commit in the etc
+repo); while a live process holds the website's lock, as a push between PRE_GIT and POST_GIT would
+(the installer waits and says for what; a fetch is refused with the maintenance message; it goes on
+once the holder is gone, and removes the maintenance file); with another binary file (installed,
+its hash in the record, pushes work).
+
+L1: `gitofish commit` waits for the lock, commits with its message and releases the lock
+(`tests/flow.rs`); its command line (`tests/cli.rs`).
 

@@ -38,6 +38,10 @@ pub struct Target
 	//
 	pub remove_dot_git: bool,
 
+	/// Where the claims of repos are (spec Q65): `<git_dirs>/claims`.
+	//
+	pub claims: PathBuf,
+
 	/// The repo's lock file (spec §2.4, Q58): `<git_dirs>/<name>.lock`, next to the default git dirs and
 	/// private to the file owner, also when `GTF_GITDIR` puts the git dir elsewhere.
 	//
@@ -84,6 +88,7 @@ impl Target
 			remove_dot_git: args.remove_dot_git                                            ,
 			remote_url    : transport::url( &args.repo )                                   ,
 			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )        ,
+			claims        : config.git_dirs.join( "claims"                        )        ,
 			git_dir ,
 			branch  ,
 		};

@@ -312,6 +312,7 @@ impl Fixture
 			remove_dot_git: false                                           ,
 			remote_url    : transport::url( &name )                         ,
 			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
+			claims        : dir.path().join( "git/claims" )                 ,
 			name                                                            ,
 		};
 
@@ -437,7 +438,7 @@ impl Fixture
 
 /// The primary group of the user running the tests: a runtime group the tests may give the tree to.
 //
-fn own_group() -> String
+pub fn own_group() -> String
 {
 	let gid = nix::unistd::getgid();
 

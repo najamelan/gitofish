@@ -4,7 +4,7 @@
 //! push, the pushed objects are in the bare repo, but its deploy branch still points to `old`. An
 //! error here fails the developer's push, so the tree and the bare repo stay in step.
 //
-use crate::{ import::*, permissions::Rules, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
+use crate::{ import::*, claim, permissions::Rules, submodule::{ self, Node }, sync, Identity, Target, REMOTE };
 
 
 
@@ -17,6 +17,11 @@ use crate::{ import::*, permissions::Rules, submodule::{ self, Node }, sync, Ide
 pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Result<()>
 {
 	info!( "{}: deploying {new} (was {old})", target.name );
+
+	// Before anything is created: a repo checked out elsewhere already (as a submodule) is refused
+	// (spec Q65).
+	//
+	claim::claim( &target.claims, &target.name, &target.name )?;
 
 	let repo = match target.git_dir.exists()
 	{
@@ -130,7 +135,7 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	let mode = if fresh { Mode::Fresh } else { Mode::Deploy };
 
 	checkout( &root.repo, &target.branch, new, mode )?;
-	submodule::align( root, &target.branch, mode, before )?;
+	submodule::align( root, &target.name, &target.claims, &target.branch, mode, before )?;
 
 	let nodes = finish( target, new )?;
 
@@ -172,7 +177,17 @@ fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 	let now = submodule::list( &root.repo ).unwrap_or_default();
 
 	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
-	submodule::align( root, &target.branch, Mode::Restore, &now )?;
+
+	submodule::align
+	(
+		root           ,
+		&target.name   ,
+		&target.claims ,
+		&target.branch ,
+		Mode::Restore  ,
+		&now           ,
+	)?;
+
 	finish( target, old )?;
 
 	Ok(())
@@ -213,9 +228,12 @@ pub(crate) fn checkout( repo: &Repository, branch: &str, oid: Oid, mode: Mode ) 
 
 	match mode
 	{
+		// Missing files are recreated: step 0 committed every change on the server just before, so a
+		// file missing now is not a deletion to keep. A submodule that moved has an empty new folder.
+		//
 		Mode::Deploy =>
 		{
-			builder.safe();
+			builder.safe().recreate_missing( true );
 		}
 
 		Mode::Fresh =>

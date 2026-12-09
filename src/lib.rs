@@ -32,6 +32,7 @@
 	variant_size_differences      ,
 )]
 
+pub mod claim       ;
 pub mod cli         ;
 pub mod config      ;
 pub mod deploy      ;

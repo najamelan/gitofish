@@ -8,7 +8,7 @@
 //! a `.gitmodules` pointing elsewhere (a path on the server, another host) is refused, so the file owner
 //! only ever fetches through gitolite.
 //
-use crate::{ import::*, deploy::{ checkout, Mode }, sync, transport, REMOTE };
+use crate::{ import::*, claim, deploy::{ checkout, Mode }, sync, transport, REMOTE };
 
 
 /// One repo of a tree: the superproject or a submodule, at any depth.
@@ -80,7 +80,7 @@ fn check_relative( path: &Path, what: &str ) -> Result<()>
 	use std::path::Component;
 
 	let ok =    !path.as_os_str().is_empty()
-	         && path.components().all( |c| matches!( c, Component::Normal(_) ) );
+	         &&  path.components().all( |c| matches!( c, Component::Normal(_) ) );
 
 	if ok { Ok(()) }
 
@@ -116,9 +116,22 @@ fn open( parent: &Repository, sub: &Sub ) -> Result< Option<Repository> >
 	}
 
 
-	let repo = Repository::open( &dir ).with_context( || format!( "opening {}", dir.display() ) )?;
+	// Opened as bare, then given its work tree: the one its config records (`core.worktree`) is where
+	// the submodule was, and that is gone when the submodule moved. The config follows.
+	//
+	let repo     = Repository::open_bare( &dir ).with_context( || format!( "opening {}", dir.display() ) )?;
+	let work_dir = work_dir( parent, sub )?;
 
-	repo.set_workdir( &work_dir( parent, sub )?, false )?;
+	repo.set_workdir( &work_dir, false )?;
+
+	let recorded = repo.config()?.get_path( "core.worktree" ).ok();
+
+
+	if recorded.as_deref() != Some( work_dir.as_path() )
+	{
+		repo.config()?.set_str( "core.worktree", &work_dir.to_string_lossy() )?;
+	}
+
 
 	Ok( Some(repo) )
 }
@@ -186,21 +199,27 @@ fn join( parent_path: &str, path: &Path ) -> String
 /// Submodules declared before (`before`) and no longer: their files and git dir are deleted.
 ///
 /// `parent` is already checked out. The same function serves the deploy and the restore of `old`.
+///
+/// `place` is where `parent` is checked out, for the claims in `claims` (spec Q65): `website`,
+/// `website/css`. Removed submodules release their claims first, so that a repo can move from one
+/// submodule to another in the same deploy.
 //
-pub(crate) fn align( parent: &Node, branch: &str, mode: Mode, before: &[Sub] ) -> Result<()>
+pub(crate) fn align( parent: &Node, place: &str, claims: &Path, branch: &str, mode: Mode, before: &[Sub] )
+
+	-> Result<()>
 {
 	let now = list( &parent.repo )?;
 
 
-	for sub in &now
+	for gone in before.iter().filter( |b| !now.iter().any( |n| n.name == b.name ) )
 	{
-		align_one( parent, sub, branch, mode )?;
+		remove( parent, place, claims, gone )?;
 	}
 
 
-	for gone in before.iter().filter( |b| !now.iter().any( |n| n.name == b.name ) )
+	for sub in &now
 	{
-		remove( parent, gone )?;
+		align_one( parent, place, claims, sub, branch, mode )?;
 	}
 
 
@@ -209,7 +228,7 @@ pub(crate) fn align( parent: &Node, branch: &str, mode: Mode, before: &[Sub] ) -
 
 
 
-fn align_one( parent: &Node, sub: &Sub, branch: &str, mode: Mode ) -> Result<()>
+fn align_one( parent: &Node, place: &str, claims: &Path, sub: &Sub, branch: &str, mode: Mode ) -> Result<()>
 {
 	let path  = join( &parent.path, &sub.path );
 	let label = format!( "{}/{}", parent.label.split('/').next().unwrap_or_default(), path );
@@ -220,12 +239,15 @@ fn align_one( parent: &Node, sub: &Sub, branch: &str, mode: Mode ) -> Result<()>
 	let target = parent
 
 		.repo
-		.find_submodule( &sub.path.to_string_lossy() )?
+		.find_submodule( &sub.name )?
 		.index_id()
 		.ok_or_else( || anyhow!( "{label}: no commit recorded for the submodule" ) )?;
 
 
-	let url = resolved_url( &parent.repo, sub, &label )?;
+	let (url, name) = resolved_url( &parent.repo, sub, &label )?;
+	let place       = format!( "{place}/{}", sub.name );
+
+	claim::claim( claims, &name, &place ).with_context( || label.clone() )?;
 
 	let (repo, mode) = match open( &parent.repo, sub )?
 	{
@@ -249,17 +271,17 @@ fn align_one( parent: &Node, sub: &Sub, branch: &str, mode: Mode ) -> Result<()>
 
 	checkout( &node.repo, branch, target, mode ).with_context( || format!( "checking out {}", node.label ) )?;
 
-	align( &node, branch, mode, &before )
+	align( &node, &place, claims, branch, mode, &before )
 }
 
 
 
 /// The submodule's URL from `.gitmodules`, resolved against the parent's remote (§91 X-16). It must
-/// lead to a gitolite repo through gitofish's transport.
+/// lead to a gitolite repo through gitofish's transport. Returns the URL and the name of that repo.
 //
-fn resolved_url( parent: &Repository, sub: &Sub, label: &str ) -> Result<String>
+fn resolved_url( parent: &Repository, sub: &Sub, label: &str ) -> Result<(String, String)>
 {
-	let mut sm = parent.find_submodule( &sub.path.to_string_lossy() )?;
+	let mut sm = parent.find_submodule( &sub.name )?;
 
 	// Overwrite: the URL in .gitmodules may have changed since the submodule was first initialised.
 	//
@@ -269,7 +291,7 @@ fn resolved_url( parent: &Repository, sub: &Sub, label: &str ) -> Result<String>
 
 	match url.strip_prefix( &transport::url("") )
 	{
-		Some( repo ) if transport::check_repo_name( repo ).is_ok() => Ok(url),
+		Some( repo ) if transport::check_repo_name( repo ).is_ok() => Ok( ( url.clone(), repo.to_string() ) ),
 
 		_ =>
 		{
@@ -315,7 +337,7 @@ fn create( parent: &Repository, sub: &Sub, url: &str, branch: &str, label: &str 
 /// A submodule the parent no longer declares: delete its files and its git dir (spec §2.2 DEPLOY 2).
 /// Whatever changed in it was committed by DEPLOY step 0, and a restore brings it back from gitolite.
 //
-fn remove( parent: &Node, sub: &Sub ) -> Result<()>
+fn remove( parent: &Node, place: &str, claims: &Path, sub: &Sub ) -> Result<()>
 {
 	let work_dir = work_dir( &parent.repo, sub )?;
 	let git_dir  = git_dir( &parent.repo, sub );
@@ -337,9 +359,20 @@ fn remove( parent: &Node, sub: &Sub ) -> Result<()>
 	}
 
 
-	// Forget its URL, so it is resolved afresh if it comes back.
+	// Release its claim, then forget its URL, so it is resolved afresh if it comes back.
 	//
-	let _ = parent.repo.config()?.remove( &format!( "submodule.{}.url", sub.name ) );
+	let key = format!( "submodule.{}.url", sub.name );
+
+
+	if let Some( repo ) =
+
+		parent.repo.config()?.get_string( &key ).ok().as_deref().and_then( |u| u.strip_prefix( &transport::url("") ) )
+	{
+		claim::release( claims, repo, &format!( "{place}/{}", sub.name ) )?;
+	}
+
+
+	let _ = parent.repo.config()?.remove( &key );
 
 	Ok(())
 }

@@ -277,8 +277,11 @@ fn plain_numbers( text: &str ) -> std::collections::HashSet<String>
 			let (_, value) = line.rsplit_once(':')?;
 			let value      = value.trim();
 
-			(   !value.is_empty()
-			 && value.bytes().all( |b| b.is_ascii_digit() )).then( || value.to_string() )
+			(
+				   !value.is_empty()
+				&&  value.bytes().all( |b| b.is_ascii_digit() )
+
+			).then( || value.to_string() )
 		})
 		.collect()
 }

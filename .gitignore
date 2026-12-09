@@ -10,3 +10,6 @@
 /vm/.vagrant/
 /vm/.state/
 __pycache__/
+
+# The built user guide (mdbook build book)
+/book/html/

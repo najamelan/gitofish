@@ -1,0 +1,13 @@
+# mdbook only reads TOML. Build: mdbook build book (output in book/html, not in git).
+
+[book]
+title    = "gitofish"
+authors  = ["Naja Melan"]
+language = "en"
+src      = "src"
+
+[build]
+build-dir = "html"
+
+[output.html]
+no-section-label = false

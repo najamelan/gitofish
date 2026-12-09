@@ -492,8 +492,171 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	};
 
 
-	let mut found   = vec![false; rules.rules.len()];
-	let mut changes = Vec::new();
+	let (changes, inexpressible) = differences( tree, &rules, &ids, paths )?;
+
+
+	if let Some( (path, mode) ) = inexpressible.first()
+	{
+		bail!
+		(
+			"{}: mode {mode:04o} was set on the server, and {FILE} can't express it (setuid, write for others, \
+			 setgid on a file, or a directory its owner can't enter): refusing to record it. Look at it, and set \
+			 a mode a rule can express",
+			tree.join( path ).display(),
+		);
+	}
+
+
+	if changes.is_empty() && removed.is_empty()
+	{
+		return Ok( Vec::new() );
+	}
+
+
+	let appended = match changes.is_empty()
+	{
+		true  => text                             ,
+		false => append_rules( &text, &changes )? ,
+	};
+
+	// What was appended must read back as rules.
+	//
+	Rules::parse( &appended ).context( "the rules gitofish appended don't parse" )?;
+
+	fs::write( &file, appended ).with_context( || format!( "writing {}", file.display() ) )?;
+
+
+	for (path, rule) in &changes
+	{
+		warn!( "{}: changed on the server, recorded in {FILE}: {rule}", tree.join( path ).display() );
+	}
+
+
+	for path in &removed
+	{
+		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join( path ).display() );
+	}
+
+
+	Ok( changes.into_iter().map( |(p, _)| p ).collect() )
+}
+
+
+
+/// Adoption of a root tree (spec §7.6 step 4): write `.gitofish.yml` from the tree's state, a `"**": 0644`
+/// rule (directories `0755`) then one exact rule for every path the next commit will track whose
+/// owner, group or mode differs from it. Then check that the file reproduces the tree exactly.
+///
+/// An existing `.gitofish.yml` is kept, and must describe the tree. Fails, listing them, on modes no
+/// rule can express.
+//
+pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Result<()>
+{
+	let file = tree.join( FILE );
+
+
+	if !file.exists()
+	{
+		let base  = "permissions:\n  \"**\": 0644\n";
+		let rules = Rules::parse( base )?;
+		let ids   = Ids::resolve( &rules, uid, gid )?;
+
+		let (changes, inexpressible) = differences( tree, &rules, &ids, to_track( repo )? )?;
+
+
+		if !inexpressible.is_empty()
+		{
+			let list: Vec<String> =
+
+				inexpressible.iter().map( |(p, m)| format!( "{} ({m:04o})", tree.join(p).display() ) ).collect();
+
+
+			bail!
+			(
+				"{FILE} can't express the mode of these paths (setuid, write for others, setgid on a file, or a \
+				 directory its owner can't enter): {}. Change them before adopting {}",
+				list.join(", "),
+				tree.display(),
+			);
+		}
+
+
+		let mut text = format!
+		(
+			"# The owners and modes of {}: see the gitofish book, \"Permissions: .gitofish.yml\".\n\
+			 #\n\
+			 # Written by gitofish when it adopted the server's {0}: the rules below describe it as it was then.\n\
+			 #\n\
+			 {base}",
+			tree.display(),
+		);
+
+
+		if !changes.is_empty()
+		{
+			text.push_str( "\n  # What differs from \"**\" at adoption.\n" );
+
+			for (path, rule) in &changes
+			{
+				let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
+
+				text.push_str( &format!( "  \"{key}\": {rule}\n" ) );
+			}
+		}
+
+
+		Rules::parse( &text ).context( "the generated rules don't parse" )?;
+
+		fs::write( &file, &text ).with_context( || format!( "writing {}", file.display() ) )?;
+		fs::set_permissions( &file, fs::Permissions::from_mode(0o644) )?;
+	}
+
+
+	// The check: the rules, read back, must describe every path as it is.
+	//
+	let text  = fs::read_to_string( &file ).with_context( || format!( "reading {}", file.display() ) )?;
+	let rules = Rules::parse( &text ).with_context( || format!( "{}", file.display() ) )?;
+	let ids   = Ids::resolve( &rules, uid, gid )?;
+
+	let (changes, inexpressible) = differences( tree, &rules, &ids, to_track( repo )? )?;
+
+
+	if let Some( path ) = changes.iter().map( |(p, _)| p ).chain( inexpressible.iter().map( |(p, _)| p ) ).next()
+	{
+		bail!
+		(
+			"{} doesn't describe {}: '{path}' differs from its rule (and {} more). Fix it, or remove it to \
+			 have it generated",
+			file.display(),
+			tree.display(),
+			changes.len() + inexpressible.len() - 1,
+		);
+	}
+
+
+	Ok(())
+}
+
+
+
+/// Paths that differ from their rules, with the exact rule for each, and paths whose mode no rule can
+/// express, with their mode: see [`differences`].
+//
+type Differences = ( Vec<(String, String)>, Vec<(String, u32)> );
+
+
+
+/// Compare each of `paths` (files and directories; others are skipped) with what `rules` declare for
+/// it in a root tree. Returns the paths that differ, with the exact rule that would describe them, and
+/// apart the paths whose mode no rule can express.
+//
+fn differences( tree: &Path, rules: &Rules, ids: &Ids, paths: Vec<String> )
+
+	-> Result<Differences>
+{
+	let mut found         = vec![false; rules.rules.len()];
+	let mut changes       = Vec::new();
+	let mut inexpressible = Vec::new();
 
 
 	for path in paths
@@ -543,52 +706,16 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 
 		if !expressible
 		{
-			bail!
-			(
-				"{}: mode {actual:04o} was set on the server, and {FILE} can't express it (setuid, write for others, \
-				 setgid on a file, or a directory its owner can't enter): refusing to record it. Look at it, and set \
-				 a mode a rule can express",
-				tree.join( &path ).display(),
-			);
+			inexpressible.push( (path, actual) );
+			continue;
 		}
 
 
-		changes.push( ( path, rule_text( actual, meta.uid(), meta.gid(), uid, gid ) ) );
+		changes.push( ( path, rule_text( actual, meta.uid(), meta.gid(), ids.uid, ids.gid ) ) );
 	}
 
 
-	if changes.is_empty() && removed.is_empty()
-	{
-		return Ok( Vec::new() );
-	}
-
-
-	let appended = match changes.is_empty()
-	{
-		true  => text                             ,
-		false => append_rules( &text, &changes )? ,
-	};
-
-	// What was appended must read back as rules.
-	//
-	Rules::parse( &appended ).context( "the rules gitofish appended don't parse" )?;
-
-	fs::write( &file, appended ).with_context( || format!( "writing {}", file.display() ) )?;
-
-
-	for (path, rule) in &changes
-	{
-		warn!( "{}: changed on the server, recorded in {FILE}: {rule}", tree.join( path ).display() );
-	}
-
-
-	for path in &removed
-	{
-		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join( path ).display() );
-	}
-
-
-	Ok( changes.into_iter().map( |(p, _)| p ).collect() )
+	Ok( (changes, inexpressible) )
 }
 
 

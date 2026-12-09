@@ -102,6 +102,18 @@ pub enum Command
 		user: String,
 	},
 
+	/// Adopt a tree that exists, as root: `/etc` (spec §7.6). Run by the installer, after it moved an
+	/// existing git dir out of the tree.
+	//
+	Adopt
+	{
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+	},
+
 	/// gitolite's POST_GIT trigger: SYNC, then release the lock.
 	//
 	PostGit

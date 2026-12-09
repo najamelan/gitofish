@@ -41,6 +41,7 @@ fn repo_of( args: &CliArgs ) -> &RepoArgs
 	{
 		Command::PreGit  { repo, .. }  |
 		Command::Deploy  { repo, .. }  |
+		Command::Adopt   { repo     }  |
 		Command::PostGit { repo, .. } => repo
 	}
 }

@@ -60,7 +60,7 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 
 		let nodes = submodule::walk( target.open()?, &target.name )?;
 
-		if sync::commit_all( &nodes, &target.branch, identity )?.iter().any( Option::is_some )
+		if sync::commit_all( &nodes, &target.branch, identity, sync::MESSAGE )?.iter().any( Option::is_some )
 		{
 			bail!( "files changed on the server during the push and are committed now: fetch, merge and push again" );
 		}
@@ -170,7 +170,7 @@ fn apply( root: &Node, target: &Target, identity: &Identity, new: Oid, fresh: bo
 	}
 
 
-	sync::commit_all( &nodes, &target.branch, identity )?;
+	sync::commit_all( &nodes, &target.branch, identity, sync::MESSAGE )?;
 
 	Ok(())
 }

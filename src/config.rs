@@ -25,9 +25,15 @@ pub struct ServerConfig
 	//
 	pub gitolite_dir: PathBuf,
 
-	/// Where the gitofish binary and its helpers are installed. The remote wrapper is `<gitofish_dir>/remote`.
+	/// Where the gitofish binary and its helpers are installed.
 	//
 	pub gitofish_dir: PathBuf,
+
+	/// The remote wrapper, if not `<gitofish_dir>/remote`: the etc instance has its own (spec §7.2).
+	//
+	#[ serde( default ) ]
+	//
+	pub remote: Option<PathBuf>,
 
 	/// The user that runs this gitolite instance.
 	//
@@ -94,6 +100,6 @@ impl ServerConfig
 	//
 	pub fn remote_wrapper( &self ) -> PathBuf
 	{
-		self.gitofish_dir.join( "remote" )
+		self.remote.clone().unwrap_or_else( || self.gitofish_dir.join( "remote" ) )
 	}
 }

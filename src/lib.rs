@@ -32,6 +32,7 @@
 	variant_size_differences      ,
 )]
 
+pub mod adopt       ;
 pub mod claim       ;
 pub mod cli         ;
 pub mod config      ;
@@ -48,11 +49,12 @@ pub mod validate    ;
 
 pub use
 {
-	cli    :: { CliArgs, Command, RepoArgs            } ,
-	config :: { Identity, ServerConfig                } ,
-	deploy :: deploy                                    ,
-	sync   :: { sync, Relation, RepoSync, SyncOutcome } ,
-	target :: Target                                    ,
+	adopt  :: adopt                                                ,
+	cli    :: { CliArgs, Command, RepoArgs                       } ,
+	config :: { Identity, ServerConfig                           } ,
+	deploy :: deploy                                               ,
+	sync   :: { sync, sync_with, Relation, RepoSync, SyncOutcome } ,
+	target :: Target                                               ,
 };
 
 

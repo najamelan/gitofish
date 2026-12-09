@@ -1,6 +1,6 @@
 //! What each subcommand does, in terms of the building blocks of spec §2.2.
 //
-use crate::{ import::*, deploy, lock::{ self, Holder }, sync, CliArgs, Command, ServerConfig, Target };
+use crate::{ import::*, adopt, deploy, lock::{ self, Holder }, sync, CliArgs, Command, ServerConfig, Target };
 
 
 
@@ -60,6 +60,13 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			lock::check( &target.lock, Holder::of_transaction( &transaction )? )?;
 
 			deploy( &target, &config.identity, old, new )
+		}
+
+		Command::Adopt { repo } =>
+		{
+			let target = Target::from_args( &repo, config )?;
+
+			adopt( &target, &config.identity ).map( |_| () )
 		}
 
 		Command::PostGit { repo, transaction } =>

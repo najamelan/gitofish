@@ -126,6 +126,16 @@ pub enum Relation
 //
 pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 {
+	sync_with( target, identity, MESSAGE )
+}
+
+
+
+/// SYNC, with `message` for the server commits: those of a package install or an adoption say what
+/// they are (spec §7.6, §7.8).
+//
+pub fn sync_with( target: &Target, identity: &Identity, message: &str ) -> Result<SyncOutcome>
+{
 	if !target.git_dir.exists()
 	{
 		debug!( "sync {}: no git dir yet, nothing to sync", target.name );
@@ -138,7 +148,7 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 	record_owner_changes( target )?;
 
 	let nodes     = submodule::walk( target.open()?, &target.name )?;
-	let committed = commit_all( &nodes, &target.branch, identity )?;
+	let committed = commit_all( &nodes, &target.branch, identity, message )?;
 	let mut repos = Vec::with_capacity( nodes.len() );
 
 
@@ -176,9 +186,11 @@ pub(crate) fn record_owner_changes( target: &Target ) -> Result<()>
 }
 
 
-pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity ) -> Result<Vec< Option<Oid> >>
+pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity, message: &str )
+
+	-> Result<Vec< Option<Oid> >>
 {
-	nodes.iter().map( |node| commit_changes( node, branch, identity ) ).collect()
+	nodes.iter().map( |node| commit_changes( node, branch, identity, message ) ).collect()
 }
 
 
@@ -189,13 +201,22 @@ pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity ) ->
 /// The repo must be on the deploy branch: anything else means someone changed it by hand, and gitofish
 /// refuses to guess (P6).
 //
-pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -> Result< Option<Oid> >
+pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity, message: &str ) -> Result< Option<Oid> >
 {
 	let repo = &node.repo;
-	let head = repo.head().with_context( || format!( "reading HEAD of {}", node.label ) )?;
 
 
-	if head.name().ok() != Some( format!( "refs/heads/{branch}" ).as_str() )
+	let head = repo
+
+		.find_reference( "HEAD" )
+		.with_context( || format!( "reading HEAD of {}", node.label ) )?
+		.symbolic_target()
+		.ok()
+		.flatten()
+		.map( String::from );
+
+
+	if head.as_deref() != Some( format!( "refs/heads/{branch}" ).as_str() )
 	{
 		bail!( "{} is not on branch '{branch}'", node.label );
 	}
@@ -258,14 +279,22 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 
 	index.write()?;
 
-	let tree   = repo.find_tree( index.write_tree()? )?;
-	let parent = head.peel_to_commit()?;
+	let tree = repo.find_tree( index.write_tree()? )?;
+
+	// None: the branch has no commit yet, as in a git dir made to adopt a tree (spec §7.6).
+	//
+	let parent = match repo.head()
+	{
+		Ok( head ) => Some( head.peel_to_commit()? )                ,
+		Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None ,
+		Err(e) => return Err( e.into() )                            ,
+	};
 
 
 	// The status can report changes that record nothing: a file mode git doesn't track, or a submodule
 	// with changes of its own, which its own commit records.
 	//
-	if tree.id() == parent.tree_id()
+	if parent.as_ref().is_some_and( |p| tree.id() == p.tree_id() )
 	{
 		return Ok( None );
 	}
@@ -273,9 +302,17 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 
 	let signature = Signature::now( &identity.name, &identity.email )?;
 
-	let id = repo.commit( Some("HEAD"), &signature, &signature, MESSAGE, &tree, &[&parent] )?;
+	let id = repo.commit
+	(
+		Some("HEAD")                       ,
+		&signature                         ,
+		&signature                         ,
+		message                            ,
+		&tree                              ,
+		&parent.iter().collect::<Vec<_>>() ,
+	)?;
 
-	warn!( "{}: files changed on the server, committed as {id}", node.label );
+	warn!( "{}: committed {id}: {message}", node.label );
 
 	Ok( Some(id) )
 }

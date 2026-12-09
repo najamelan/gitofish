@@ -41,7 +41,7 @@ or submodule, gitofish MUST:
   - `core.hooksPath=/dev/null`: no hooks.
   - `core.fsmonitor=false`: `fsmonitor` can run arbitrary commands and can hide changes.
   - `core.excludesFile=/dev/null`.
-  - `core.fileMode=true`.
+  - `core.fileMode=true` (Q63).
   - `core.trustctime=true` and `core.checkStat=default`, so that a file with a forged
     mtime is still noticed.
   - `core.untrackedCache=false`.

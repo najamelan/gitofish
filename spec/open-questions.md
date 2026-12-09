@@ -73,6 +73,9 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q63 → §6.** `core.fileMode` stays `true`: a changed executable bit on the server is a
+  change like any other. If the server's permissions differ from what the developer committed,
+  the developer gets a server commit once; after merging it, both sides agree.
 - **Q62 → §2.1 P3.** A diverged submodule is force-pushed like any repo, even when that drops
   submodule commits the developer pushed but hasn't deployed yet. Intended: the developer has the
   work locally. The server repos serve to deploy, always in sync with the checkout, and other

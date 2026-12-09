@@ -135,7 +135,8 @@ Look at it in `git show live/deploy`. Then:
 - **to keep it:** merge, and move the line where you want it, or leave it.
 
 A file created on the server gets its rule in the same commit, unless its mode and owner are already
-what your rules give it.
+what your rules give it. A file deleted on the server takes its rule with it: the commit that deletes
+`/etc/foo.conf` also removes the line `foo.conf: …` from `.gitofish.yml`.
 
 **Some modes can't be recorded,** because a rule can't express them: setuid, write for others, setgid
 on a file. If such a mode appears in `/etc`, every git operation fails until an admin has looked at it:

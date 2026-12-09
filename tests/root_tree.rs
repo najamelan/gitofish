@@ -423,3 +423,30 @@ fn group_change_recorded()
 
 	assert!( rules.contains( &format!( "\"a.conf\": 0600 :{name}" ) ), "{rules}" );
 }
+
+
+
+/// A file deleted on the server takes its rule with it, written by the developer or recorded: the next
+/// deploy would fail on a rule for a path that isn't tracked. Other rules and comments stay.
+//
+#[ test ]
+//
+fn deleted_file_rule_removed()
+{
+	let f   = root_fixture();
+	let yml = "permissions:\n  \"**\": 0644   # most\n  a.conf: 0640 # gone soon\n  b.conf: 0600\n";
+
+	deploy_first( &f, &[(".gitofish.yml", yml), ("a.conf", "a"), ("b.conf", "b")] ).expect( "deploy" );
+
+	fs::remove_file( f.path("a.conf") ).expect( "rm" );
+
+	assert_eq!( rules_after_sync( &f ), "permissions:\n  \"**\": 0644   # most\n  b.conf: 0600\n" );
+
+	// The developer merges, and deploys on top.
+	//
+	let server = f.bare_deploy().expect( "pushed" );
+	let synced = f.files_of( &f.bare, server ).into_iter().find( |(p, _)| p == ".gitofish.yml" ).expect( "yml" ).1;
+	let w2     = f.dev_commit( &[server], &[(".gitofish.yml", &synced), ("b.conf", "b2")] );
+
+	deploy( &f.target, &identity(), server, w2 ).expect( "the deploy after it" );
+}

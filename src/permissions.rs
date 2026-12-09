@@ -443,12 +443,30 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 {
 	let file = tree.join( FILE );
 
-	let text = match fs::read_to_string( &file )
+	let mut text = match fs::read_to_string( &file )
 	{
 		Ok( text ) => text                                                         ,
 		Err(e) if e.kind() == io::ErrorKind::NotFound => String::new()             ,
 		Err(e) => return Err(e).context( format!( "reading {}", file.display() ) ) ,
 	};
+
+	let paths = to_track( repo )?;
+
+	// Rules for files deleted on the server go with them: a literal rule must name a tracked path, and
+	// would fail every deploy (spec §7.5).
+	//
+	let removed = match Rules::parse( &text )
+	{
+		Ok ( rules ) => deleted_rules( repo, &rules, &paths )? ,
+		Err( _     ) => Vec::new()                             ,
+	};
+
+
+	if !removed.is_empty()
+	{
+		text = remove_rules( &text, &removed );
+	}
+
 
 	let parsed = Rules::parse( &text ).and_then( |rules|
 	{
@@ -478,7 +496,7 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	let mut changes = Vec::new();
 
 
-	for path in to_track( repo )?
+	for path in paths
 	{
 		let Ok( meta ) = fs::symlink_metadata( tree.join( &path ) )
 
@@ -539,13 +557,17 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	}
 
 
-	if changes.is_empty()
+	if changes.is_empty() && removed.is_empty()
 	{
 		return Ok( Vec::new() );
 	}
 
 
-	let appended = append_rules( &text, &changes )?;
+	let appended = match changes.is_empty()
+	{
+		true  => text                             ,
+		false => append_rules( &text, &changes )? ,
+	};
 
 	// What was appended must read back as rules.
 	//
@@ -560,7 +582,68 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	}
 
 
+	for path in &removed
+	{
+		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join( path ).display() );
+	}
+
+
 	Ok( changes.into_iter().map( |(p, _)| p ).collect() )
+}
+
+
+
+/// The literal rules whose path `HEAD` tracks, but the next commit won't: deleted on the server. A
+/// literal rule for a path that was never tracked stays: the developer's typo, which their deploy
+/// reports.
+//
+fn deleted_rules( repo: &Repository, rules: &Rules, paths: &[String] ) -> Result< Vec<String> >
+{
+	let Some( head ) = repo.head().ok().and_then( |h| h.target() )
+
+	else
+	{
+		return Ok( Vec::new() );
+	};
+
+
+	let before = tracked( repo, head )?;
+
+	Ok( rules
+		.rules
+		.iter()
+		.filter( |r|
+		{
+			   r.literal
+			&& before.contains( &r.key )
+			&& paths.binary_search( &r.key ).is_err()
+		})
+		.map( |r| r.key.clone() )
+		.collect())
+}
+
+
+
+/// `text` without the lines of the rules for `keys`. A rule is one line, `key: value`, the key quoted
+/// or not; each line is read as YAML to compare its key.
+//
+fn remove_rules( text: &str, keys: &[String] ) -> String
+{
+	let is_removed = |line: &str|
+	{
+		let trimmed = line.trim();
+
+		if trimmed.is_empty() || trimmed.starts_with('#') { return false }
+
+		match serde_norway::from_str::<serde_norway::Mapping>( trimmed )
+		{
+			Ok(map) if map.len() == 1 => map.keys().any( |k| k.as_str().is_some_and( |k| keys.iter().any( |r| r == k ) ) ),
+			_                         => false
+		}
+	};
+
+
+	text.split_inclusive( '\n' ).filter( |l| !is_removed(l) ).collect()
 }
 
 

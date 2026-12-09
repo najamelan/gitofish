@@ -234,6 +234,7 @@ function step_gitofish
 
 	install_template $stage/files/gitolite/hooks/common/reference-transaction $gf/gitolite/hooks/common/reference-transaction root:$gl 0750
 	install_template $stage/files/gitolite/triggers/gitofish-pre-git          $gf/gitolite/triggers/gitofish-pre-git          root:$gl 0750
+	install_template $stage/files/gitolite/triggers/gitofish-post-compile     $gf/gitolite/triggers/gitofish-post-compile     root:$gl 0750
 	install_template $stage/files/gitolite/triggers/gitofish-post-git         $gf/gitolite/triggers/gitofish-post-git         root:$gl 0750
 
 
@@ -281,9 +282,10 @@ function step_sudoers
 		"Defaults!$shell env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION\"" \
 		"$fo ALL = ($hu) NOPASSWD: $shell $fo" \
 		"" \
-		"# Join the runtime group of a repo; the helper validates everything itself (Q55)." \
+		"# Join the runtime group of a repo, from gitolite's POST_COMPILE trigger; the helper validates" \
+		"# everything itself (Q55). The file owner has no root command." \
 		"#" \
-		"$fo ALL = (root) NOPASSWD: $gf/join-runtime-group *"
+		"$hu ALL = (root) NOPASSWD: $gf/join-runtime-group *"
 
 	# Check before it is put in place: a broken sudoers file can lock everyone out (F-13).
 	#
@@ -388,7 +390,8 @@ function step_content_gitolite
 	rc_edit "LOCAL_CODE" '^\s*# LOCAL_CODE\s*=>\s*"\$rc\{GL_ADMIN_BASE\}/local",' \
 		"    LOCAL_CODE => '$gtf_path_gitofish/gitolite'," \
 		"    PRE_GIT    => [ 'gitofish-pre-git'  ]," \
-		"    POST_GIT   => [ 'gitofish-post-git' ],"
+		"    POST_GIT   => [ 'gitofish-post-git' ]," \
+		"    POST_COMPILE => [ 'gitofish-post-compile' ],"
 
 	set --local tmp ( mktemp )
 	printf '%s\n' $text > $tmp

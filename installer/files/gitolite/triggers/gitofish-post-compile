@@ -1,0 +1,33 @@
+#!/usr/bin/fish --no-config
+#
+# gitolite POST_COMPILE trigger (spec §5.4): runs after every change of gitolite.conf, as the hosting
+# user. Makes the file owner a member of the runtime group of every repo, through the root helper
+# join-runtime-group, so that the group is there before the first push to a new repo.
+#
+# Why here and not in the first deploy: a process doesn't gain a group it is added to, only processes
+# started after it. The first deploy could not give the new tree to the group it just joined.
+#
+# Never fails: gitolite would stop running the POST_COMPILE triggers after this one, which include
+# the update of the SSH keys. A refusal is shown to the admin who pushed gitolite-admin, and logged;
+# the first push to the repo then fails, closed (P6), because the file owner can't give its tree to
+# the group.
+#
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@.
+
+cd /
+
+set --local members ( id --groups --name @FILE_OWNER@ | string split ' ' )
+
+for repo in ( $GL_BINDIR/gitolite list-phy-repos )
+
+	set --local group ( $GL_BINDIR/gitolite git-config $repo gitolite-options.ENV.GTF_RUNTIME_GROUP 2> /dev/null )
+	or continue
+
+	contains -- "$group" $members; and continue
+
+	sudo --non-interactive @GITOFISH_DIR@/join-runtime-group $repo
+	or echo "gitofish: @FILE_OWNER@ could not join the runtime group '$group' of '$repo': its first push will fail" >&2
+
+end
+
+exit 0

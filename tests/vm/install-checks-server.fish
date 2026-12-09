@@ -126,6 +126,7 @@ mode $gf/gitolite                                           "750 root:gitolite"
 mode $gf/gitolite/hooks/common                              "750 root:gitolite"
 mode $gf/gitolite/hooks/common/reference-transaction        "750 root:gitolite"
 mode $gf/gitolite/triggers/gitofish-pre-git                 "750 root:gitolite"
+mode $gf/gitolite/triggers/gitofish-post-compile            "750 root:gitolite"
 mode $gf/gitolite/triggers/gitofish-post-git                "750 root:gitolite"
 
 is "no placeholder is left in installed files" ( grep --recursive --files-with-matches --extended-regexp '@[A-Z_]+@' $gf | string collect --allow-empty ) ""
@@ -185,7 +186,9 @@ check  "content may run gitolite-shell as gitcontent" as content sudo --non-inte
 refuse "content may not use another gitolite name" as content sudo --non-interactive --list --user=gitcontent $gl/src/gitolite-shell admin
 refuse "content may not run a shell as gitcontent" as content sudo --non-interactive --list --user=gitcontent /bin/sh
 refuse "content may not become root"        as content sudo --non-interactive --list --user=root /bin/sh
-is     "content's only root command is join-runtime-group (Q64)" ( grep --count '(root)' /etc/sudoers.d/gitofish | string collect --allow-empty ) 1
+is     "content has no root command (Q64)"  ( grep --count "^content .*(root)" /etc/sudoers.d/gitofish | string collect --allow-empty ) 0
+check  "gitcontent may run join-runtime-group as root" as gitcontent sudo --non-interactive --list --user=root $gf/join-runtime-group website
+refuse "content may not run join-runtime-group"     as content sudo --non-interactive --list --user=root $gf/join-runtime-group website
 refuse "www-data may not sudo"              as www-data sudo --non-interactive --list
 
 
@@ -197,6 +200,8 @@ is    "LOCAL_CODE"                          ( gitolite_as_hosting_user query-rc 
 is    "GIT_CONFIG_KEYS"                     ( gitolite_as_hosting_user query-rc GIT_CONFIG_KEYS | string collect --allow-empty ) 'uploadpack\.allowAnySHA1InWant'
 check "PRE_GIT runs gitofish-pre-git"       string match --quiet '*gitofish-pre-git*' -- ( gitolite_as_hosting_user query-rc PRE_GIT )
 check "POST_GIT runs gitofish-post-git"     string match --quiet '*gitofish-post-git*' -- ( gitolite_as_hosting_user query-rc POST_GIT )
+check "POST_COMPILE runs gitofish-post-compile" string match --quiet '*gitofish-post-compile*' -- ( gitolite_as_hosting_user query-rc POST_COMPILE )
+check "POST_COMPILE still updates the SSH keys" string match --quiet '*ssh-authkeys*' -- ( gitolite_as_hosting_user query-rc POST_COMPILE )
 
 for repo in gitolite-admin website css
 	mode $repos/$repo.git                   "700 gitcontent:gitcontent"
@@ -261,10 +266,10 @@ rm -rf $tmp
 
 echo "== join-runtime-group (§5.4, Q55)"
 
-check  "website: content may join www-data (already a member)"   as content sudo --non-interactive $gf/join-runtime-group website
-refuse "css: refused, it has no runtime group"                   as content sudo --non-interactive $gf/join-runtime-group css
-refuse "refused: not a repo name"                                as content sudo --non-interactive $gf/join-runtime-group ../website
-refuse "refused: two arguments"                                  as content sudo --non-interactive $gf/join-runtime-group website css
+check  "website: content joins www-data (already a member)"   as gitcontent sudo --non-interactive $gf/join-runtime-group website
+refuse "css: refused, it has no runtime group"                   as gitcontent sudo --non-interactive $gf/join-runtime-group css
+refuse "refused: not a repo name"                                as gitcontent sudo --non-interactive $gf/join-runtime-group ../website
+refuse "refused: two arguments"                                  as gitcontent sudo --non-interactive $gf/join-runtime-group website css
 
 
 exit $failures

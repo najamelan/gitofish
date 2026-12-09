@@ -127,8 +127,12 @@ The file owner must be a member of each runtime group, because a user can only g
 to a group it belongs to (CREATE sets the tree's group as `content`). This membership is
 added **automatically**:
 - The installer adds `content` to each runtime group in its configuration.
-- When a repo added later names a group that `content` is not a member of yet, CREATE runs a
-  root helper, `/usr/local/lib/gitofish/join-runtime-group <repo>`, through sudo. The helper:
+- When a repo added later names a group that `content` is not a member of yet, gitolite's
+  **POST_COMPILE trigger** `gitofish-post-compile` (after every push to `gitolite-admin`) runs a
+  root helper, `/usr/local/lib/gitofish/join-runtime-group <repo>`, through sudo as the hosting
+  user. Not CREATE: a process doesn't gain a group it is added to, only processes started after
+  it, so the first deploy could not give the new tree to the group it just joined. This way the
+  membership exists before the first push, and `content` has no root command. The helper:
   1. takes only the **repo name**. It reads the repo's `GTF_RUNTIME_GROUP` from gitolite's
      configuration itself, so the group name never comes from `content`;
   2. refuses any group that is not allowed by the **runtime group allowlist** of the
@@ -137,14 +141,17 @@ added **automatically**:
      with root-equivalent rights (`root`, `sudo`, `wheel`, `adm`, `shadow`, `disk`, `kmem`,
      `docker`, `lxd`, `libvirt`, `systemd-journal`, …);
   4. runs `usermod --append --groups <group> content`, and logs the change.
-- A refusal makes CREATE fail with a message that names the group and the allowlist.
+- A refusal is shown to the admin in the output of the `gitolite-admin` push, and logged. The
+  trigger never fails, because gitolite would then skip the POST_COMPILE triggers after it,
+  which include the update of the SSH keys. The first push to that repo then fails (P6): the
+  file owner can't give its tree to the group.
 
 The allowlist is a list of exact group names and shell-style glob patterns (`*`, `?`). The
 default is `[ www-data, web-* ]`: the Debian web server group, plus one group per site for
 php-fpm pools that follow the `web-<site>` naming.
 
 Note: a new group membership only applies to *new* processes of `content`. That is fine,
-because every gitofish run starts a fresh `sudo -u content`.
+because every gitofish run starts a fresh `sudo -u content`, after the trigger ran.
 
 **Files and directories**
 
@@ -181,9 +188,10 @@ gitcontent ALL = (content) NOPASSWD: /usr/local/lib/gitofish/gitofish
 Defaults!/usr/local/lib/gitolite/src/gitolite-shell env_keep += "SSH_ORIGINAL_COMMAND SSH_CONNECTION"
 content    ALL = (gitcontent) NOPASSWD: /usr/local/lib/gitolite/src/gitolite-shell content
 
-# Join a runtime group (only groups allowed by the configuration), takes the repo name.
+# Join a runtime group (only groups allowed by the configuration), takes the repo name. Run by
+# gitolite's POST_COMPILE trigger. The file owner has no root command.
 #
-content    ALL = (root) NOPASSWD: /usr/local/lib/gitofish/join-runtime-group *
+gitcontent ALL = (root) NOPASSWD: /usr/local/lib/gitofish/join-runtime-group *
 ```
 
 **Logging:** to the system journal with the identifier `gitofish` (T2). There is no log file
@@ -210,4 +218,7 @@ through sudo.
 ## 5.5 Checked in the VM
 
 T3, T4 and T6 were verified on 2026-12-08 (§91.1). `GTF_REMOVE_DOT_GIT` together with submodules is covered by the L2
-tests (`tests/dot_git.rs`), not yet in the VM. Not checked yet: the `join-runtime-group` helper.
+tests (`tests/dot_git.rs`), not yet in the VM. The `join-runtime-group` helper and its POST_COMPILE trigger were verified on 2026-12-09 in the
+push flow test: a repo added through `gitolite-admin` with a new group gets it before its first
+push; a repo with the group `sudo` is refused in the admin's push output, and the SSH keys still
+update.

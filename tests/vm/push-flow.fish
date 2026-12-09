@@ -166,6 +166,30 @@ eq  "with v6's modes" ( root stat --format=%a $T/index.html ) 600
 eq  "the upload survived" ( root cat $T/uploads/photo.jpg ) upload
 dev -C $work/web reset -q --hard HEAD~1
 
+echo "== a new repo with a new runtime group: content joins it when gitolite.conf changes (§5.4)"
+root groupadd web-blog
+dev clone -q git:gitolite-admin $work/admin
+function add_repo --argument-names name group
+	printf '%s\n' '' "repo $name" '    RW+CDM = admin content' '    config  uploadpack.allowAnySHA1InWant = true' \
+		"    option  ENV.GTF_TREE = /srv/gitofish/$name" "    option  ENV.GTF_RUNTIME_GROUP = $group" >> $work/admin/conf/gitolite.conf
+end
+add_repo blog web-blog
+dev -C $work/admin commit -qam "add blog"
+ok  "push gitolite-admin" dev -C $work/admin push -q origin HEAD
+ok  "content is in web-blog before the first push" string match --quiet '*web-blog*' -- ( root id --groups --name content )
+dev init -q -b deploy $work/blog
+echo hi > $work/blog/index.html; dev -C $work/blog add .; dev -C $work/blog commit -qm blog1
+ok  "first push to blog" dev -C $work/blog push -q git:blog deploy
+eq  "the tree belongs to web-blog" ( root stat --format="'%a %U:%G'" /srv/gitofish/blog /srv/gitofish/blog/index.html | string join ' / ' ) "2750 content:web-blog / 640 content:web-blog"
+
+add_repo evil sudo
+dev -C $work/admin commit -qam "add evil"
+set --local out ( dev -C $work/admin push origin HEAD 2>&1 )
+ok  "the admin push still lands" test $status -eq 0
+ok  "and says the group is refused" string match --quiet '*could not join*sudo*evil*' -- $out
+nok "content is not in sudo" string match --quiet '* sudo *' -- " "( root id --groups --name content )" "
+ok  "the SSH keys still work after the refusal" dev ls-remote git:blog
+
 echo "== the journal has gitofish's log"
 ok  "journal entries" test ( root journalctl -t gitofish --no-pager -o cat | count ) -gt 0
 

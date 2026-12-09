@@ -2,10 +2,11 @@
 #
 # Root helper: add the file owner to the runtime group of a repo (spec §5.4, Q55).
 #
-# The file owner must be in a repo's runtime group to give the tree to that group. It calls this
-# through sudo when it creates a tree whose group it is not in yet.
+# The file owner must be in a repo's runtime group to give the tree to that group. gitolite's
+# POST_COMPILE trigger (gitofish-post-compile) calls this through sudo, as the hosting user, for each
+# repo whose group the file owner is not in yet: before the first push to a new repo.
 #
-# Security: this runs as root on request of the file owner, so it trusts nothing the caller says
+# Security: this runs as root on request of the hosting user, so it trusts nothing the caller says
 # except which repo it is about:
 #
 # - the group is read from gitolite's configuration of that repo, not taken from the caller;

@@ -96,7 +96,8 @@ hello alice, this is gitcontent@server running gitolite3 v3.6.15-0-g782b05f on g
 
 ## Step 6: point the web server at the site
 
-The site will be deployed to `/srv/gitofish/website`. Replace the default nginx site:
+The site will be deployed to `/srv/gitofish/website`. On the server, as root, save this as
+`/etc/nginx/sites-available/website`:
 
 ```nginx
 # /etc/nginx/sites-available/website
@@ -109,6 +110,8 @@ server {
     location ~ /\.git { deny all; }
 }
 ```
+
+Then enable it in place of the default site, still on the server:
 
 ```sh
 sudo ln -s /etc/nginx/sites-available/website /etc/nginx/sites-enabled/
@@ -163,10 +166,12 @@ git show live/deploy
 ```
 
 The commit is called `SECURITY: New/Modified files appeared on server`, and shows `hacked`. Here
-you would decide what to keep. Merge it, remove the bad line, push:
+you would decide what to keep. Merge it: both sides changed the end of `index.html`, so git reports
+a conflict. Keep your version, which drops `hacked`, and push:
 
 ```sh
-git merge live/deploy           # resolve the conflict in index.html: drop "hacked"
+git merge live/deploy                    # CONFLICT (content): Merge conflict in index.html
+git checkout --ours index.html           # keep your version
 git commit -am "remove the server change"
 git push live deploy
 ```

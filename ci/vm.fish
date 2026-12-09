@@ -7,6 +7,7 @@
 #        ci/vm.fish test-install   # `installed`, then run the install checks (tests/vm/install-checks.fish)
 #        ci/vm.fish test-push      # build the static binary, `installed`, then run tests/vm/push-flow.fish
 #        ci/vm.fish test-e2e       # build the static binary, install it on a fresh VM, run all VM tests
+#        ci/vm.fish test-tutorial  # build the static binary, `provisioned`, run the book's tutorial
 #        ci/vm.fish ssh-config     # (re)write vm/.state/ssh_config
 #        ci/vm.fish status         # show the VM and its snapshots
 #        ci/vm.fish destroy        # remove the VM entirely (from scratch next time)
@@ -216,13 +217,14 @@ switch "$argv[1]"
 	case test-install; installed   $repo; and $repo/tests/vm/install-checks.fish
 	case test-push   ; static_binary $repo; and installed $repo; and $repo/tests/vm/push-flow.fish $static_binary
 	case test-e2e    ; e2e $repo
+	case test-tutorial; static_binary $repo; and provisioned $repo; and $repo/tests/vm/tutorial.fish $static_binary
 	case ssh-config  ; ssh_config
 	case status      ; vagrant status; snapshots
 	case destroy     ; vagrant destroy --force
 
 	case '*'
 
-		sed -n '5,12p' ( status filename )
+		sed -n '5,13p' ( status filename )
 		exit 1
 
 end

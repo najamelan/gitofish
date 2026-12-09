@@ -246,7 +246,7 @@ dpkg several times; each `pre` and `post` pair takes and releases the lock.
 
 - **`apt pre`:** SYNC: a change made before the apt run is a `SECURITY` server commit of its own, never
   mixed with apt's. Then the list of installed packages and versions (`dpkg-query --show`) is saved in
-  `/var/lib/gitofish-etc/packages`.
+  `/var/lib/gitofish-etc/etc.packages`.
 - **`apt post`:** the list is compared with the saved one, and everything that changed in `/etc` is
   committed (§7.5 included: a package's new files get their rules) with the message
 
@@ -254,9 +254,11 @@ dpkg several times; each `pre` and `post` pair takes and releases the lock.
   apt: installed nginx 1.26.3-3, upgraded openssl 3.5.1-1 → 3.5.4-1, removed apache2
   ```
 
-  and pushed. The developer fetches it like any server commit.
-- **A hook never stops apt.** If gitofish fails, it says so on stderr and in the journal, and apt goes
-  on: a failed hook must not block security updates. The changes are then recorded by the next SYNC,
+  and pushed. The developer fetches it like any server commit. With more than three package changes
+  (an upgrade), the subject counts them (`apt: upgraded 52 packages`) and the body lists them.
+- **A hook never stops apt.** If gitofish fails, it says so on stderr (which apt also logs in
+  `/var/log/apt/term.log`) and exits 0, and apt goes on (`|| true` covers a gitofish that can't even
+  start): a failed hook must not block security updates. The changes are then recorded by the next SYNC,
   as a `SECURITY` commit.
 - Other package managers (dnf): later (Q71).
 

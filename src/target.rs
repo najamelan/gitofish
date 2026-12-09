@@ -1,6 +1,6 @@
 //! A managed repo: everything gitofish needs to know about one tree and its gitolite repo.
 //
-use crate::{ import::*, transport, ServerConfig };
+use crate::{ import::*, hardening, transport, ServerConfig };
 
 
 /// One managed repo (spec §2.1 P1): a gitolite repo, its deploy branch, and the tree it is deployed to.
@@ -130,6 +130,13 @@ impl Target
 	//
 	pub fn open( &self ) -> Result<Repository>
 	{
-		Repository::open( &self.git_dir ).with_context( || format!( "opening {}", self.git_dir.display() ) )
+		let repo =
+
+			Repository::open( &self.git_dir ).with_context( || format!( "opening {}", self.git_dir.display() ) )?;
+
+
+		hardening::check( &repo, &self.name, Some( &self.tree ) )?;
+
+		Ok( repo )
 	}
 }

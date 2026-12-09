@@ -8,7 +8,7 @@
 //! a `.gitmodules` pointing elsewhere (a path on the server, another host) is refused, so the file owner
 //! only ever fetches through gitolite.
 //
-use crate::{ import::*, claim, deploy::{ checkout, Mode }, sync, transport, REMOTE };
+use crate::{ import::*, claim, deploy::{ checkout, Mode }, hardening, sync, transport, REMOTE };
 
 
 /// One repo of a tree: the superproject or a submodule, at any depth.
@@ -123,6 +123,8 @@ fn open( parent: &Repository, sub: &Sub ) -> Result< Option<Repository> >
 	let work_dir = work_dir( parent, sub )?;
 
 	repo.set_workdir( &work_dir, false )?;
+
+	hardening::check( &repo, &dir.display().to_string(), None )?;
 
 	let recorded = repo.config()?.get_path( "core.worktree" ).ok();
 

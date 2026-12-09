@@ -36,6 +36,7 @@ pub mod claim       ;
 pub mod cli         ;
 pub mod config      ;
 pub mod deploy      ;
+pub mod hardening   ;
 pub mod lock        ;
 pub mod permissions ;
 pub mod run         ;
@@ -105,8 +106,8 @@ mod import
 		serde  :: Deserialize                            ,
 		std    :: { fs, io, path::{ Path, PathBuf }    } ,
 
-		git2 :: { build::CheckoutBuilder, BranchType, Direction, Index, IndexAddOption, IndexEntry, Oid     } ,
-		git2 :: { PushOptions, RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions } ,
+		git2 :: { build::CheckoutBuilder, BranchType, ConfigLevel, Direction, Index, IndexAddOption, IndexEntry  } ,
+		git2 :: { Oid, PushOptions, RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions } ,
 
 		tracing :: { debug, info, warn } ,
 	};

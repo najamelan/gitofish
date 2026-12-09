@@ -73,6 +73,9 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q67 → §6.2.** Hardening with libgit2: an allowlist of the git dir's config (what gitofish
+  writes), comment-only `info/exclude` and `info/attributes`, assume-unchanged and skip-worktree
+  bits cleared, nested repos refused. No rehash on every sync (Q32): libgit2 compares the ctime.
 - **Q65 → DEPLOY 2.** A repo is checked out in one place only, enforced with claims: a submodule
   repo shared by two sites, or a deployed repo also used as a submodule, would have both
   checkouts force-push their server commits over each other's. Two places need two repos.

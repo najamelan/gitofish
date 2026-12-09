@@ -6,8 +6,8 @@
 //! 2. In each repo, compare its deploy branch with its gitolite repo's, and push when the tree has
 //!    something the bare repo lacks, force-pushing when they diverged: the deployed files are the truth.
 //
-use crate     :: { import::*, submodule::{ self, Node }, Identity, Target, REMOTE } ;
-use std::cell :: RefCell                                                            ;
+use crate     :: { import::*, hardening, submodule::{ self, Node }, Identity, Target, REMOTE } ;
+use std::cell :: RefCell ;
 
 
 /// The message of server commits. The commit itself lists the files.
@@ -182,15 +182,38 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity ) -
 	options.include_untracked( true ).recurse_untracked_dirs( true ).include_ignored( false );
 
 	let mut index = repo.index()?;
-	let gitlinks  = submodule::moved_gitlinks( repo, &index )?;
+
+	// Before looking for changes: a file marked assume-unchanged or skip-worktree would be skipped
+	// (spec §6.2).
+	//
+	hardening::clear_index_bits( &mut index )?;
+
+	let gitlinks = submodule::moved_gitlinks( repo, &index )?;
+	let statuses = repo.statuses( Some( &mut options ) )?;
 
 
-	if    gitlinks.is_empty()
-	   && repo.statuses( Some( &mut options ) )?.is_empty()
+	// A git repo made in the tree (spec §6.1 E6): `git add` would record only a gitlink, and its files
+	// would stay invisible to the developer. libgit2 lists it as an untracked directory.
+	//
+	if let Some( nested ) =
+
+		statuses.iter().filter_map( |s| s.path().ok().map( String::from ) ).find( |p| p.ends_with('/') )
+	{
+		bail!
+		(
+			"{}: a git repo appeared in the tree at '{nested}': its files would be hidden from the developer, remove its .git (spec §6.1 E6)",
+			node.label
+		);
+	}
+
+
+	if gitlinks.is_empty() && statuses.is_empty()
 	{
 		return Ok( None );
 	}
 
+
+	drop( statuses );
 
 	// add_all adds new and modified files, update_all records deletions: together `git add --all`.
 	// Both respect .gitignore.

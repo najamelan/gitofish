@@ -73,6 +73,13 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q55 → §5.4.** Runtime group membership is added automatically by a root helper, restricted
   by an allowlist.
 - **Q56 → §5.4.** The default runtime group allowlist is `[ www-data, web-* ]`, with glob patterns.
+- **Q65 → DEPLOY 2.** A repo is checked out in one place only, enforced with claims: a submodule
+  repo shared by two sites, or a deployed repo also used as a submodule, would have both
+  checkouts force-push their server commits over each other's. Two places need two repos.
+- **Q66 → P1, §3.** The instance's default branch is configurable (`branch`, default `deploy`):
+  the default of `GTF_BRANCH`, git's `init.defaultBranch` for the hosting user (so repos the
+  admin adds later get `HEAD` on it), and the binary's default (`branch` in gitofish.yml).
+  gitolite's POST_COMPILE trigger also points `HEAD` of each repo with `GTF_BRANCH` at it.
 - **Q64 → FIX-PERMISSIONS.** Permissions are declared by the developer in `.gitofish.yml` in
   the repo and applied by gitofish as the file owner, without root. They change with the code
   that needs them, and pushing to the repo gives no root access. Not etckeeper's way of

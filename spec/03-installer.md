@@ -38,9 +38,10 @@ configuration file.
 | `runtime_groups` | the allowlist for `join-runtime-group`, names or globs (`[www-data, web-*]`) |
 | `content` | the content module (websites and other projects), the only module of phase 1. Every module is optional; `etc` (etckeeper) and home directories come later. |
 | `content.hosting_user`, `hosting_home`, `file_owner` | `gitcontent`, `/home/gitcontent`, `content` |
+| `content.branch` | the instance's default deploy branch (`deploy`, Q66): the default of each repo's `branch`, `init.defaultBranch` of the hosting user, and the binary's default |
 | `content.identity` | name and email of server commits (`<owner>`, `<owner>@<host name>`) |
 | `content.admins` | at least one: `name` (gitolite user name) and `key` (public key file) |
-| `content.repos` | `name`; `runtime_group` (required for deployed repos); optional `tree`, `git_dir`, `branch` (`deploy`), `remove_dot_git` (`false`); `deploy: false` for a repo that is only a submodule (access rules, no tree) |
+| `content.repos` | `name`; `runtime_group` (required for deployed repos); optional `tree`, `git_dir`, `branch` (`content.branch`), `remove_dot_git` (`false`); `deploy: false` for a repo that is only a submodule (access rules, no tree) |
 
 **SSH keys:** the admin keys are public keys supplied by the admin; the private keys never
 leave the admin's machine. The file owner has **no key** (T6): it reaches gitolite through the

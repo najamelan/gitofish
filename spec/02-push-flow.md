@@ -8,9 +8,10 @@ in `06-failures-and-hardening.md` (deferred).
 - **P1. One branch, one tree.** A gitolite repo is managed by gitofish if, and only if, its
   gitolite options name a work tree (`GTF_TREE`). Each managed repo deploys exactly one
   branch, the *deploy branch*, to exactly one work tree.
-  - The deploy branch is set per repo with the gitolite option `GTF_BRANCH` and defaults to
-    `deploy`. That keeps it apart from `main`, which people may already use for something
-    else. The fish hooks already documented this default. Elsewhere in this spec, `deploy`
+  - The deploy branch is set per repo with the gitolite option `GTF_BRANCH`. Without it,
+    the instance's default branch applies: `branch` in the installer configuration, itself
+    defaulting to `deploy` (Q66). That keeps it apart from `main`, which people may already
+    use for something else. The fish hooks already documented this default. Elsewhere in this spec, `deploy`
     stands for the configured deploy branch. Multiple deploy targets are multiple repos, which
   the developer can add as multiple remotes.
   - Other branches MAY exist in the bare repo, subject to the rules in `gitolite.conf`. They
@@ -109,6 +110,16 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
      deploy: the file owner only ever fetches through gitolite.
    - Submodule names and paths must be relative paths without `..`: gitofish creates and deletes
      directories by them.
+   - **A repo is checked out in one place only** (Q65): as the superproject of one tree, or as one
+     submodule of one tree. Two checkouts would both push their server commits to the same
+     `deploy`, and force-push over each other's (P3). A site that needs the same code twice uses
+     two repos. gitofish enforces it with a **claim** per repo,
+     `<git_dirs>/claims/<repo>`, holding where it is checked out (`website`, `website/css`):
+     - DEPLOY claims the superproject and each submodule before checking it out; a repo claimed
+       for another place fails the deploy, with a message naming that place. Claims are
+       created with `O_EXCL`, so two deploys can't both claim the same repo.
+     - Removing a submodule releases its claim. A claim stays when a tree is abandoned: the
+       admin deletes the claim file to move a repo elsewhere.
 3. In each submodule, point `deploy` at the checked-out commit and check `deploy` out. Earlier
    (older) commits are allowed; see Q4 in the "Answered" list.
 4. Run FIX-PERMISSIONS.

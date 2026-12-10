@@ -140,7 +140,7 @@ set --local host_ip ( string match --regex --groups-only '^\s*HostName\s+(\S+)' 
 set --local port    ( string match --regex --groups-only '^\s*Port\s+(\S+)'     < $repo/vm/.state/ssh_config )[1]
 
 printf '%s\n' "Host server.example.org" "  HostName $host_ip" "  Port $port" \
-	"  IdentityFile $work/.ssh/id_ed25519" "  IdentitiesOnly yes" "  StrictHostKeyChecking no" \
+	"  IdentityFile $work/.ssh/id_ed25519" "  IdentitiesOnly yes" "  BatchMode yes" "  StrictHostKeyChecking no" \
 	"  UserKnownHostsFile /dev/null" "  LogLevel ERROR" > $work/ssh_config
 
 printf '%s\n' "#!/usr/bin/fish --no-config" "exec /usr/bin/ssh -F $work/ssh_config \$argv" > $work/bin/ssh

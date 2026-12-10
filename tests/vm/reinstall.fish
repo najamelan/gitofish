@@ -56,7 +56,7 @@ set --local port    ( string match --regex --groups-only '^\s*Port\s+(\S+)'     
 for spec in content:gitcontent etc:gitetc
 	set --local f ( string split : $spec )
 	printf '%s\n' "Host $f[1]" "  HostName $host_ip" "  Port $port" "  User $f[2]" "  IdentityFile $work/admin" \
-		"  IdentitiesOnly yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
+		"  IdentitiesOnly yes" "  BatchMode yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
 end
 
 function dev
@@ -151,6 +151,7 @@ set record ( root cat /etc/gitofish/installed.yml | string collect )
 has   "the record says it is installed"     "$record" "state: installed"
 hasnt "and no longer what it created"       "$record" "created:"
 
+has   "it records the installer's commit"   "$record" "installer: \""( git -C $repo describe --always --tags --dirty )"\""
 has   "it records the binary"               "$record" "binary: \"gitofish "
 has   "the configuration"                   "$record" "\"file_owner\": \"content\""
 has   "the sudoers file's hash"             "$record" "\"/etc/sudoers.d/gitofish\": \""

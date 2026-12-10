@@ -169,9 +169,9 @@ end
 
 # What the record says installed this. Not a release version: the installer's commit.
 #
-set --local version ( git -C $installer describe --always --tags --dirty 2>/dev/null ); or set version unknown
+set --local installer_version ( git -C $installer describe --always --tags --dirty 2>/dev/null ); or set installer_version unknown
 
-printf 'set --global %s %s\n' gtf_installer_version ( string escape -- $version ) gtf_dry_run $dry_run >> $stage/config.fish
+printf 'set --global %s %s\n' gtf_installer_version ( string escape -- $installer_version ) gtf_dry_run $dry_run >> $stage/config.fish
 
 
 # 2. fish on the server. This is the one command that isn't fish: there is no fish yet. The

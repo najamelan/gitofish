@@ -29,6 +29,12 @@ set --local repo ( realpath ( status dirname )/.. )
 
 set --export VAGRANT_CWD $repo/vm
 
+# The tests run ssh without a terminal: when a key is refused (some checks expect that), ssh would ask
+# for a password through a graphical askpass on the host, which takes the keyboard. Fail instead.
+#
+set --export SSH_ASKPASS_REQUIRE never
+set --erase  SSH_ASKPASS
+
 set --global state $repo/vm/.state
 
 
@@ -93,7 +99,12 @@ function ssh_config
 		"  IdentitiesOnly yes" \
 		"  StrictHostKeyChecking no" \
 		"  UserKnownHostsFile /dev/null" \
-		"  LogLevel ERROR" > $state/ssh_config
+		"  LogLevel ERROR" \
+		"" \
+		"# Never ask for a password or a passphrase: the tests run without a terminal." \
+		"#" \
+		"Host *" \
+		"  BatchMode yes" > $state/ssh_config
 
 end
 

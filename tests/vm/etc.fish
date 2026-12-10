@@ -66,7 +66,7 @@ set --local port    ( string match --regex --groups-only '^\s*Port\s+(\S+)'     
 for spec in etc:gitetc:admin dev-etc:gitetc:dev content:gitcontent:admin
 	set --local f ( string split : $spec )
 	printf '%s\n' "Host $f[1]" "  HostName $host_ip" "  Port $port" "  User $f[2]" "  IdentityFile $work/$f[3]" \
-		"  IdentitiesOnly yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
+		"  IdentitiesOnly yes" "  BatchMode yes" "  StrictHostKeyChecking no" "  UserKnownHostsFile /dev/null" "  LogLevel ERROR" >> $work/ssh_config
 end
 
 function dev

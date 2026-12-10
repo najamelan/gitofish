@@ -136,11 +136,58 @@ fn bad_quiet_pattern_fails_the_deploy()
 
 
 
-/// The watch starts from the list as it is, then notifies what appears, whatever SYNC found it.
+/// The watch starts from what the last SYNC found: what its own first SYNC finds is news, and so is
+/// what appears later, whatever SYNC found it.
 //
 #[ test ]
 //
 fn watch_notifies_what_appears()
+{
+	let f             = Fixture::new();
+	let (notify, out) = notifier( &f );
+	let name          = f.target.name.clone();
+	let subject       = format!( "arg gitofish: ignored files appeared in {name} on web1\n" );
+
+	first_push( &f, &[("index.html", "v1"), (".gitignore", GITIGNORE)] );
+
+	// Found by a fetch before the watch ran: SYNC reported it, it is not news.
+	//
+	f.write( ".env", "secret" );
+	sync( &f.target, &identity() ).expect( "fetch" );
+
+	// Planted before the first watch: its own SYNC finds it.
+	//
+	f.write( "debug.log", "log" );
+
+	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "first watch" );
+
+	assert_eq!( fs::read_to_string(&out).expect("notified"), format!("{subject}  debug.log\n") );
+
+	// Found by a fetch's SYNC: the watch notifies it anyway.
+	//
+	fs::remove_file( &out ).expect( "rm" );
+	f.write( "cache/shell.php", "evil" );
+	sync( &f.target, &identity() ).expect( "sync" );
+
+	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch" );
+
+	assert_eq!( fs::read_to_string(&out).expect("notified"), format!("{subject}  cache/shell.php\n") );
+
+	// Nothing new: nothing sent.
+	//
+	fs::remove_file( &out ).expect( "rm" );
+	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch again" );
+
+	assert_eq!( fs::read_to_string(&out).unwrap_or_default(), "" );
+}
+
+
+
+/// Without any list (no SYNC before the watch), every ignored file the first run finds is notified.
+//
+#[ test ]
+//
+fn first_watch_without_a_list()
 {
 	let f             = Fixture::new();
 	let (notify, out) = notifier( &f );
@@ -151,30 +198,7 @@ fn watch_notifies_what_appears()
 
 	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "first watch" );
 
-	assert_eq!( fs::read_to_string(&out).unwrap_or_default(), "" );
-	assert_eq!( fs::read_to_string(ignored::notified_file(&f.target)).expect("notified list"), ".env\n" );
-
-	// Found by a fetch's SYNC: the watch notifies it anyway.
-	//
-	f.write( "cache/shell.php", "evil" );
-	sync( &f.target, &identity() ).expect( "sync" );
-
-	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch" );
-
-	let name = &f.target.name;
-
-	assert_eq!
-	(
-		fs::read_to_string(&out).expect("notified")                                            ,
-		format!("arg gitofish: ignored files appeared in {name} on web1\n  cache/shell.php\n") ,
-	);
-
-	// Nothing new: nothing sent.
-	//
-	fs::remove_file( &out ).expect( "rm" );
-	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch again" );
-
-	assert_eq!( fs::read_to_string(&out).unwrap_or_default(), "" );
+	assert!( fs::read_to_string(&out).expect("notified").ends_with("  .env\n") );
 }
 
 

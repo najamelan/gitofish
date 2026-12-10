@@ -116,6 +116,7 @@ fn check( target: &Target, identity: &Identity, notify: Option<&Notify>, host: &
 	let synced = record::recover( target )
 
 		.and_then( |()| start_notified( target ) )
+		.and_then( |()| start_ignored_notified( target ) )
 		.and_then( |()| sync( target, identity ).map( |_| () ) );
 
 
@@ -305,8 +306,29 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 
 
 
+/// Without an `.ignored-notified` file, start from what the last SYNC found, before this run's SYNC (spec
+/// §9.3): what this run finds is news. Without any list, from none.
+//
+fn start_ignored_notified( target: &Target ) -> Result<()>
+{
+	let file = ignored::notified_file( target );
+
+
+	if ignored::read_list( &file )?.is_some()
+	{
+		return Ok(());
+	}
+
+
+	let seen = ignored::read_list( &ignored::seen_file(target) )?.unwrap_or_default();
+
+	ignored::write_list( &file, &seen )
+}
+
+
+
 /// Notify the ignored files that appeared since the last notification, whatever SYNC found them (spec
-/// §9.3). The first run starts from the list as it is, unnotified: SYNC reported it already.
+/// §9.3). A run that never got to [`start_ignored_notified`] starts from the list as it is.
 //
 fn notify_ignored( target: &Target, notify: Option<&Notify>, host: &str ) -> Result<()>
 {

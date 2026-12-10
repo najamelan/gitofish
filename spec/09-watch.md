@@ -89,9 +89,10 @@ notify:
 **Ignored files** (§2.2 SYNC step 4): those that appeared since the last notification are notified,
 whatever SYNC found them: `gitofish: ignored files appeared in <repo> on <host>`, the paths on stdin
 (at most 50, then a count). `<git_dirs>/<repo>.ignored-notified` holds the list notified last.
-Without it (the first run), it starts as the list after that run's SYNC, unnotified: files in the tree
-before the watch are not news, and SYNC reported them already. A file that is gone and comes back is
-notified again. Without `notify`, nothing more: SYNC's warning is in the journal.
+Without it (the first run), it starts as the list **before** that run's SYNC, as for commits: what an
+earlier SYNC found is not news (it reported it), what the first run finds is. Without either list (no
+SYNC yet), it starts empty: every ignored file the first run finds is notified once. A file that is
+gone and comes back is notified again. Without `notify`, nothing more: SYNC's warning is in the journal.
 
 **Without `notify`:** the journal only, a warning per commit: `gitofish: <repo>: server changes
 recorded in <commit>`. Monitoring that reads the journal (logcheck, a journal forwarder) sees that.

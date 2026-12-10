@@ -38,7 +38,7 @@ fn website_with_css( f: &Fixture ) -> (Served, Oid, Oid)
 //
 fn submodule_repo( f: &Fixture, name: &str ) -> Repository
 {
-	Repository::open( f.target.git_dir.join( "modules" ).join(name) ).expect( "open submodule" )
+	Repository::open( f.target.git_dir.join("modules").join(name) ).expect( "open submodule" )
 }
 
 
@@ -53,17 +53,17 @@ fn first_push_with_submodule()
 	let f            = Fixture::new();
 	let (css, c1, _) = website_with_css( &f );
 
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("body{}") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("body{}") );
 
 	let sub = submodule_repo( &f, "css" );
 
-	assert_eq!( sub.refname_to_id( "refs/heads/deploy" ).expect("deploy"), c1                        );
-	assert_eq!( sub.head().expect( "HEAD" ).name().ok()                  , Some("refs/heads/deploy") );
+	assert_eq!( sub.refname_to_id("refs/heads/deploy").expect("deploy"), c1                        );
+	assert_eq!( sub.head().expect("HEAD").name().ok()                  , Some("refs/heads/deploy") );
 
 	assert_eq!
 	(
-		sub.find_remote( "gitolite" ).expect( "remote" ).url().ok(),
-		Some( format!( "gitofish://gitolite/{}", css.name ).as_str() ),
+		sub.find_remote("gitolite").expect("remote").url().ok(),
+		Some(format!("gitofish://gitolite/{}", css.name).as_str()),
 	);
 
 	// The tree's modes hold inside the submodule too (setgid from the tree, umask of the process).
@@ -72,7 +72,7 @@ fn first_push_with_submodule()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.get( "css" ).map( |r| r.relation ), Some(Relation::Equal) );
+	assert_eq!( outcome.get("css").map(|r| r.relation), Some(Relation::Equal) );
 	assert_eq!( outcome.relation(), Some(Relation::Equal) );
 }
 
@@ -94,7 +94,7 @@ fn submodule_bump()
 	//
 	let outcome = sync( &f.target, &identity() ).expect( "pre-git sync" );
 
-	assert_eq!( outcome.get( "css" ).map( |r| r.relation ), Some(Relation::Behind) );
+	assert_eq!( outcome.get("css").map(|r| r.relation), Some(Relation::Behind) );
 	assert_eq!( css.deploy(), Some(c2) );
 
 	let modules = gitmodules( &[("css", &css.name)] );
@@ -103,12 +103,12 @@ fn submodule_bump()
 	deploy( &f.target, &identity(), w1, w2 ).expect( "deploy" );
 	f.move_bare(w2);
 
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("body{color:red}") );
-	assert_eq!( submodule_repo( &f, "css" ).refname_to_id( "refs/heads/deploy" ).expect("deploy"), c2 );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("body{color:red}") );
+	assert_eq!( submodule_repo(&f, "css").refname_to_id("refs/heads/deploy").expect("deploy"), c2 );
 
 	let outcome = sync( &f.target, &identity() ).expect( "post-git sync" );
 
-	assert!( outcome.repos.iter().all( |r| r.committed.is_none() && r.relation == Relation::Equal ), "{outcome:?}" );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_none() && r.relation == Relation::Equal), "{outcome:?}" );
 }
 
 
@@ -128,7 +128,7 @@ fn submodule_commit_on_no_branch()
 
 	deploy( &f.target, &identity(), w1, w2 ).expect( "deploy" );
 
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("unbranched") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("unbranched") );
 }
 
 
@@ -149,16 +149,16 @@ fn server_change_in_submodule()
 	let in_css  = outcome.get( "css" ).expect( "css" ).committed.expect( "a server commit in css" );
 	let in_web  = outcome.committed().expect( "a server commit in the superproject" );
 
-	assert_eq!( outcome.get( "css" ).map( |r| r.relation ), Some(Relation::Ahead) );
-	assert_eq!( outcome.relation(), Some( Relation::Ahead ) );
-	assert_eq!( css.deploy()      , Some( in_css          ) );
-	assert_eq!( f.bare_deploy()   , Some( in_web          ) );
+	assert_eq!( outcome.get("css").map(|r| r.relation), Some(Relation::Ahead) );
+	assert_eq!( outcome.relation(), Some(Relation::Ahead) );
+	assert_eq!( css.deploy()      , Some(in_css         ) );
+	assert_eq!( f.bare_deploy()   , Some(in_web         ) );
 
 	// The superproject's commit points to the submodule's.
 	//
 	let tree = f.bare.find_commit( in_web ).expect( "commit" ).tree().expect( "tree" );
 
-	assert_eq!( tree.get_path( "css".as_ref() ).expect( "gitlink" ).id(), in_css );
+	assert_eq!( tree.get_path("css".as_ref()).expect("gitlink").id(), in_css );
 	assert_ne!( in_css, c1 );
 	assert_ne!( in_web, w1 );
 }
@@ -178,8 +178,8 @@ fn removed_submodule()
 	deploy( &f.target, &identity(), w1, w2 ).expect( "deploy" );
 	f.move_bare(w2);
 
-	assert!( !f.path( "css" ).exists()                        );
-	assert!( !f.target.git_dir.join( "modules/css" ).exists() );
+	assert!( !f.path("css").exists()                        );
+	assert!( !f.target.git_dir.join("modules/css").exists() );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
@@ -211,7 +211,7 @@ fn added_submodule()
 
 	deploy( &f.target, &identity(), w1, w2 ).expect( "deploy" );
 
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("new") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("new") );
 }
 
 
@@ -244,16 +244,16 @@ fn failed_deploy_in_submodule_restores_both()
 
 	let e = result.expect_err( "the deploy must fail" );
 
-	assert!( format!( "{e:#}" ).contains("restored"), "{e:#}" );
-	assert_eq!( f.read( "index.html" ).as_deref(), Some("v1") );
-	assert_eq!( f.read( "css/a.css" ).as_deref(), Some("1") );
+	assert!( format!("{e:#}").contains("restored"), "{e:#}" );
+	assert_eq!( f.read("index.html").as_deref(), Some("v1") );
+	assert_eq!( f.read("css/a.css").as_deref(), Some("1") );
 	assert_eq!( f.read("css/locked/new"), None );
 	assert_eq!( f.tree_deploy(), w1 );
-	assert_eq!( submodule_repo( &f, "css" ).refname_to_id( "refs/heads/deploy" ).expect("deploy"), c1 );
+	assert_eq!( submodule_repo(&f, "css").refname_to_id("refs/heads/deploy").expect("deploy"), c1 );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert!( outcome.repos.iter().all( |r| r.committed.is_none() ), "{outcome:?}" );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_none()), "{outcome:?}" );
 }
 
 
@@ -278,7 +278,7 @@ fn nested_submodules()
 	outer.move_deploy(o1);
 	inner.move_deploy(i1);
 
-	assert_eq!( f.read( "outer/inner/deep.txt" ).as_deref(), Some("deep") );
+	assert_eq!( f.read("outer/inner/deep.txt").as_deref(), Some("deep") );
 
 	// A change deep down: three commits, deepest first, three pushes.
 	//
@@ -288,8 +288,8 @@ fn nested_submodules()
 	let paths   = outcome.repos.iter().map( |r| r.path.as_str() ).collect::<Vec<_>>();
 
 	assert_eq!( paths, vec!["outer/inner", "outer", ""] );
-	assert!( outcome.repos.iter().all( |r| r.committed.is_some() && r.relation == Relation::Ahead ), "{outcome:?}" );
-	assert_eq!( inner.deploy(), outcome.get( "outer/inner" ).and_then( |r| r.committed ) );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_some() && r.relation == Relation::Ahead), "{outcome:?}" );
+	assert_eq!( inner.deploy(), outcome.get("outer/inner").and_then(|r| r.committed) );
 }
 
 
@@ -310,5 +310,5 @@ fn submodule_url_outside_gitolite()
 
 	let e = deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("doesn't lead to a gitolite repo"), "{e:#}" );
+	assert!( format!("{e:#}").contains("doesn't lead to a gitolite repo"), "{e:#}" );
 }

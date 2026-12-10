@@ -43,7 +43,7 @@ fn mark( f: &Fixture, path: &str, flags: u16, extended: u16 )
 
 fn err( f: &Fixture ) -> String
 {
-	format!( "{:#}", sync( &f.target, &identity() ).expect_err("sync must refuse") )
+	format!( "{:#}", sync(&f.target, &identity()).expect_err("sync must refuse") )
 }
 
 
@@ -58,7 +58,7 @@ fn assume_unchanged_cleared()
 	mark( &f, "a.txt", 0x8000, 0 );
 	f.write( "a.txt", "changed" );
 
-	assert!( sync( &f.target, &identity() ).expect( "sync" ).committed().is_some() );
+	assert!( sync(&f.target, &identity()).expect("sync").committed().is_some() );
 }
 
 
@@ -73,7 +73,7 @@ fn skip_worktree_cleared()
 	mark( &f, "b.txt", 0x4000, 0x4000 );
 	f.write( "b.txt", "changed" );
 
-	assert!( sync( &f.target, &identity() ).expect( "sync" ).committed().is_some() );
+	assert!( sync(&f.target, &identity()).expect("sync").committed().is_some() );
 }
 
 
@@ -91,11 +91,11 @@ fn forged_mtime_noticed()
 
 	let mtime = fs::metadata( &path )
 
-		.expect( "meta" )
-		.modified()
+		.expect        ( "meta"     )
+		.modified      ()
 		.expect        ( "mtime"    )
 		.duration_since( UNIX_EPOCH )
-		.expect( "epoch" );
+		.expect        ( "epoch"    );
 
 
 	std::thread::sleep( Duration::from_millis(1100) );
@@ -104,15 +104,15 @@ fn forged_mtime_noticed()
 
 	let touched = Command::new( "touch" )
 
-		.arg(  "-d"                                  )
-		.arg(  format!( "@{}", mtime.as_secs_f64() ) )
-		.arg( &path                                  )
+		.arg(  "-d"                                )
+		.arg(  format!("@{}", mtime.as_secs_f64()) )
+		.arg( &path                                )
 		.status()
 		.expect( "touch" );
 
 
-	assert!( touched.success()                                                     );
-	assert!( sync( &f.target, &identity() ).expect( "sync" ).committed().is_some() );
+	assert!( touched.success()                                                 );
+	assert!( sync(&f.target, &identity()).expect("sync").committed().is_some() );
 }
 
 
@@ -157,8 +157,8 @@ fn foreign_config_refused()
 
 			.expect( "open" )
 			.config()
-			.expect ( "config"        )
-			.set_str( key     , value )
+			.expect( "config" )
+			.set_str( key, value )
 			.expect( "set" );
 
 
@@ -187,7 +187,7 @@ fn foreign_worktree_refused()
 
 		.expect( "open" )
 		.config()
-		.expect ( "config"                                  )
+		.expect( "config" )
 		.set_str( "core.worktree", &other.to_string_lossy() )
 		.expect( "set" );
 
@@ -217,7 +217,7 @@ fn foreign_config_in_submodule_refused()
 
 		.expect( "open" )
 		.config()
-		.expect ( "config"                      )
+		.expect( "config" )
 		.set_str( "core.excludesFile", "/tmp/x" )
 		.expect( "set" );
 
@@ -251,7 +251,7 @@ fn info_files_refused()
 
 	fs::write( f.target.git_dir.join("info/exclude"), "# only comments\n\n" ).expect( "write" );
 
-	assert_eq!( sync( &f.target, &identity() ).expect( "comments are fine" ).committed(), None );
+	assert_eq!( sync(&f.target, &identity()).expect("comments are fine").committed(), None );
 }
 
 
@@ -274,7 +274,7 @@ fn missing_tree()
 	let w2 = f.dev_commit( &[f.bare_deploy().expect( "deploy" )], &[("a.txt", "2")] );
 	let e  = deploy( &f.target, &identity(), f.bare_deploy().expect("deploy"), w2 ).expect_err( "deploy must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("is missing"), "{e:#}" );
+	assert!( format!("{e:#}").contains("is missing"), "{e:#}" );
 }
 
 
@@ -299,7 +299,7 @@ fn emptied_tree()
 
 	f.write( "a.txt", "back" );
 
-	assert!( sync( &f.target, &identity() ).expect( "one file is enough" ).committed().is_some() );
+	assert!( sync(&f.target, &identity()).expect("one file is enough").committed().is_some() );
 }
 
 
@@ -319,7 +319,8 @@ fn stale_git_locks_removed()
 	f.move_bare(w1);
 
 
-	let locks = [
+	let locks =
+	[
 		"index.lock",
 		"HEAD.lock",
 		"refs/heads/deploy.lock",

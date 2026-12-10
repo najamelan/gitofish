@@ -68,8 +68,8 @@ impl Target
 
 		let git_dir = match args.git_dir.as_str()
 		{
-			"" => config.git_dirs.join( format!( "{}.git", args.repo ) ) ,
-			p  => PathBuf::from(p)                                       ,
+			"" => config.git_dirs.join( format!("{}.git", args.repo) ) ,
+			p  => PathBuf::from(p)                                     ,
 		};
 
 		// Without GTF_BRANCH: the instance's default branch (Q66).
@@ -87,8 +87,8 @@ impl Target
 			runtime_group : Some( args.runtime_group.clone() ).filter( |g| !g.is_empty() ) ,
 			remove_dot_git: args.remove_dot_git                                            ,
 			remote_url    : transport::url( &args.repo )                                   ,
-			lock          : config.git_dirs.join( format!( "{}.lock", args.repo ) )        ,
-			claims        : config.git_dirs.join( "claims"                        )        ,
+			lock          : config.git_dirs.join( format!("{}.lock", args.repo) )          ,
+			claims        : config.git_dirs.join( "claims"                      )          ,
 			owner         : TreeOwner::of_process()                                        ,
 			git_dir ,
 			branch  ,
@@ -157,7 +157,7 @@ impl Target
 			Repository::open( &self.git_dir ).with_context( || format!( "opening {}", self.git_dir.display() ) )?;
 
 
-		hardening::check( &repo, &self.name, Some( &self.tree ) )?;
+		hardening::check( &repo, &self.name, Some(&self.tree) )?;
 
 		Ok( repo )
 	}

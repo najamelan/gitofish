@@ -109,14 +109,14 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 
 	if fresh
 	{
-		return Err( error.context( format!( "deploying {new} to a new tree (left as it is)" ) ) );
+		return Err( error.context(format!("deploying {new} to a new tree (left as it is)")) );
 	}
 
 
 	match restore( &root, target, old )
 	{
-		Ok ( ()   ) => Err( error.context( format!( "deploying {new}, the tree is restored to {old}"                        ) ) ) ,
-		Err( undo ) => Err( error.context( format!( "deploying {new}, and restoring the tree to {old} failed too: {undo:#}" ) ) ) ,
+		Ok ( ()   ) => Err( error.context(format!("deploying {new}, the tree is restored to {old}"                       )) ) ,
+		Err( undo ) => Err( error.context(format!("deploying {new}, and restoring the tree to {old} failed too: {undo:#}")) ) ,
 	}
 }
 
@@ -306,8 +306,8 @@ pub(crate) fn checkout( repo: &Repository, branch: &str, oid: Oid, mode: Mode ) 
 
 	repo
 
-		.checkout_tree( commit.as_object(), Some( &mut builder ) )
-		.with_context( || format!( "checking out {oid} in {}", repo.workdir().unwrap_or( repo.path() ).display() ) )?;
+		.checkout_tree( commit.as_object(), Some(&mut builder) )
+		.with_context( || format!( "checking out {oid} in {}", repo.workdir().unwrap_or(repo.path()).display() ) )?;
 
 
 	// `Repository::branch( …, force )` refuses to move the branch HEAD is on; a reference can (§91 X-14).
@@ -358,7 +358,7 @@ fn create( target: &Target ) -> Result<Repository>
 		.initial_head ( &target.branch )
 		.no_reinit    (  true          )
 		.no_dotgit_dir(  true          )
-		.mkpath( false );
+		.mkpath       ( false          );
 
 
 	let repo = Repository::init_opts( &target.git_dir, &options )
@@ -372,8 +372,8 @@ fn create( target: &Target ) -> Result<Repository>
 	//
 	let mut config = repo.config()?;
 
-	config.set_str( &format!( "branch.{}.remote", target.branch ),  REMOTE              )?;
-	config.set_str( &format!( "branch.{}.merge" , target.branch ), &target.branch_ref() )?;
+	config.set_str( &format!("branch.{}.remote", target.branch),  REMOTE              )?;
+	config.set_str( &format!("branch.{}.merge" , target.branch), &target.branch_ref() )?;
 
 	Ok( repo )
 }
@@ -398,12 +398,12 @@ fn create_tree_dir( target: &Target ) -> Result<()>
 
 	fs::DirBuilder::new()
 
-		.mode  (  0o750       )
-		.create( &target.tree )
+		.mode        (  0o750       )
+		.create      ( &target.tree )
 		.with_context( || format!( "creating {}", target.tree.display() ) )?;
 
 
-	chown( &target.tree, None, Some( group.gid ) ).with_context( ||
+	chown( &target.tree, None, Some(group.gid) ).with_context( ||
 	{
 		format!( "giving {} to the group '{name}' (is the file owner a member?)", target.tree.display() )
 	})?;

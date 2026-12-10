@@ -40,8 +40,8 @@ fn website() -> (Fixture, Served, Oid, Oid)
 
 fn no_gitfiles( f: &Fixture )
 {
-	assert!( !f.path( ".git"     ).exists(), "tree/.git"     );
-	assert!( !f.path( "css/.git" ).exists(), "tree/css/.git" );
+	assert!( !f.path(".git"    ).exists(), "tree/.git"     );
+	assert!( !f.path("css/.git").exists(), "tree/css/.git" );
 }
 
 
@@ -64,11 +64,11 @@ fn first_push_leaves_no_gitfile()
 	let (f, _css, _, _) = website(); // `_` would drop it: no longer served
 
 	no_gitfiles( &f );
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("1") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("1") );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert!( outcome.repos.iter().all( |r| r.committed.is_none() && r.relation == Relation::Equal ), "{outcome:?}" );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_none() && r.relation == Relation::Equal), "{outcome:?}" );
 }
 
 
@@ -87,17 +87,17 @@ fn server_changes_without_gitfiles()
 	let in_css  = outcome.get( "css" ).and_then( |r| r.committed ).expect( "a commit in css" );
 	let in_web  = outcome.committed().expect( "a commit in the superproject" );
 
-	assert_eq!( css.deploy()         , Some(in_css) );
-	assert_eq!( gitlink( &f, in_web ), in_css       );
+	assert_eq!( css.deploy()       , Some(in_css) );
+	assert_eq!( gitlink(&f, in_web), in_css       );
 
 	let tree = f.bare.find_commit( in_web ).expect( "commit" ).tree().expect( "tree" );
 
-	assert!( tree.get_path( "new.html".as_ref() ).is_ok() );
+	assert!( tree.get_path("new.html".as_ref()).is_ok() );
 	no_gitfiles( &f );
 
 	let again = sync( &f.target, &identity() ).expect( "sync again" );
 
-	assert!( again.repos.iter().all( |r| r.committed.is_none() ), "{again:?}" );
+	assert!( again.repos.iter().all(|r| r.committed.is_none()), "{again:?}" );
 }
 
 
@@ -114,25 +114,25 @@ fn bump_removed_and_added_without_gitfiles()
 
 	deploy( &f.target, &identity(), w1, w2 ).expect( "bump" );
 	f.move_bare(w2);
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("2") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("2") );
 	no_gitfiles( &f );
 
 	let w3 = f.dev_commit_with( &[w2], &[("index.html", "v3")], &[] );
 
 	deploy( &f.target, &identity(), w2, w3 ).expect( "remove" );
 	f.move_bare(w3);
-	assert!( !f.path( "css" ).exists() );
+	assert!( !f.path("css").exists() );
 
 	let w4 = f.dev_commit_with( &[w3], &[(".gitmodules", &modules), ("index.html", "v4")], &[("css", c1)] );
 
 	deploy( &f.target, &identity(), w3, w4 ).expect( "add back" );
 	f.move_bare(w4);
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("1") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("1") );
 	no_gitfiles( &f );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert!( outcome.repos.iter().all( |r| r.committed.is_none() ), "{outcome:?}" );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_none()), "{outcome:?}" );
 }
 
 
@@ -164,8 +164,8 @@ fn failed_deploy_restores_without_gitfiles()
 
 	let e = result.expect_err( "must fail" );
 
-	assert!( format!( "{e:#}" ).contains("restored"), "{e:#}" );
-	assert_eq!( f.read( "index.html" ).as_deref(), Some("v1") );
-	assert_eq!( f.read( "css/style.css" ).as_deref(), Some("1") );
+	assert!( format!("{e:#}").contains("restored"), "{e:#}" );
+	assert_eq!( f.read("index.html").as_deref(), Some("v1") );
+	assert_eq!( f.read("css/style.css").as_deref(), Some("1") );
 	no_gitfiles( &f );
 }

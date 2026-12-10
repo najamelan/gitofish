@@ -44,7 +44,7 @@ fn finds_the_deploy_branch_among_others()
 {
 	let input = format!( "{A} {B} refs/heads/feature\n{A} {B} refs/heads/deploy\n{Z} {A} refs/tags/v1\n" );
 
-	assert_eq!( parse( &input ).expect("parse"), Some( ( Oid::from_str(A).unwrap(), Oid::from_str(B).unwrap() ) ) );
+	assert_eq!( parse(&input).expect("parse"), Some(( Oid::from_str(A).unwrap(), Oid::from_str(B).unwrap() )) );
 }
 
 
@@ -54,7 +54,7 @@ fn first_push_has_a_zero_old()
 {
 	let input = format!( "{Z} {A} refs/heads/deploy\n" );
 
-	assert_eq!( parse( &input ).expect("parse"), Some( ( Oid::ZERO_SHA1, Oid::from_str(A).unwrap() ) ) );
+	assert_eq!( parse(&input).expect("parse"), Some(( Oid::ZERO_SHA1, Oid::from_str(A).unwrap() )) );
 }
 
 
@@ -62,7 +62,7 @@ fn first_push_has_a_zero_old()
 //
 fn other_branches_only_mean_no_deploy()
 {
-	assert_eq!( parse( &format!( "{A} {B} refs/heads/deployed\n" ) ).expect("parse"), None );
+	assert_eq!( parse(&format!("{A} {B} refs/heads/deployed\n")).expect("parse"), None );
 	assert_eq!( parse("").expect("parse"), None );
 }
 
@@ -71,7 +71,7 @@ fn other_branches_only_mean_no_deploy()
 //
 fn refuses_deleting_the_deploy_branch()
 {
-	assert!( parse( &format!( "{A} {Z} refs/heads/deploy\n" ) ).is_err() );
+	assert!( parse(&format!("{A} {Z} refs/heads/deploy\n")).is_err() );
 }
 
 
@@ -79,7 +79,7 @@ fn refuses_deleting_the_deploy_branch()
 //
 fn refuses_malformed_input()
 {
-	assert!( parse( "garbage\n" ).is_err()                                  );
-	assert!( parse( &format!( "{A} {B} refs/heads/deploy x\n"  ) ).is_err() );
-	assert!( parse( &format!( "nothex {B} refs/heads/deploy\n" ) ).is_err() );
+	assert!( parse("garbage\n").is_err()                                );
+	assert!( parse(&format!("{A} {B} refs/heads/deploy x\n" )).is_err() );
+	assert!( parse(&format!("nothex {B} refs/heads/deploy\n")).is_err() );
 }

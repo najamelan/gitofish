@@ -95,15 +95,15 @@ fn built_in_entries_replaced_and_turned_off()
 {
 	let all = actions::parse( "permissions:\n  a: 0644\n", TABLE ).expect( "parse" );
 
-	assert_eq!( names( &all ), ["first", "second", "absent", "nounit"] );
+	assert_eq!( names(&all), ["first", "second", "absent", "nounit"] );
 
 	let text = "on_deploy:\n  mine: { run: sh -c true }\n  first: false\n  second: { run: [ sh, -c, \"echo a b\" ] }\n";
 	let some = actions::parse( text, TABLE ).expect( "parse" );
 
-	assert_eq!( names( &some ), ["second", "absent", "nounit", "mine"] );
+	assert_eq!( names(&some), ["second", "absent", "nounit", "mine"] );
 	assert_eq!( some[0].check, None, "replaced as a whole" );
-	assert_eq!( some[0].run, Some( vec![ "sh".to_string(), "-c".into(), "echo a b".into() ] )                            );
-	assert_eq!( some[3].run, Some( vec![ "sh".to_string(), "-c".into(), "true".into()     ] ), "a line, split on spaces" );
+	assert_eq!( some[0].run, Some(vec![ "sh".to_string(), "-c".into(), "echo a b".into() ])                            );
+	assert_eq!( some[3].run, Some(vec![ "sh".to_string(), "-c".into(), "true".into()     ]), "a line, split on spaces" );
 }
 
 
@@ -125,7 +125,7 @@ fn mistakes_refused()
 		( "on_deploy: [ a ]\n", "must be a mapping" )                                            ,
 	]
 	{
-		let e = format!( "{:#}", actions::parse( text, TABLE ).expect_err(text) );
+		let e = format!( "{:#}", actions::parse(text, TABLE).expect_err(text) );
 
 		assert!( e.contains(wanted), "{text}: {e}" );
 	}
@@ -141,17 +141,17 @@ fn mistakes_refused()
 fn triggered_by_changed_paths()
 {
 	let f  = root_fixture();
-	let w1 = f.dev_commit( &[]  , &[ ("first/a", "1"), ("other", "1")                  ] ) ;
-	let w2 = f.dev_commit( &[w1], &[ ("first/a", "1"), ("other", "2"), ("second", "1") ] ) ;
-	let w3 = f.dev_commit( &[w2], &[ ("first/a", "2"), ("other", "2"), ("second", "1") ] ) ;
+	let w1 = f.dev_commit( &[]  , &[ ("first/a", "1"), ("other", "1")                  ] );
+	let w2 = f.dev_commit( &[w1], &[ ("first/a", "1"), ("other", "2"), ("second", "1") ] );
+	let w3 = f.dev_commit( &[w2], &[ ("first/a", "2"), ("other", "2"), ("second", "1") ] );
 
 	let owner = f.target.owner;
 
-	let plan = |old, new| names( &actions::plan( &f.bare, owner, old, new, TABLE ).expect( "plan" ) ).join(" ");
+	let plan = |old, new| names( &actions::plan(&f.bare, owner, old, new, TABLE).expect("plan") ).join(" ");
 
-	assert_eq!( plan( Oid::ZERO_SHA1, w1 ), "first" , "the first deploy: every path; absent and nounit not installed" );
-	assert_eq!( plan( w1            , w2 ), "second", "other has no entry"                                            );
-	assert_eq!( plan( w2, w3 ), "first" );
+	assert_eq!( plan(Oid::ZERO_SHA1, w1), "first" , "the first deploy: every path; absent and nounit not installed" );
+	assert_eq!( plan(w1            , w2), "second", "other has no entry"                                            );
+	assert_eq!( plan(w2, w3), "first" );
 }
 
 
@@ -171,7 +171,7 @@ fn failing_check_restores_old()
 	f.move_bare(w1);
 
 	let w2 = f.dev_commit( &[w1], &[(".gitofish.yml", yml), ("a.conf", "bad\n")] );
-	let e  = format!( "{:#}", deploy( &f.target, &identity(), w1, w2 ).expect_err("rejected") );
+	let e  = format!( "{:#}", deploy(&f.target, &identity(), w1, w2).expect_err("rejected") );
 
 	assert!
 	(
@@ -181,7 +181,7 @@ fn failing_check_restores_old()
 		"{e}",
 	);
 
-	assert_eq!( f.read( "a.conf" ).as_deref(), Some("good\n") );
+	assert_eq!( f.read("a.conf").as_deref(), Some("good\n") );
 }
 
 
@@ -197,7 +197,7 @@ fn time_limit()
 	let w1  = f.dev_commit( &[], &[(".gitofish.yml", yml)] );
 
 	let start = Instant::now();
-	let e     = format!( "{:#}", deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err("killed") );
+	let e     = format!( "{:#}", deploy(&f.target, &identity(), Oid::ZERO_SHA1, w1).expect_err("killed") );
 
 	assert!( e.contains("killed after 1 seconds"), "{e}"            );
 	assert!( start.elapsed().as_secs() < 10      , "not waited for" );
@@ -233,11 +233,11 @@ fn actions_run_once_for_their_transaction()
 	let tree  = fs::canonicalize( &f.target.tree ).expect( "tree" );
 
 	assert_eq!( lines[0], tree.to_str().expect("utf-8"), "in the tree" );
-	assert!( lines.contains( &"GITOFISH_OLD=" ), "{text}" );
-	assert!( lines.contains( &format!( "GITOFISH_NEW={w1}" ).as_str() ), "{text}" );
-	assert!( lines.contains( &format!( "GITOFISH_REPO={}", f.target.name ).as_str() ), "{text}" );
-	assert!( lines.contains( &"PATH=/usr/sbin:/usr/bin:/sbin:/bin" ), "{text}" );
-	assert!( !lines.iter().any( |l| l.starts_with( "HOME=" ) ), "cleared: {text}" );
+	assert!( lines.contains(&"GITOFISH_OLD="                      ), "{text}" );
+	assert!( lines.contains(&format!("GITOFISH_NEW={w1}").as_str()), "{text}" );
+	assert!( lines.contains(&format!("GITOFISH_REPO={}", f.target.name).as_str()), "{text}" );
+	assert!( lines.contains(&"PATH=/usr/sbin:/usr/bin:/sbin:/bin"               ), "{text}" );
+	assert!( !lines.iter().any(|l| l.starts_with( "HOME=" )), "cleared: {text}" );
 
 	fs::remove_file( &o ).expect( "remove" );
 	actions::run_pending( &f.target, "1234", TABLE ).expect( "nothing left" );
@@ -282,7 +282,7 @@ fn missing_program_of_the_file_fails()
 	let f  = root_fixture();
 	let w1 = f.dev_commit( &[], &[( ".gitofish.yml", "on_deploy:\n  typo: { check: no-such-program-gitofish }\n" )] );
 
-	let e = format!( "{:#}", deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err("fails") );
+	let e = format!( "{:#}", deploy(&f.target, &identity(), Oid::ZERO_SHA1, w1).expect_err("fails") );
 
 	assert!( e.contains("no program 'no-such-program-gitofish'"), "{e}" );
 }
@@ -297,7 +297,7 @@ fn refused_in_a_content_tree()
 	let f  = Fixture::new();
 	let w1 = f.dev_commit( &[], &[( ".gitofish.yml", "on_deploy:\n  x: { run: a }\n" )] );
 
-	let e = format!( "{:#}", deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err("refused") );
+	let e = format!( "{:#}", deploy(&f.target, &identity(), Oid::ZERO_SHA1, w1).expect_err("refused") );
 
 	assert!( e.contains("only in the etc module"), "{e}" );
 }

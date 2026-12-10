@@ -21,9 +21,9 @@ pub fn claim( dir: &Path, repo: &str, place: &str ) -> Result<()>
 {
 	fs::DirBuilder::new()
 
-		.recursive( true  )
-		.mode     ( 0o700 )
-		.create   ( dir   )
+		.recursive   ( true  )
+		.mode        ( 0o700 )
+		.create      ( dir   )
 		.with_context( || format!( "creating {}", dir.display() ) )?;
 
 
@@ -66,7 +66,7 @@ pub fn claim( dir: &Path, repo: &str, place: &str ) -> Result<()>
 			)
 		}
 
-		Err(e) => Err(e).context( format!( "creating {}", path.display() ) )
+		Err(e) => Err(e).context( format!("creating {}", path.display()) )
 	}
 }
 
@@ -99,5 +99,5 @@ pub fn release( dir: &Path, repo: &str, place: &str ) -> Result<()>
 
 fn holder( path: &Path ) -> Result<String>
 {
-	Ok( fs::read_to_string( path ).with_context( || format!( "reading {}", path.display() ) )?.trim().to_string() )
+	Ok( fs::read_to_string(path).with_context(|| format!( "reading {}", path.display() ))?.trim().to_string() )
 }

@@ -72,8 +72,8 @@ fn pre_git_as_the_trigger_calls_it()
 
 	let repo = repo_of( &args );
 
-	assert_eq!( repo.repo, "website" );
-	assert_eq!( repo.git_dir, "" );
+	assert_eq!( repo.repo         , "website"  );
+	assert_eq!( repo.git_dir      , ""         );
 	assert_eq!( repo.runtime_group, "www-data" );
 	assert!( !repo.remove_dot_git );
 	assert_eq!( args.config.to_str(), Some("/etc/gitofish/gitofish.yml") );
@@ -126,7 +126,7 @@ fn remove_dot_git_values()
 
 		let parsed = CliArgs::try_parse_from( args ).expect( "parse" );
 
-		assert_eq!( repo_of( &parsed ).remove_dot_git, expected, "--remove-dot-git '{value}'" );
+		assert_eq!( repo_of(&parsed).remove_dot_git, expected, "--remove-dot-git '{value}'" );
 	}
 
 
@@ -135,5 +135,5 @@ fn remove_dot_git_values()
 
 	args[last] = "maybe";
 
-	assert!( CliArgs::try_parse_from( args ).is_err() );
+	assert!( CliArgs::try_parse_from(args).is_err() );
 }

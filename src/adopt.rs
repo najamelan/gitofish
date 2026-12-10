@@ -39,7 +39,7 @@ pub fn adopt( target: &Target, identity: &Identity ) -> Result<sync::SyncOutcome
 		bail!
 		(
 			"{} is a directory: move it to {} first, the git dir is kept outside the tree" ,
-			target.tree.join( ".git" ).display()                                           ,
+			target.tree.join(".git").display()                                             ,
 			target.git_dir.display()                                                       ,
 		);
 	}
@@ -110,7 +110,7 @@ fn init( target: &Target ) -> Result<Repository>
 		.initial_head ( &target.branch )
 		.no_reinit    (  true          )
 		.no_dotgit_dir(  true          )
-		.mkpath( false );
+		.mkpath       ( false          );
 
 
 	Repository::init_opts( &target.git_dir, &options )
@@ -174,10 +174,10 @@ fn take_over( target: &Target ) -> Result<Repository>
 			{
 				repo.reference
 				(
-					&want                                                                ,
-					reference.target().ok_or_else( || anyhow!( "{head} is symbolic" ) )? ,
-					false                                                                ,
-					"gitofish: adopted"                                                  ,
+					&want                                                              ,
+					reference.target().ok_or_else(|| anyhow!( "{head} is symbolic" ))? ,
+					false                                                              ,
+					"gitofish: adopted"                                                ,
 				)?;
 
 				repo.find_reference( &head )?.delete()?;
@@ -215,8 +215,8 @@ fn configure( repo: &Repository, target: &Target ) -> Result<()>
 
 	let mut config = repo.config()?;
 
-	config.set_str( &format!( "branch.{}.remote", target.branch ),  REMOTE              )?;
-	config.set_str( &format!( "branch.{}.merge" , target.branch ), &target.branch_ref() )?;
+	config.set_str( &format!("branch.{}.remote", target.branch),  REMOTE              )?;
+	config.set_str( &format!("branch.{}.merge" , target.branch), &target.branch_ref() )?;
 
 	Ok(())
 }

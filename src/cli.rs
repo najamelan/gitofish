@@ -9,9 +9,9 @@ use clap          :: { Args, Parser, Subcommand } ;
 
 static VERSION: &str = const_format::formatcp!
 (
-	"{} (commit {})"                                  ,
-	clap::crate_version!()                            ,
-	git_version::git_version!( fallback = "unknown" ) ,
+	"{} (commit {})"                                ,
+	clap::crate_version!()                          ,
+	git_version::git_version!(fallback = "unknown") ,
 );
 
 

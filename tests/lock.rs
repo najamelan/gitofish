@@ -81,13 +81,13 @@ fn acquire_and_release()
 
 	lock::acquire( &path, t.holder(), never_waits ).expect( "acquire" );
 
-	assert_eq!( fs::read_to_string( &path ).expect("read"), format!( "{} {}\n", t.holder().pid, t.holder().start ) );
+	assert_eq!( fs::read_to_string(&path).expect("read"), format!("{} {}\n", t.holder().pid, t.holder().start) );
 	lock::check( &path, t.holder() ).expect( "held" );
 
 	lock::release( &path, t.holder() ).expect( "release" );
 
-	assert_eq!( fs::read_to_string( &path ).expect("read"), "" );
-	assert!( lock::check( &path, t.holder() ).is_err() );
+	assert_eq!( fs::read_to_string(&path).expect("read"), "" );
+	assert!( lock::check(&path, t.holder()).is_err() );
 }
 
 
@@ -135,7 +135,7 @@ fn second_transaction_waits()
 
 	// Still waiting after a few polls.
 	//
-	assert!( rx.recv_timeout( POLL * 4 ).is_err() );
+	assert!( rx.recv_timeout(POLL * 4).is_err() );
 
 	lock::release( &path, first.holder() ).expect( "release first" );
 
@@ -180,7 +180,7 @@ fn reused_pid_is_stale()
 
 	old.start -= 1;
 
-	fs::write( &path, format!( "{} {}\n", old.pid, old.start ) ).expect( "write" );
+	fs::write( &path, format!("{} {}\n", old.pid, old.start) ).expect( "write" );
 
 	assert!( !old.is_alive() );
 
@@ -205,7 +205,7 @@ fn release_by_another_leaves_the_lock()
 	lock::release( &path, other.holder() ).expect( "release by another" );
 
 	lock::check( &path, holder.holder() ).expect( "still held" );
-	assert!( lock::check( &path, other.holder() ).is_err() );
+	assert!( lock::check(&path, other.holder()).is_err() );
 }
 
 
@@ -230,15 +230,15 @@ fn lock_file_mode()
 //
 fn transaction_must_be_a_running_process()
 {
-	assert!( Holder::of_transaction( "abc" ).is_err() );
-	assert!( Holder::of_transaction( ""    ).is_err() );
+	assert!( Holder::of_transaction("abc").is_err() );
+	assert!( Holder::of_transaction(""   ).is_err() );
 
 	let t   = Transaction::start();
 	let pid = t.holder().pid.to_string();
 
 	t.end();
 
-	assert!( Holder::of_transaction( &pid ).is_err() );
+	assert!( Holder::of_transaction(&pid).is_err() );
 }
 
 
@@ -278,12 +278,12 @@ fn try_acquire_never_waits()
 	let a            = Transaction::start();
 	let b            = Transaction::start();
 
-	assert!( lock::try_acquire( &path, a.holder() ).expect("free")    );
-	assert!( !lock::try_acquire( &path, b.holder() ).expect( "held" ) );
+	assert!(  lock::try_acquire(&path, a.holder()).expect("free") );
+	assert!( !lock::try_acquire(&path, b.holder()).expect("held") );
 	lock::check( &path, a.holder() ).expect( "still a's" );
 
 	a.end();
 
-	assert!( lock::try_acquire( &path, b.holder() ).expect("stale") );
+	assert!( lock::try_acquire(&path, b.holder()).expect("stale") );
 	lock::check( &path, b.holder() ).expect( "b's now" );
 }

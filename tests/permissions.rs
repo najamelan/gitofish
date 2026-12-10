@@ -28,11 +28,11 @@ fn defaults()
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
 
-	assert_eq!( f.mode( "index.php" ), 0o640  );
-	assert_eq!( f.mode( "bin/run"   ), 0o750  );
-	assert_eq!( f.mode( "bin"       ), 0o2750 );
-	assert_eq!( f.mode( "a/b"       ), 0o2750 );
-	assert_eq!( f.mode( ""          ), 0o2750 );
+	assert_eq!( f.mode("index.php"), 0o640  );
+	assert_eq!( f.mode("bin/run"  ), 0o750  );
+	assert_eq!( f.mode("bin"      ), 0o2750 );
+	assert_eq!( f.mode("a/b"      ), 0o2750 );
+	assert_eq!( f.mode(""         ), 0o2750 );
 }
 
 
@@ -63,11 +63,11 @@ fn rules_apply()
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
 	f.move_bare(w1);
 
-	assert_eq!( f.mode( "uploads"     ), 0o2770                                    );
-	assert_eq!( f.mode( "config.php"  ), 0o600                                     );
-	assert_eq!( f.mode( "bin/run.sh"  ), 0o700                                     );
-	assert_eq!( f.mode( "bin/keep.sh" ), 0o750 , "the last rule that matches wins" );
-	assert_eq!( f.mode( "index.php"   ), 0o640                                     );
+	assert_eq!( f.mode("uploads"    ), 0o2770                                    );
+	assert_eq!( f.mode("config.php" ), 0o600                                     );
+	assert_eq!( f.mode("bin/run.sh" ), 0o700                                     );
+	assert_eq!( f.mode("bin/keep.sh"), 0o750 , "the last rule that matches wins" );
+	assert_eq!( f.mode("index.php"  ), 0o640                                     );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
@@ -121,9 +121,9 @@ fn rules_from_the_commit()
 
 	f.write( ".gitofish.yml", "permissions:\n  config.php: \"0755\"\n" );
 
-	let rules = Rules::of_commit( &f.target.open().expect( "open" ), w1 ).expect( "rules" );
+	let rules = Rules::of_commit( &f.target.open().expect("open"), w1 ).expect( "rules" );
 
-	assert_eq!( rules, Rules::parse( text ).expect("parse") );
+	assert_eq!( rules, Rules::parse(text).expect("parse") );
 }
 
 
@@ -159,9 +159,9 @@ fn missing_path_restores_old()
 
 	let e = deploy( &f.target, &identity(), w1, w2 ).expect_err( "must fail" );
 
-	assert!( format!( "{e:#}" ).contains("'typo.php' in .gitofish.yml doesn't exist"), "{e:#}" );
-	assert!( format!( "{e:#}" ).contains("restored"), "{e:#}" );
-	assert_eq!( f.read( "config.php" ).as_deref(), Some("1") );
+	assert!( format!("{e:#}").contains("'typo.php' in .gitofish.yml doesn't exist"), "{e:#}" );
+	assert!( format!("{e:#}").contains("restored"), "{e:#}" );
+	assert_eq!( f.read("config.php").as_deref(), Some("1") );
 	assert_eq!( f.mode("config.php"), 0o600 );
 	assert_eq!( f.tree_deploy(), w1 );
 }
@@ -186,7 +186,7 @@ fn invalid_file()
 		let w1 = f.dev_commit( &[], &[(".gitofish.yml", text), ("a", "")] );
 		let e  = deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err( text );
 
-		assert!( format!( "{e:#}" ).contains(message), "{text}: {e:#}" );
+		assert!( format!("{e:#}").contains(message), "{text}: {e:#}" );
 	}
 }
 
@@ -212,10 +212,10 @@ fn one_rule_for_files_and_directories()
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
 
-	assert_eq!( f.mode( "a"           ), 0o2750 );
-	assert_eq!( f.mode( "a/b.txt"     ), 0o640  );
-	assert_eq!( f.mode( "private"     ), 0o2700 );
-	assert_eq!( f.mode( "private/key" ), 0o600  );
+	assert_eq!( f.mode("a"          ), 0o2750 );
+	assert_eq!( f.mode("a/b.txt"    ), 0o640  );
+	assert_eq!( f.mode("private"    ), 0o2700 );
+	assert_eq!( f.mode("private/key"), 0o600  );
 }
 
 
@@ -262,7 +262,7 @@ fn symlinks_not_followed()
 
 	let mut tb =
 
-		f.bare.treebuilder( Some( &f.bare.find_commit(w2).expect( "w2" ).tree().expect( "tree" ) ) ).expect( "builder" );
+		f.bare.treebuilder( Some(&f.bare.find_commit(w2).expect("w2").tree().expect("tree")) ).expect( "builder" );
 
 
 	tb.insert( "link", link.id(), 0o120000 ).expect( "keep the symlink" );
@@ -275,12 +275,12 @@ fn symlinks_not_followed()
 		.bare
 		.commit
 		(
-			None                                                            ,
-			&sig                                                            ,
-			&sig                                                            ,
-			"w2"                                                            ,
-			&f.bare.find_tree( tb.write().expect("tree") ).expect( "tree" ) ,
-			&[&f.bare.find_commit( synced ).expect( "parent" )]             ,
+			None                                                        ,
+			&sig                                                        ,
+			&sig                                                        ,
+			"w2"                                                        ,
+			&f.bare.find_tree(tb.write().expect("tree")).expect("tree") ,
+			&[&f.bare.find_commit( synced ).expect( "parent" )]         ,
 		)
 		.expect( "commit" );
 
@@ -306,7 +306,7 @@ fn symlinks_not_followed()
 
 	let mut tb =
 
-		f.bare.treebuilder( Some( &f.bare.find_commit(w3).expect( "w3" ).tree().expect( "tree" ) ) ).expect( "builder" );
+		f.bare.treebuilder( Some(&f.bare.find_commit(w3).expect("w3").tree().expect("tree")) ).expect( "builder" );
 
 
 	tb.insert( "link", link.id(), 0o120000 ).expect( "keep the symlink" );
@@ -317,19 +317,19 @@ fn symlinks_not_followed()
 		.bare
 		.commit
 		(
-			None                                                            ,
-			&sig                                                            ,
-			&sig                                                            ,
-			"w3"                                                            ,
-			&f.bare.find_tree( tb.write().expect("tree") ).expect( "tree" ) ,
-			&[&f.bare.find_commit(w2).expect( "parent" )]                   ,
+			None                                                        ,
+			&sig                                                        ,
+			&sig                                                        ,
+			"w3"                                                        ,
+			&f.bare.find_tree(tb.write().expect("tree")).expect("tree") ,
+			&[&f.bare.find_commit(w2).expect( "parent" )]               ,
 		)
 		.expect( "commit" );
 
 
 	let e = deploy( &f.target, &identity(), w2, w3 ).expect_err( "must fail" );
 
-	assert!( format!( "{e:#}" ).contains("is a symlink"), "{e:#}" );
+	assert!( format!("{e:#}").contains("is a symlink"), "{e:#}" );
 }
 
 

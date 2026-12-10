@@ -316,7 +316,7 @@ impl Rules
 				None
 			}
 
-			TreeOwner::Root { uid, gid } => Some( Ids::resolve( self, uid, gid )? )
+			TreeOwner::Root { uid, gid } => Some( Ids::resolve(self, uid, gid)? )
 		};
 
 
@@ -329,7 +329,7 @@ impl Rules
 			tracked                                ,
 		};
 
-		walk.dir( &OwnedFd::from( root ), &mut Vec::new() )?;
+		walk.dir( &OwnedFd::from(root), &mut Vec::new() )?;
 
 
 		for (rule, found) in self.rules.iter().zip( walk.found )
@@ -440,9 +440,9 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 
 	let mut text = match fs::read_to_string( &file )
 	{
-		Ok( text ) => text                                                         ,
-		Err(e) if e.kind() == io::ErrorKind::NotFound => String::new()             ,
-		Err(e) => return Err(e).context( format!( "reading {}", file.display() ) ) ,
+		Ok( text ) => text                                                       ,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => String::new()           ,
+		Err(e) => return Err(e).context( format!("reading {}", file.display()) ) ,
 	};
 
 	let paths = to_track( repo )?;
@@ -497,7 +497,7 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 			"{}: mode {mode:04o} was set on the server, and {FILE} can't express it (setuid, write for others, \
 			 setgid on a file, or a directory its owner can't enter): refusing to record it. Look at it, and set \
 			 a mode a rule can express",
-			tree.join( path ).display(),
+			tree.join(path).display(),
 		);
 	}
 
@@ -540,17 +540,17 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 
 	for (path, rule) in &changes
 	{
-		warn!( "{}: changed on the server, recorded in {FILE}: {rule}", tree.join( path ).display() );
+		warn!( "{}: changed on the server, recorded in {FILE}: {rule}", tree.join(path).display() );
 	}
 
 
 	for path in &removed
 	{
-		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join( path ).display() );
+		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join(path).display() );
 	}
 
 
-	Ok( changes.into_iter().map( |(p, _)| p ).collect() )
+	Ok( changes.into_iter().map(|(p, _)| p).collect() )
 }
 
 
@@ -575,7 +575,7 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 		let rules = Rules::default();
 		let ids   = Ids::resolve( &rules, uid, gid )?;
 
-		let (changes, inexpressible) = differences( tree, &rules, &ids, to_track( repo )? )?;
+		let (changes, inexpressible) = differences( tree, &rules, &ids, to_track(repo)? )?;
 
 
 		if !inexpressible.is_empty()
@@ -613,7 +613,7 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 		{
 			let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
 
-			text.push_str( &format!( "  \"{key}\": {rule}\n" ) );
+			text.push_str( &format!("  \"{key}\": {rule}\n") );
 		}
 
 
@@ -630,10 +630,10 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 	let rules = Rules::parse( &text ).with_context( || format!( "{}", file.display() ) )?;
 	let ids   = Ids::resolve( &rules, uid, gid )?;
 
-	let (changes, inexpressible) = differences( tree, &rules, &ids, to_track( repo )? )?;
+	let (changes, inexpressible) = differences( tree, &rules, &ids, to_track(repo)? )?;
 
 
-	if let Some( path ) = changes.iter().map( |(p, _)| p ).chain( inexpressible.iter().map( |(p, _)| p ) ).next()
+	if let Some( path ) = changes.iter().map( |(p, _)| p ).chain( inexpressible.iter().map(|(p, _)| p) ).next()
 	{
 		bail!
 		(
@@ -669,7 +669,7 @@ fn differences( tree: &Path, rules: &Rules, ids: &Ids, paths: Vec<String> ) -> R
 
 	for path in paths
 	{
-		let Ok( meta ) = fs::symlink_metadata( tree.join( &path ) )
+		let Ok( meta ) = fs::symlink_metadata( tree.join(&path) )
 
 		else
 		{
@@ -747,13 +747,13 @@ fn deleted_rules( repo: &Repository, rules: &Rules, paths: &[String] ) -> Result
 	Ok( rules
 		.rules
 		.iter()
-		.filter( |r|
+		.filter(|r|
 		{
 			   r.literal
 			&& before.contains( &r.key )
 			&& paths.binary_search( &r.key ).is_err()
 		})
-		.map( |r| r.key.clone() )
+		.map(|r| r.key.clone())
 		.collect())
 }
 
@@ -805,7 +805,7 @@ fn to_track( repo: &Repository ) -> Result< Vec<String> >
 	options.include_untracked( true ).recurse_untracked_dirs( true ).include_ignored( false );
 
 
-	for entry in repo.statuses( Some( &mut options ) )?.iter()
+	for entry in repo.statuses( Some(&mut options) )?.iter()
 	{
 		let Ok( path ) = entry.path()
 
@@ -893,7 +893,7 @@ fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
 		if !out.is_empty() && !out.ends_with( '\n' ) { out.push( '\n' ) }
 
 		out.push_str( "permissions:\n" );
-		return Ok( push_rules( out, "  ", false, changes ) );
+		return Ok( push_rules(out, "  ", false, changes) );
 	};
 
 
@@ -912,7 +912,7 @@ fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
 
 	if !out.ends_with( '\n' ) { out.push( '\n' ) }
 
-	Ok( push_rules( out, &indent, true, changes ) )
+	Ok( push_rules(out, &indent, true, changes) )
 }
 
 
@@ -923,14 +923,14 @@ fn push_rules( mut out: String, indent: &str, below: bool, changes: &[(String, S
 {
 	if below { out.push( '\n' ) }
 
-	out.push_str( &format!( "{indent}# Recorded by gitofish: changed on the server.\n" ) );
+	out.push_str( &format!("{indent}# Recorded by gitofish: changed on the server.\n") );
 
 
 	for (path, rule) in changes
 	{
 		let key = path.replace( '\\', "\\\\" ).replace( '"', "\\\"" );
 
-		out.push_str( &format!( "{indent}\"{key}\": {rule}\n" ) );
+		out.push_str( &format!("{indent}\"{key}\": {rule}\n") );
 	}
 
 
@@ -949,7 +949,7 @@ fn parse_owner( who: &str ) -> Result<(Option<String>, Option<String>)>
 		{
 			"" => Ok( None ),
 
-			n if n.bytes().all( |b| b.is_ascii_alphanumeric() || b"_-.".contains( &b ) ) => Ok( Some( n.to_string() ) ),
+			n if n.bytes().all( |b| b.is_ascii_alphanumeric() || b"_-.".contains( &b ) ) => Ok(Some( n.to_string() )),
 
 			n => bail!( "'{n}' is not a user or group name" )
 		}
@@ -978,7 +978,7 @@ pub fn tracked( repo: &Repository, commit: Oid ) -> Result< HashSet<String> >
 	{
 		if entry.kind() != Some( git2::ObjectType::Commit )
 		{
-			paths.insert( format!( "{dir}{}", entry.name().unwrap_or_default() ) );
+			paths.insert( format!("{dir}{}", entry.name().unwrap_or_default()) );
 		}
 
 
@@ -1094,7 +1094,7 @@ pub(crate) fn text_of_commit( repo: &Repository, commit: Oid ) -> Result< Option
 
 	let text = std::str::from_utf8( blob.content() ).with_context( || format!( "{FILE} in {commit} is not UTF-8" ) )?;
 
-	Ok( Some( text.to_string() ) )
+	Ok(Some( text.to_string() ))
 }
 
 
@@ -1113,7 +1113,7 @@ pub(crate) fn parse_pattern( key: &str ) -> Result< Vec<Segment> >
 
 			"**"                    => Ok( Segment::Any )                                      ,
 			c if c.contains( "**" ) => bail!( "'{key}': '**' must be a whole path component" ) ,
-			c                       => Ok( Segment::Glob( c.to_string() ) )                    ,
+			c                       => Ok( Segment::Glob(c.to_string()) )                      ,
 		})
 		.collect()
 }
@@ -1205,7 +1205,7 @@ impl Walk<'_>
 
 			if matches!( bytes, b"." | b".." | b".git" ) { continue }
 
-			path.push( String::from_utf8_lossy( bytes ).into_owned() );
+			path.push( String::from_utf8_lossy(bytes).into_owned() );
 
 
 			if     self.ids.is_some()
@@ -1315,7 +1315,7 @@ impl Walk<'_>
 
 		if stat.st_mode & 0o7777 != want
 		{
-			fs::set_permissions( format!( "/proc/self/fd/{}", fd.as_raw_fd() ), fs::Permissions::from_mode(want) )?;
+			fs::set_permissions( format!("/proc/self/fd/{}", fd.as_raw_fd()), fs::Permissions::from_mode(want) )?;
 		}
 
 
@@ -1353,11 +1353,11 @@ impl Walk<'_>
 		//
 		fchownat
 		(
-			fd                         ,
-			c""                        ,
-			Some( Uid::from_raw(uid) ) ,
-			Some( Gid::from_raw(gid) ) ,
-			AtFlags::AT_EMPTY_PATH     ,
+			fd                       ,
+			c""                      ,
+			Some(Uid::from_raw(uid)) ,
+			Some(Gid::from_raw(gid)) ,
+			AtFlags::AT_EMPTY_PATH   ,
 		)?;
 
 		Ok( fstat(fd)? )
@@ -1411,7 +1411,7 @@ mod tests
 
 	fn m( pattern: &str, p: &str ) -> bool
 	{
-		matches( &parse_pattern( pattern ).unwrap(), &path(p) )
+		matches( &parse_pattern(pattern).unwrap(), &path(p) )
 	}
 
 
@@ -1420,20 +1420,20 @@ mod tests
 	//
 	fn patterns()
 	{
-		assert!( m( "uploads", "uploads" )         );
-		assert!( !m( "uploads", "uploads/a" )      );
-		assert!( m( "uploads/*", "uploads/a" )     );
-		assert!( !m( "uploads/*", "uploads/a/b" )  );
-		assert!( m( "uploads/**", "uploads/a/b"  ) );
-		assert!( m( "uploads/**", "uploads"      ) );
-		assert!( m( "**/*.sh"   , "run.sh"       ) );
-		assert!( m( "**/*.sh"   , "bin/x/run.sh" ) );
-		assert!( !m( "**/*.sh", "bin/run.shx" )    );
-		assert!( m( "a/**/c", "a/c"     )          );
-		assert!( m( "a/**/c", "a/b/b/c" )          );
-		assert!( m( "?.php" , "a.php"   )          );
-		assert!( !m( "?.php", "ab.php" )           );
-		assert!( !m( "*"    , "a/b"    )           );
+		assert!(  m("uploads"   , "uploads"     ) );
+		assert!( !m("uploads"   , "uploads/a"   ) );
+		assert!(  m("uploads/*" , "uploads/a"   ) );
+		assert!( !m("uploads/*" , "uploads/a/b" ) );
+		assert!(  m("uploads/**", "uploads/a/b" ) );
+		assert!(  m("uploads/**", "uploads"     ) );
+		assert!(  m("**/*.sh"   , "run.sh"      ) );
+		assert!(  m("**/*.sh"   , "bin/x/run.sh") );
+		assert!( !m("**/*.sh"   , "bin/run.shx" ) );
+		assert!(  m("a/**/c"    , "a/c"         ) );
+		assert!(  m("a/**/c"    , "a/b/b/c"     ) );
+		assert!(  m("?.php"     , "a.php"       ) );
+		assert!( !m("?.php"     , "ab.php"      ) );
+		assert!( !m("*"         , "a/b"         ) );
 	}
 
 
@@ -1454,14 +1454,14 @@ mod tests
 	//
 	fn modes()
 	{
-		assert_eq!( dir_mode( 0o640  ), 0o2750 );
-		assert_eq!( dir_mode( 0o2770 ), 0o2770 );
-		assert_eq!( dir_mode( 0o600  ), 0o2700 );
-		assert_eq!( dir_mode( 0o1775 ), 0o3775 );
+		assert_eq!( dir_mode(0o640 ), 0o2750 );
+		assert_eq!( dir_mode(0o2770), 0o2770 );
+		assert_eq!( dir_mode(0o600 ), 0o2700 );
+		assert_eq!( dir_mode(0o1775), 0o3775 );
 
-		assert_eq!( parse_mode( "0640" ).unwrap(), 0o640  );
-		assert_eq!( parse_mode( "2770" ).unwrap(), 0o2770 );
-		assert_eq!( parse_mode( "755"  ).unwrap(), 0o755  );
+		assert_eq!( parse_mode("0640").unwrap(), 0o640  );
+		assert_eq!( parse_mode("2770").unwrap(), 0o2770 );
+		assert_eq!( parse_mode("755" ).unwrap(), 0o755  );
 
 		for bad in ["4755", "0666", "0777", "64", "0o640", "0648", "06400", ""]
 		{
@@ -1478,7 +1478,7 @@ mod tests
 		let rules = Rules::parse( "permissions:\n  uploads: \"2770\"\n  \"**/*.sh\": \"0750\"\n" ).unwrap();
 
 		assert_eq!( rules.rules.len(), 2 );
-		assert!( rules.rules[0].literal );
+		assert!(  rules.rules[0].literal );
 		assert!( !rules.rules[1].literal );
 
 
@@ -1489,13 +1489,13 @@ mod tests
 			"uploads: 2770 # a comment: here",
 		]
 		{
-			assert!( Rules::parse( &format!( "permissions:\n  {unquoted}\n" ) ).is_ok(), "{unquoted}" );
+			assert!( Rules::parse(&format!("permissions:\n  {unquoted}\n")).is_ok(), "{unquoted}" );
 		}
 
 
 		for misread in ["a: 0o640", "a: 0x1a0", "a: 0b111", "a: 6.4e2", "{ a: 640 }"]
 		{
-			assert!( Rules::parse( &format!( "permissions:\n  {misread}\n" ) ).is_err(), "{misread}" );
+			assert!( Rules::parse(&format!("permissions:\n  {misread}\n")).is_err(), "{misread}" );
 		}
 
 
@@ -1505,7 +1505,7 @@ mod tests
 			Rules::parse( "permissions:\n  a: \"2770\"\n" ).unwrap() ,
 		);
 
-		assert!( Rules::parse( "permission:\n  uploads: \"2770\"\n" ).is_err(), "unknown key" );
+		assert!( Rules::parse("permission:\n  uploads: \"2770\"\n").is_err(), "unknown key" );
 	}
 
 
@@ -1516,17 +1516,17 @@ mod tests
 	{
 		let owner_of = |value: &str|
 		{
-			let rules = Rules::parse( &format!( "permissions:\n  a: {value}\n" ) )?;
+			let rules = Rules::parse( &format!("permissions:\n  a: {value}\n") )?;
 			anyhow::Ok( ( rules.rules[0].mode, rules.rules[0].owner.clone(), rules.rules[0].group.clone() ) )
 		};
 
 		let s = |n: &str| Some( n.to_string() );
 
-		assert_eq!( owner_of( "0640 root:shadow"     ).unwrap(), ( 0o640 , s("root")     , s( "shadow"   ) ) );
-		assert_eq!( owner_of( "0640 :ssl-cert"       ).unwrap(), ( 0o640 , None          , s( "ssl-cert" ) ) );
-		assert_eq!( owner_of( "0600 postfix"         ).unwrap(), ( 0o600 , s( "postfix" ), None            ) );
-		assert_eq!( owner_of( "\"0640 root:shadow\"" ).unwrap(), ( 0o640 , s( "root"    ), s("shadow")     ) );
-		assert_eq!( owner_of( "2770"                 ).unwrap(), ( 0o2770, None          , None            ) );
+		assert_eq!( owner_of("0640 root:shadow"    ).unwrap(), ( 0o640 , s("root")   , s("shadow"  ) ) );
+		assert_eq!( owner_of("0640 :ssl-cert"      ).unwrap(), ( 0o640 , None        , s("ssl-cert") ) );
+		assert_eq!( owner_of("0600 postfix"        ).unwrap(), ( 0o600 , s("postfix"), None          ) );
+		assert_eq!( owner_of("\"0640 root:shadow\"").unwrap(), ( 0o640 , s("root"   ), s("shadow")   ) );
+		assert_eq!( owner_of("2770"                ).unwrap(), ( 0o2770, None        , None          ) );
 
 
 		for bad in [
@@ -1541,7 +1541,7 @@ mod tests
 		}
 
 
-		assert_eq!( Rules::parse( ""   ).unwrap(), Rules::default() );
-		assert_eq!( Rules::parse( "{}" ).unwrap(), Rules::default() );
+		assert_eq!( Rules::parse(""  ).unwrap(), Rules::default() );
+		assert_eq!( Rules::parse("{}").unwrap(), Rules::default() );
 	}
 }

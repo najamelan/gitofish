@@ -61,8 +61,8 @@ pub(crate) fn list( repo: &Repository ) -> Result< Vec<Sub> >
 		let name = sm.name().map_err( |_| anyhow!( "a submodule name is not UTF-8" ) )?.to_string();
 		let path = sm.path().to_path_buf();
 
-		check_relative(  Path::new( &name ), "submodule name" )?;
-		check_relative( &path              , "submodule path" )?;
+		check_relative(  Path::new(&name), "submodule name" )?;
+		check_relative( &path            , "submodule path" )?;
 
 		subs.push( Sub { name, path } );
 	}
@@ -98,7 +98,7 @@ fn git_dir( parent: &Repository, sub: &Sub ) -> PathBuf
 
 fn work_dir( parent: &Repository, sub: &Sub ) -> Result<PathBuf>
 {
-	Ok( parent.workdir().ok_or_else( || anyhow!( "the parent repo has no work tree" ) )?.join( &sub.path ) )
+	Ok( parent.workdir().ok_or_else(|| anyhow!( "the parent repo has no work tree" ))?.join(&sub.path) )
 }
 
 
@@ -135,7 +135,7 @@ fn open( parent: &Repository, sub: &Sub ) -> Result< Option<Repository> >
 	}
 
 
-	Ok( Some(repo) )
+	Ok(Some( repo ))
 }
 
 
@@ -289,7 +289,7 @@ fn resolved_url( parent: &Repository, sub: &Sub, label: &str ) -> Result<(String
 	//
 	sm.init( true )?;
 
-	let url = parent.config()?.get_string( &format!( "submodule.{}.url", sub.name ) )?;
+	let url = parent.config()?.get_string( &format!("submodule.{}.url", sub.name) )?;
 
 	match url.strip_prefix( &transport::url("") )
 	{
@@ -328,8 +328,8 @@ fn create( parent: &Repository, sub: &Sub, url: &str, branch: &str, label: &str 
 	//
 	let mut config = repo.config()?;
 
-	config.set_str( &format!( "branch.{branch}.remote" ), REMOTE )?;
-	config.set_str( &format!( "branch.{branch}.merge" ), &format!( "refs/heads/{branch}" ) )?;
+	config.set_str( &format!("branch.{branch}.remote"),  REMOTE                         )?;
+	config.set_str( &format!("branch.{branch}.merge" ), &format!("refs/heads/{branch}") )?;
 
 	Ok( repo )
 }
@@ -353,7 +353,7 @@ fn remove( parent: &Node, place: &str, claims: &Path, sub: &Sub ) -> Result<()>
 		{
 			Err(e) if e.kind() != io::ErrorKind::NotFound =>
 			{
-				return Err(e).context( format!( "removing {}", dir.display() ) );
+				return Err(e).context( format!("removing {}", dir.display()) );
 			}
 
 			_ => {}
@@ -370,7 +370,7 @@ fn remove( parent: &Node, place: &str, claims: &Path, sub: &Sub ) -> Result<()>
 
 		parent.repo.config()?.get_string( &key ).ok().as_deref().and_then( |u| u.strip_prefix( &transport::url("") ) )
 	{
-		claim::release( claims, repo, &format!( "{place}/{}", sub.name ) )?;
+		claim::release( claims, repo, &format!("{place}/{}", sub.name) )?;
 	}
 
 
@@ -410,7 +410,7 @@ pub fn remove_gitfiles( nodes: &[Node] ) -> Result<()>
 
 			Ok(_) => bail!( "{}: {} is not a gitfile", node.label, gitfile.display() ),
 			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-			Err(e) => return Err(e).context( format!( "reading {}", gitfile.display() ) )
+			Err(e) => return Err(e).context( format!("reading {}", gitfile.display()) )
 		}
 	}
 

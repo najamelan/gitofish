@@ -47,8 +47,8 @@ fn served() -> &'static Path
 
 		remove_stale( &parent );
 
-		let dir     = parent.join( format!( "gitofish-test-{}", std::process::id() ) );
-		let wrapper = dir.join( "remote" );
+		let dir     = parent.join( format!("gitofish-test-{}", std::process::id()) );
+		let wrapper = dir   .join( "remote"                                        );
 
 		fs::create_dir_all( &dir ).expect( "served dir" );
 		fs::write( &wrapper, WRAPPER ).expect( "wrapper" );
@@ -88,7 +88,7 @@ fn remove_stale( parent: &Path )
 		};
 
 
-		if !Path::new( &format!( "/proc/{pid}" ) ).exists()
+		if !Path::new( &format!("/proc/{pid}") ).exists()
 		{
 			let _ = fs::remove_dir_all( entry.path() );
 		}
@@ -147,13 +147,13 @@ impl Served
 	{
 		static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-		let name = format!( "{base}-{}", COUNT.fetch_add( 1, Ordering::Relaxed ) );
-		let repo = Repository::init_bare( dir.join( format!( "{name}.git" ) ) ).expect( "init bare" );
+		let name = format!( "{base}-{}", COUNT.fetch_add(1, Ordering::Relaxed) );
+		let repo = Repository::init_bare( dir.join(format!("{name}.git")) ).expect( "init bare" );
 
 		repo.set_head( "refs/heads/deploy" ).expect( "HEAD → deploy" );
 		repo.config().expect( "config" ).set_bool( "uploadpack.allowAnySHA1InWant", true ).expect( "allowAnySHA1InWant" );
 
-		std::os::unix::fs::symlink( repo.path(), served().join( format!( "{name}.git" ) ) ).expect( "serve bare" );
+		std::os::unix::fs::symlink( repo.path(), served().join(format!("{name}.git")) ).expect( "serve bare" );
 
 		Self { name, repo }
 	}
@@ -190,7 +190,7 @@ impl Drop for Served
 {
 	fn drop( &mut self )
 	{
-		let _ = fs::remove_file( served().join( format!( "{}.git", self.name ) ) );
+		let _ = fs::remove_file( served().join(format!("{}.git", self.name)) );
 	}
 }
 
@@ -230,7 +230,7 @@ pub fn commit_in( repo: &Repository, parents: &[Oid], files: &[(&str, &str)], su
 		else { 0o100644 };
 
 
-		index.add( &entry( path, mode, blob, contents.len() ) ).expect( "add file" );
+		index.add( &entry(path, mode, blob, contents.len()) ).expect( "add file" );
 	}
 
 
@@ -238,11 +238,11 @@ pub fn commit_in( repo: &Repository, parents: &[Oid], files: &[(&str, &str)], su
 	//
 	for (path, commit) in submodules
 	{
-		index.add( &entry( path, 0o160000, *commit, 0 ) ).expect( "add gitlink" );
+		index.add( &entry(path, 0o160000, *commit, 0) ).expect( "add gitlink" );
 	}
 
 
-	let tree      = repo.find_tree( index.write_tree_to( repo ).expect("tree") ).expect( "find tree" );
+	let tree      = repo.find_tree( index.write_tree_to(repo).expect("tree") ).expect( "find tree" );
 	let signature = Signature::now( "dev", "dev@test" ).expect( "signature" );
 
 	let parents = parents.iter().map( |p| repo.find_commit( *p ).expect( "parent" ) ).collect::<Vec<_>>();
@@ -305,16 +305,16 @@ impl Fixture
 
 		let target = Target
 		{
-			tree          : dir.path().join( "tree" )                       ,
-			git_dir       : dir.path().join( format!( "git/{name}.git" ) )  ,
-			branch        : "deploy".into()                                 ,
-			runtime_group : Some( own_group() )                             ,
-			remove_dot_git: false                                           ,
-			remote_url    : transport::url( &name )                         ,
-			lock          : dir.path().join( format!( "git/{name}.lock" ) ) ,
-			claims        : dir.path().join( "git/claims" )                 ,
-			owner         : libgitofish::permissions::TreeOwner::Content    ,
-			name                                                            ,
+			tree          : dir.path().join( "tree" )                     ,
+			git_dir       : dir.path().join( format!("git/{name}.git") )  ,
+			branch        : "deploy".into()                               ,
+			runtime_group : Some( own_group() )                           ,
+			remove_dot_git: false                                         ,
+			remote_url    : transport::url( &name )                       ,
+			lock          : dir.path().join( format!("git/{name}.lock") ) ,
+			claims        : dir.path().join( "git/claims" )               ,
+			owner         : libgitofish::permissions::TreeOwner::Content  ,
+			name                                                          ,
 		};
 
 		Self { served, bare, target, dir }

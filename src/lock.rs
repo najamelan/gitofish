@@ -98,11 +98,11 @@ impl Holder
 //
 fn start_time( pid: u32 ) -> Result< Option<u64> >
 {
-	let stat = match fs::read_to_string( format!( "/proc/{pid}/stat" ) )
+	let stat = match fs::read_to_string( format!("/proc/{pid}/stat") )
 	{
-		Ok( stat ) => stat                                                       ,
-		Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok( None )       ,
-		Err(e) => return Err(e).context( format!( "reading /proc/{pid}/stat" ) ) ,
+		Ok( stat ) => stat                                                     ,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok( None )     ,
+		Err(e) => return Err(e).context( format!("reading /proc/{pid}/stat") ) ,
 	};
 
 	let after_name = stat.rsplit_once(')').map( |(_, rest)| rest ).unwrap_or_default();
@@ -118,7 +118,7 @@ fn start_time( pid: u32 ) -> Result< Option<u64> >
 		.ok_or_else( || anyhow!( "unexpected contents of /proc/{pid}/stat" ) )?;
 
 
-	Ok( Some(start) )
+	Ok(Some( start ))
 }
 
 
@@ -141,12 +141,12 @@ impl LockFile
 	{
 		let file = fs::OpenOptions::new()
 
-			.read    ( true  )
-			.write   ( true  )
-			.create  ( true  )
-			.truncate( false )
-			.mode    ( 0o600 )
-			.open    ( path  )
+			.read        ( true  )
+			.write       ( true  )
+			.create      ( true  )
+			.truncate    ( false )
+			.mode        ( 0o600 )
+			.open        ( path  )
 			.with_context( || format!( "opening the lock file {}", path.display() ) )?;
 
 
@@ -171,7 +171,7 @@ impl LockFile
 		self.file.rewind()?;
 		self.file.read_to_string( &mut text )?;
 
-		Ok( Holder::parse( &text ) )
+		Ok( Holder::parse(&text) )
 	}
 
 

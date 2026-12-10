@@ -51,9 +51,9 @@ pub fn check( repo: &Repository, label: &str, worktree: Option<&Path> ) -> Resul
 
 		let text = match fs::read_to_string( &path )
 		{
-			Ok( text ) => text                                                         ,
-			Err(e) if e.kind() == io::ErrorKind::NotFound => continue                  ,
-			Err(e) => return Err(e).context( format!( "reading {}", path.display() ) ) ,
+			Ok( text ) => text                                                       ,
+			Err(e) if e.kind() == io::ErrorKind::NotFound => continue                ,
+			Err(e) => return Err(e).context( format!("reading {}", path.display()) ) ,
 		};
 
 		if text.lines().any( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
@@ -121,7 +121,7 @@ pub fn clear_index_bits( index: &mut Index ) -> Result<()>
 
 	for mut entry in marked
 	{
-		warn!( "clearing assume-unchanged/skip-worktree of {}", String::from_utf8_lossy( &entry.path ) );
+		warn!( "clearing assume-unchanged/skip-worktree of {}", String::from_utf8_lossy(&entry.path) );
 
 		entry.flags &= !ASSUME_UNCHANGED;
 		entry.flags_extended &= !SKIP_WORKTREE;

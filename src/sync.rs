@@ -236,7 +236,7 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity, me
 		.map( String::from );
 
 
-	if head.as_deref() != Some( format!( "refs/heads/{branch}" ).as_str() )
+	if head.as_deref() != Some( format!("refs/heads/{branch}").as_str() )
 	{
 		bail!( "{} is not on branch '{branch}'", node.label );
 	}
@@ -255,7 +255,7 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity, me
 	hardening::check_not_emptied( repo, &index, &node.label )?;
 
 	let gitlinks = submodule::moved_gitlinks( repo, &index )?;
-	let statuses = repo.statuses( Some( &mut options ) )?;
+	let statuses = repo.statuses( Some(&mut options) )?;
 
 
 	// A git repo made in the tree (spec §6.1 E6): `git add` would record only a gitlink, and its files
@@ -334,7 +334,7 @@ pub(crate) fn commit_changes( node: &Node, branch: &str, identity: &Identity, me
 
 	warn!( "{}: committed {id}: {message}", node.label );
 
-	Ok( Some(id) )
+	Ok(Some(id))
 }
 
 
@@ -476,7 +476,7 @@ fn push( node: &Node, refspec: &str ) -> Result<()>
 	{
 		if let Some( status ) = status
 		{
-			*rejected.borrow_mut() = Some( format!( "{name}: {status}" ) );
+			*rejected.borrow_mut() = Some( format!("{name}: {status}") );
 		}
 
 
@@ -493,8 +493,8 @@ fn push( node: &Node, refspec: &str ) -> Result<()>
 		node
 
 			.repo
-			.find_remote(  REMOTE                          )?
-			.push       ( &[refspec], Some( &mut options ) )
+			.find_remote( REMOTE )?
+			.push( &[refspec], Some(&mut options) )
 			.with_context( || format!( "pushing {refspec} for {}", node.label ) )?;
 	}
 

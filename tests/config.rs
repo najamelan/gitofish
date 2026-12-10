@@ -16,7 +16,7 @@ fn load( extra: &str ) -> anyhow::Result<ServerConfig>
 	let dir  = tempfile::tempdir().expect( "temp dir" );
 	let path = dir.path().join( "gitofish.yml" );
 
-	fs::write( &path, format!( "{BASE}{extra}" ) ).expect( "write" );
+	fs::write( &path, format!("{BASE}{extra}") ).expect( "write" );
 
 	ServerConfig::load( &path )
 }
@@ -43,13 +43,13 @@ fn args( branch: &str ) -> RepoArgs
 //
 fn default_branch()
 {
-	let plain = load( ""               ).expect( "load" ) ;
-	let live  = load( "branch: live\n" ).expect( "load" ) ;
+	let plain = load( ""               ).expect( "load" );
+	let live  = load( "branch: live\n" ).expect( "load" );
 
 	assert_eq!( plain.branch, "deploy" );
-	assert_eq!( Target::from_args( &args( ""      ), &plain ).expect( "target" ).branch, "deploy" );
-	assert_eq!( Target::from_args( &args( ""      ), &live  ).expect( "target" ).branch, "live"   );
-	assert_eq!( Target::from_args( &args( "stage" ), &live  ).expect( "target" ).branch, "stage"  );
+	assert_eq!( Target::from_args(&args(""     ), &plain).expect("target").branch, "deploy" );
+	assert_eq!( Target::from_args(&args(""     ), &live ).expect("target").branch, "live"   );
+	assert_eq!( Target::from_args(&args("stage"), &live ).expect("target").branch, "stage"  );
 }
 
 
@@ -59,5 +59,5 @@ fn default_branch()
 //
 fn unknown_key()
 {
-	assert!( load( "brnach: live\n" ).is_err() );
+	assert!( load("brnach: live\n").is_err() );
 }

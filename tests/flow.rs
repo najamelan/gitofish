@@ -41,7 +41,7 @@ fn sync_without_tree()
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
 	assert_eq!( outcome.committed(), None );
-	assert_eq!( outcome.relation(), None );
+	assert_eq!( outcome.relation() , None );
 	assert!( !f.target.tree.exists() );
 }
 
@@ -56,24 +56,24 @@ fn first_push_creates_the_tree()
 	let f  = Fixture::new();
 	let c1 = first_push( &f, &[("index.html", "v1"), ("lib/a.php", "a")] );
 
-	assert_eq!( f.read( "index.html" ).as_deref(), Some( "v1" ) );
-	assert_eq!( f.read( "lib/a.php"  ).as_deref(), Some( "a"  ) );
-	assert_eq!( f.tree_deploy()                  , c1           );
+	assert_eq!( f.read("index.html").as_deref(), Some("v1") );
+	assert_eq!( f.read("lib/a.php" ).as_deref(), Some("a" ) );
+	assert_eq!( f.tree_deploy()                , c1         );
 
 	// The git dir is kept apart; the tree only has a gitfile pointing to it (§91 X-13).
 	//
-	assert!( f.target.git_dir.join( "HEAD" ).is_file() );
-	assert!( !f.target.git_dir.join( ".git" ).exists() );
+	assert!(  f.target.git_dir.join("HEAD").is_file() );
+	assert!( !f.target.git_dir.join(".git").exists()  );
 
 	let gitfile = f.read( ".git" ).expect( "gitfile" );
-	assert_eq!( gitfile.trim_end().trim_end_matches('/'), format!( "gitdir: {}", f.target.git_dir.display() ) );
+	assert_eq!( gitfile.trim_end().trim_end_matches('/'), format!("gitdir: {}", f.target.git_dir.display()) );
 
 	// HEAD is on the deploy branch, whose upstream is the gitolite remote (§91 X-4).
 	//
 	let repo = f.target.open().expect( "open" );
 
-	assert_eq!( repo.head().expect( "HEAD" ).name().ok(), Some("refs/heads/deploy") );
-	assert_eq!( repo.config().expect( "config" ).get_string( "branch.deploy.remote" ).expect("upstream"), "gitolite" );
+	assert_eq!( repo.head().expect("HEAD").name().ok(), Some("refs/heads/deploy") );
+	assert_eq!( repo.config().expect("config").get_string("branch.deploy.remote").expect("upstream"), "gitolite" );
 
 	// The tree directory: setgid, group-readable, nothing for others (spec §5.4).
 	//
@@ -95,7 +95,7 @@ fn first_push_into_empty_dir()
 
 	first_push( &f, &[("index.html", "v1")] );
 
-	assert_eq!( f.read( "index.html" ).as_deref(), Some("v1") );
+	assert_eq!( f.read("index.html").as_deref(), Some("v1") );
 	assert_eq!( fs::metadata( &f.target.tree ).expect( "tree" ).permissions().mode() & 0o7777, 0o2770 );
 }
 
@@ -113,8 +113,8 @@ fn first_push_refuses_non_empty_dir()
 	let c1 = f.dev_commit( &[], &[("index.html", "v1")] );
 	let e  = deploy( &f.target, &identity(), Oid::ZERO_SHA1, c1 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("not empty"), "{e:#}" );
-	assert_eq!( f.read( "precious.txt" ).as_deref(), Some("mine") );
+	assert!( format!("{e:#}").contains("not empty"), "{e:#}" );
+	assert_eq!( f.read("precious.txt").as_deref(), Some("mine") );
 	assert!( !f.target.git_dir.exists() );
 }
 
@@ -130,9 +130,9 @@ fn sync_unchanged()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.committed(), None                    );
-	assert_eq!( outcome.relation() , Some( Relation::Equal ) );
-	assert_eq!( f.bare_deploy()    , Some( c1              ) );
+	assert_eq!( outcome.committed(), None                  );
+	assert_eq!( outcome.relation() , Some(Relation::Equal) );
+	assert_eq!( f.bare_deploy()    , Some(c1             ) );
 }
 
 
@@ -153,21 +153,21 @@ fn sync_commits_and_pushes_server_changes()
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 	let commit  = outcome.committed().expect( "a server commit" );
 
-	assert_eq!( outcome.relation(), Some( Relation::Ahead ) );
-	assert_eq!( f.bare_deploy()   , Some( commit          ) );
-	assert_eq!( f.tree_deploy()   , commit                  );
+	assert_eq!( outcome.relation(), Some(Relation::Ahead) );
+	assert_eq!( f.bare_deploy()   , Some(commit         ) );
+	assert_eq!( f.tree_deploy()   , commit                );
 
 	let repo = f.target.open().expect( "open" );
 	let c    = repo.find_commit( commit ).expect( "commit" );
 
-	assert_eq!( c.message().ok()               , Some( MESSAGE   ) );
-	assert_eq!( c.author().name().ok()         , Some( "content" ) );
-	assert_eq!( c.parent_id(0).expect("parent"), c1                );
+	assert_eq!( c.message().ok()               , Some(MESSAGE  ) );
+	assert_eq!( c.author().name().ok()         , Some("content") );
+	assert_eq!( c.parent_id(0).expect("parent"), c1              );
 
 	assert_eq!
 	(
-		f.files_of( &repo, commit )                                                       ,
-		owned( &[("dir/evil.php", "evil"), ("index.html", "hacked"), ("keep.txt", "k")] ) ,
+		f.files_of(&repo, commit)                                                       ,
+		owned(&[("dir/evil.php", "evil"), ("index.html", "hacked"), ("keep.txt", "k")]) ,
 	);
 
 	// Synced: a second SYNC finds nothing.
@@ -213,10 +213,10 @@ fn deploy_fast_forward()
 	deploy( &f.target, &identity(), c1, c2 ).expect( "deploy" );
 	f.move_bare(c2);
 
-	assert_eq!( f.read( "index.html"   ).as_deref(), Some( "v2" ) );
-	assert_eq!( f.read( "new/file.txt" ).as_deref(), Some( "n"  ) );
-	assert_eq!( f.read("old.txt")                  , None         );
-	assert_eq!( f.tree_deploy()                    , c2           );
+	assert_eq!( f.read("index.html"  ).as_deref(), Some("v2") );
+	assert_eq!( f.read("new/file.txt").as_deref(), Some("n" ) );
+	assert_eq!( f.read("old.txt")                , None       );
+	assert_eq!( f.tree_deploy()                  , c2         );
 
 	let outcome = sync( &f.target, &identity() ).expect( "post-git sync" );
 
@@ -243,15 +243,15 @@ fn deploy_refuses_late_server_changes()
 
 	let e = deploy( &f.target, &identity(), c1, c2 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("changed on the server"), "{e:#}" );
-	assert_eq!( f.read( "index.html" ).as_deref(), Some("late change") );
+	assert!( format!("{e:#}").contains("changed on the server"), "{e:#}" );
+	assert_eq!( f.read("index.html").as_deref(), Some("late change") );
 
 	// The push failed: the bare repo stays at c1. POST_GIT pushes the server commit.
 	//
 	let outcome = sync( &f.target, &identity() ).expect( "post-git sync" );
 
 	assert_eq!( outcome.relation(), Some(Relation::Ahead) );
-	assert_eq!( f.bare_deploy(), Some( f.tree_deploy() ) );
+	assert_eq!( f.bare_deploy(), Some(f.tree_deploy()) );
 	assert_ne!( f.tree_deploy(), c1 );
 }
 
@@ -282,8 +282,8 @@ fn failed_deploy_restores_old()
 
 	let e = result.expect_err( "the deploy must fail" );
 
-	assert!( format!( "{e:#}" ).contains("restored"), "{e:#}" );
-	assert_eq!( f.read( "a.txt" ).as_deref(), Some("1") );
+	assert!( format!("{e:#}").contains("restored"), "{e:#}" );
+	assert_eq!( f.read("a.txt").as_deref(), Some("1") );
 	assert_eq!( f.read("locked/new"), None );
 	assert_eq!( f.tree_deploy(), c1 );
 
@@ -309,8 +309,8 @@ fn deploy_refuses_tree_not_at_old()
 
 	let e = deploy( &f.target, &identity(), c2, c3 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("not at"), "{e:#}" );
-	assert_eq!( f.read( "index.html" ).as_deref(), Some("v1") );
+	assert!( format!("{e:#}").contains("not at"), "{e:#}" );
+	assert_eq!( f.read("index.html").as_deref(), Some("v1") );
 }
 
 
@@ -328,9 +328,9 @@ fn sync_behind_pushes_nothing()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.relation(), Some( Relation::Behind ) );
-	assert_eq!( f.bare_deploy()   , Some( c2               ) );
-	assert_eq!( f.tree_deploy()   , c1                       );
+	assert_eq!( outcome.relation(), Some(Relation::Behind) );
+	assert_eq!( f.bare_deploy()   , Some(c2              ) );
+	assert_eq!( f.tree_deploy()   , c1                     );
 }
 
 
@@ -350,9 +350,9 @@ fn sync_diverged_force_pushes()
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert_eq!( outcome.relation()               , Some( Relation::Diverged ) );
-	assert_eq!( f.bare_deploy()                  , Some( f.tree_deploy()    ) );
-	assert_eq!( f.read( "index.html" ).as_deref(), Some( "server change"    ) );
+	assert_eq!( outcome.relation()             , Some(Relation::Diverged) );
+	assert_eq!( f.bare_deploy()                , Some(f.tree_deploy()   ) );
+	assert_eq!( f.read("index.html").as_deref(), Some("server change"   ) );
 }
 
 
@@ -370,7 +370,7 @@ fn sync_refuses_tree_off_branch()
 
 	let e = sync( &f.target, &identity() ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("not on branch"), "{e:#}" );
+	assert!( format!("{e:#}").contains("not on branch"), "{e:#}" );
 }
 
 
@@ -394,7 +394,7 @@ fn no_config_outside_the_repo()
 
 		assert!
 		(
-			matches!( entry.level(), git2::ConfigLevel::Local | git2::ConfigLevel::Worktree | git2::ConfigLevel::App ),
+			matches!(entry.level(), git2::ConfigLevel::Local | git2::ConfigLevel::Worktree | git2::ConfigLevel::App),
 			"{:?} from {:?}" ,
 			entry.name()     ,
 			entry.level()    ,
@@ -423,7 +423,7 @@ fn sync_locked_commits_with_its_message()
 	assert_eq!( c.message().ok()               , Some("gitofish installer: v2") );
 	assert_eq!( c.parent_id(0).expect("parent"), c1                             );
 	assert_eq!( f.bare_deploy()                , Some(commit)                   );
-	assert_eq!( fs::read_to_string( &f.target.lock ).expect("lock"), "" );
+	assert_eq!( fs::read_to_string(&f.target.lock).expect("lock"), "" );
 }
 
 

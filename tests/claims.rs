@@ -20,16 +20,16 @@ fn tree_of( f: &Fixture, served: &Served ) -> Target
 
 	Target
 	{
-		tree          : f.dir.path().join( format!( "tree-{name}" ) )     ,
-		git_dir       : f.dir.path().join( format!( "git/{name}.git" ) )  ,
-		branch        : "deploy".into()                                   ,
-		runtime_group : Some( own_group() )                               ,
-		remove_dot_git: false                                             ,
-		remote_url    : transport::url( &name )                           ,
-		lock          : f.dir.path().join( format!( "git/{name}.lock" ) ) ,
-		claims        : f.target.claims.clone()                           ,
-		owner         : libgitofish::permissions::TreeOwner::Content      ,
-		name                                                              ,
+		tree          : f.dir.path().join( format!("tree-{name}") )     ,
+		git_dir       : f.dir.path().join( format!("git/{name}.git") )  ,
+		branch        : "deploy".into()                                 ,
+		runtime_group : Some( own_group() )                             ,
+		remove_dot_git: false                                           ,
+		remote_url    : transport::url( &name )                         ,
+		lock          : f.dir.path().join( format!("git/{name}.lock") ) ,
+		claims        : f.target.claims.clone()                         ,
+		owner         : libgitofish::permissions::TreeOwner::Content    ,
+		name                                                            ,
 	}
 }
 
@@ -54,8 +54,8 @@ fn deploy_claims()
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
 
-	assert_eq!( claim_of( &f, &f.target.name ).as_deref(), Some( f.target.name.as_str()             ) );
-	assert_eq!( claim_of( &f, &css.name )                , Some( format!( "{}/css", f.target.name ) ) );
+	assert_eq!( claim_of(&f, &f.target.name).as_deref(), Some(f.target.name.as_str()          ) );
+	assert_eq!( claim_of(&f, &css.name)                , Some(format!("{}/css", f.target.name)) );
 }
 
 
@@ -72,7 +72,7 @@ fn same_repo_twice_in_a_tree()
 	let w1      = f.dev_commit_with( &[], &[(".gitmodules", &modules)], &[("a", c1), ("b", c1)] );
 	let e       = deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("checked out in one place only"), "{e:#}" );
+	assert!( format!("{e:#}").contains("checked out in one place only"), "{e:#}" );
 }
 
 
@@ -96,14 +96,14 @@ fn submodule_repo_deployed_on_its_own()
 	let own = tree_of( &f, &css );
 	let e   = deploy( &own, &identity(), Oid::ZERO_SHA1, c1 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains( &format!( "checked out at '{}/css'", f.target.name ) ), "{e:#}" );
+	assert!( format!("{e:#}").contains(&format!("checked out at '{}/css'", f.target.name)), "{e:#}" );
 	assert!( !own.tree.exists(), "nothing created" );
 
 	let w2 = f.dev_commit_with( &[w1], &[("index.html", "no more css")], &[] );
 
 	deploy( &f.target, &identity(), w1, w2 ).expect( "remove the submodule" );
 
-	assert_eq!( claim_of( &f, &css.name ), None );
+	assert_eq!( claim_of(&f, &css.name), None );
 
 	deploy( &own, &identity(), Oid::ZERO_SHA1, c1 ).expect( "now css is free" );
 }
@@ -120,12 +120,12 @@ fn deployed_repo_as_submodule()
 	let css = f.add_repo( "css" );
 	let c1  = css.commit( &[], &[("style.css", "1")], &[] );
 
-	deploy( &tree_of( &f, &css ), &identity(), Oid::ZERO_SHA1, c1 ).expect( "deploy css" );
+	deploy( &tree_of(&f, &css), &identity(), Oid::ZERO_SHA1, c1 ).expect( "deploy css" );
 
 	let w1 = f.dev_commit_with( &[], &[( ".gitmodules", &gitmodules( &[("css", &css.name)] ) )], &[("css", c1)] );
 	let e  = deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err( "must refuse" );
 
-	assert!( format!( "{e:#}" ).contains("checked out in one place only"), "{e:#}" );
+	assert!( format!("{e:#}").contains("checked out in one place only"), "{e:#}" );
 }
 
 
@@ -150,10 +150,10 @@ fn moved_submodule()
 	deploy( &f.target, &identity(), w1, w2 ).expect( "move" );
 	f.move_bare(w2);
 
-	assert_eq!( f.read( "assets/css/style.css" ).as_deref(), Some( "1"                                ) );
-	assert_eq!( claim_of( &f, &css.name )                  , Some( format!( "{}/css", f.target.name ) ) );
+	assert_eq!( f.read("assets/css/style.css").as_deref(), Some("1"                             ) );
+	assert_eq!( claim_of(&f, &css.name)                  , Some(format!("{}/css", f.target.name)) );
 
 	let outcome = sync( &f.target, &identity() ).expect( "sync" );
 
-	assert!( outcome.repos.iter().all( |r| r.committed.is_none() ), "{outcome:?}" );
+	assert!( outcome.repos.iter().all(|r| r.committed.is_none()), "{outcome:?}" );
 }

@@ -44,7 +44,7 @@ pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, hos
 		let subject = format!( "gitofish: the check of {} on {host} failed", target.name );
 
 
-		if let Err(e) = send( target, notify, host, &subject, &format!( "{error:#}\n" ), &[] )
+		if let Err(e) = send( target, notify, host, &subject, &format!("{error:#}\n"), &[] )
 		{
 			tracing::error!( "{}: watch: notifying the failure: {e:#}", target.name );
 		}
@@ -100,12 +100,12 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 
 				send
 				(
-					target                        ,
-					notify                        ,
-					host                          ,
-					&subject                      ,
-					&describe( &repo, &commits )? ,
-					&commits                      ,
+					target                      ,
+					notify                      ,
+					host                        ,
+					&subject                    ,
+					&describe(&repo, &commits)? ,
+					&commits                    ,
 				)?;
 			}
 
@@ -140,16 +140,16 @@ fn notified( target: &Target ) -> Result< Option<Oid> >
 	{
 		Ok( text ) =>
 		{
-			Ok( Some
+			Ok(Some
 			(
-				Oid::from_str( text.trim() )
-					.with_context( || format!( "{}: not a commit id", notified_file( target ).display() ) )?
+				Oid::from_str(text.trim())
+					.with_context(|| format!( "{}: not a commit id", notified_file(target).display() ))?
 			))
 		}
 
 		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok( None ),
 
-		Err(e) => Err(e).with_context( || format!( "reading {}", notified_file( target ).display() ) )
+		Err(e) => Err(e).with_context( || format!( "reading {}", notified_file(target).display() ) )
 	}
 }
 
@@ -157,9 +157,9 @@ fn notified( target: &Target ) -> Result< Option<Oid> >
 
 fn remember( target: &Target, head: Oid ) -> Result<()>
 {
-	fs::write( notified_file(target), format!( "{head}\n" ) )
+	fs::write( notified_file(target), format!("{head}\n") )
 
-		.with_context( || format!( "writing {}", notified_file( target ).display() ) )
+		.with_context( || format!( "writing {}", notified_file(target).display() ) )
 }
 
 
@@ -230,7 +230,10 @@ fn security_commits( repo: &Repository, seen: Oid, head: Oid ) -> Result< Vec<Oi
 	{
 		let oid = oid?;
 
-		if repo.find_commit(oid)?.message().is_ok_and( |m| m.starts_with( sync::MESSAGE ) ) { found.push(oid); }
+		if repo.find_commit(oid)?.message().is_ok_and( |m| m.starts_with( sync::MESSAGE ) )
+		{
+			found.push(oid);
+		}
 	}
 
 
@@ -250,10 +253,10 @@ pub fn describe( repo: &Repository, commits: &[Oid] ) -> Result<String>
 	{
 		let commit = repo.find_commit( *oid )?;
 		let parent = commit.parents().next().map( |p| p.tree() ).transpose()?;
-		let diff   = repo.diff_tree_to_tree( parent.as_ref(), Some( &commit.tree()? ), None )?;
+		let diff   = repo.diff_tree_to_tree( parent.as_ref(), Some(&commit.tree()?), None )?;
 		let count  = diff.deltas().len();
 
-		text.push_str( &format!( "commit {oid}\n" ) );
+		text.push_str( &format!("commit {oid}\n") );
 
 
 		for delta in diff.deltas().take( MAX_FILES )
@@ -267,13 +270,13 @@ pub fn describe( repo: &Repository, commits: &[Oid] ) -> Result<String>
 
 			let path = delta.new_file().path().or_else( || delta.old_file().path() ).unwrap_or( Path::new("?") );
 
-			text.push_str( &format!( "  {status} {}\n", path.display() ) );
+			text.push_str( &format!("  {status} {}\n", path.display()) );
 		}
 
 
 		if count > MAX_FILES
 		{
-			text.push_str( &format!( "  … and {} more\n", count - MAX_FILES ) );
+			text.push_str( &format!("  … and {} more\n", count - MAX_FILES) );
 		}
 	}
 
@@ -309,7 +312,7 @@ fn send( target: &Target, notify: Option<&Notify>, host: &str, subject: &str, te
 
 	else
 	{
-		bail!( "notify: no program '{}' (looked for on {})", args.first().map_or( "", |s| s.as_str() ), actions::PATH );
+		bail!( "notify: no program '{}' (looked for on {})", args.first().map_or("", |s| s.as_str()), actions::PATH );
 	};
 
 
@@ -317,7 +320,8 @@ fn send( target: &Target, notify: Option<&Notify>, host: &str, subject: &str, te
 
 	fs::write( &input, text ).with_context( || format!( "writing {}", input.display() ) )?;
 
-	let env = [
+	let env =
+	[
 		( "GITOFISH_REPO", target.name.clone() ) ,
 		( "GITOFISH_HOST", host.to_string()    ) ,
 		(
@@ -332,13 +336,13 @@ fn send( target: &Target, notify: Option<&Notify>, host: &str, subject: &str, te
 
 	let result = actions::run_command
 	(
-		&program                                       ,
-		&args[1..]                                     ,
-		Path::new("/")                                 ,
-		&env                                           ,
-		Some( &input )                                 ,
-		Duration::from_secs( notify.timeout )          ,
-		&target.lock.with_extension( "notify-output" ) ,
+		&program                                     ,
+		&args[1..]                                   ,
+		Path::new("/")                               ,
+		&env                                         ,
+		Some(&input)                                 ,
+		Duration::from_secs(notify.timeout)          ,
+		&target.lock.with_extension("notify-output") ,
 	);
 
 	let _ = fs::remove_file( &input );

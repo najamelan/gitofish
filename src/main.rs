@@ -71,7 +71,7 @@ fn logging()
 
 	match tracing_journald::layer()
 	{
-		Ok ( journal ) => registry().with( journal.with_syslog_identifier( "gitofish".into() ) )           .init() ,
+		Ok ( journal ) => registry().with( journal.with_syslog_identifier("gitofish".into()) )             .init() ,
 		Err( _       ) => registry().with( tracing_subscriber::fmt::layer().with_writer(std::io::stderr) ) .init() ,
 	}
 }

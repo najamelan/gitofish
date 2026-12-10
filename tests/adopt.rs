@@ -51,7 +51,7 @@ fn populate( f: &Fixture )
 		( "ssl/private/key"  , 0o600 ) ,
 	]
 	{
-		f.write( path, &format!( "# {path}\n" ) );
+		f.write( path, &format!("# {path}\n") );
 		chmod( f, path, mode );
 	}
 
@@ -96,7 +96,7 @@ fn walkdir( dir: &std::path::Path ) -> Vec<std::path::PathBuf>
 
 		if path.is_dir() && !path.is_symlink()
 		{
-			out.extend( walkdir( &path ) )
+			out.extend( walkdir(&path) )
 		}
 
 		else { out.push( path ) }
@@ -165,7 +165,7 @@ fn generated_rules_reproduce_the_tree()
 		"no pattern, and no rule where the defaults fit:\n{yml}",
 	);
 
-	assert_eq!( f.bare.find_commit( commit ).expect( "commit" ).message().ok(), Some(libgitofish::adopt::MESSAGE) );
+	assert_eq!( f.bare.find_commit(commit).expect("commit").message().ok(), Some(libgitofish::adopt::MESSAGE) );
 
 	// Applying the rules, as a deploy does, changes nothing.
 	//
@@ -175,19 +175,19 @@ fn generated_rules_reproduce_the_tree()
 
 	Rules::of_commit( &repo, commit )
 
-		.expect(  "rules"                                 )
-		.apply ( &f.target.tree, f.target.owner, &tracked )
+		.expect( "rules" )
+		.apply( &f.target.tree, f.target.owner, &tracked )
 		.expect( "apply" );
 
 
 	let mut after = modes( &f );
 	after.remove( ".gitofish.yml" );
 
-	assert_eq!( after                    , before                               );
-	assert_eq!( f.mode( ".gitofish.yml" ), 0o600                                );
-	assert_eq!( f.mode( ".git"          ), 0o600 , "the gitfile is root's only" );
+	assert_eq!( after                  , before                               );
+	assert_eq!( f.mode(".gitofish.yml"), 0o600                                );
+	assert_eq!( f.mode(".git"         ), 0o600 , "the gitfile is root's only" );
 
-	assert!( libgitofish::sync( &f.target, &identity() ).expect( "sync" ).committed().is_none() );
+	assert!( libgitofish::sync(&f.target, &identity()).expect("sync").committed().is_none() );
 }
 
 
@@ -215,9 +215,9 @@ fn existing_history_kept()
 	chmod( &f, "ssh"                     , 0o755 );
 
 	let mut index = old.index().expect( "index" );
-	index.add_path( std::path::Path::new( "hostname"                 ) ).expect( "add" );
-	index.add_path( std::path::Path::new( "ssh/ssh_host_ed25519_key" ) ).expect( "add" );
-	index.add_path( std::path::Path::new( "ssl/private/key"          ) ).expect( "add" );
+	index.add_path( std::path::Path::new("hostname"                ) ).expect( "add" );
+	index.add_path( std::path::Path::new("ssh/ssh_host_ed25519_key") ).expect( "add" );
+	index.add_path( std::path::Path::new("ssl/private/key"         ) ).expect( "add" );
 	index.write().expect( "write index" );
 
 	let tree      = old.find_tree( index.write_tree().expect("tree") ).expect( "tree" );
@@ -249,19 +249,19 @@ fn existing_history_kept()
 
 	let commit = adopt( &f.target, &identity() ).expect( "adopt" ).committed().expect( "the adoption commit" );
 
-	assert_eq!( f.bare.find_commit( commit ).expect( "commit" ).parent_id(0).expect("parent"), first );
+	assert_eq!( f.bare.find_commit(commit).expect("commit").parent_id(0).expect("parent"), first );
 
 	let repo = Repository::open( &f.target.git_dir ).expect( "open" );
 
-	assert!( repo.find_reference( "refs/heads/master" ).is_err(), "master renamed" );
-	assert_eq!( repo.head().expect( "head" ).name().ok(), Some("refs/heads/deploy") );
-	assert!( f.target.git_dir.join( "config.before-gitofish" ).exists() );
+	assert!( repo.find_reference("refs/heads/master").is_err(), "master renamed" );
+	assert_eq!( repo.head().expect("head").name().ok(), Some("refs/heads/deploy") );
+	assert!( f.target.git_dir.join("config.before-gitofish").exists() );
 
 	let files: Vec<String> = f.files_of( &f.bare, commit ).into_iter().map( |(p, _)| p ).collect();
 
-	assert!( !files.iter().any( |p| p.starts_with( "ssh/" ) ), "the private key is untracked: {files:?}" );
-	assert!( !files.iter().any( |p| p.starts_with( "ssl/" ) ), "so is ssl/private/: {files:?}" );
-	assert!( f.path( "ssh/ssh_host_ed25519_key" ).exists(), "and stays in the tree" );
+	assert!( !files.iter().any(|p| p.starts_with( "ssh/" )), "the private key is untracked: {files:?}" );
+	assert!( !files.iter().any(|p| p.starts_with( "ssl/" )), "so is ssl/private/: {files:?}" );
+	assert!( f.path("ssh/ssh_host_ed25519_key").exists(), "and stays in the tree" );
 
 	// No rule for what isn't tracked any more: a deploy on top of the adoption works (it fails on a
 	// literal rule for a path that isn't tracked).
@@ -278,7 +278,7 @@ fn existing_history_kept()
 	let w2 = f.dev_commit( &[commit], &next );
 
 	libgitofish::deploy( &f.target, &identity(), commit, w2 ).expect( "a deploy after the adoption" );
-	assert_eq!( fs::read_to_string( f.path("hostname") ).expect("read"), "renamed" );
+	assert_eq!( fs::read_to_string(f.path("hostname")).expect("read"), "renamed" );
 }
 
 
@@ -294,7 +294,7 @@ fn git_dir_in_tree_refused()
 	populate( &f );
 	Repository::init( &f.target.tree ).expect( "git init in the tree" );
 
-	let e = format!( "{:#}", adopt( &f.target, &identity() ).expect_err("refused") );
+	let e = format!( "{:#}", adopt(&f.target, &identity()).expect_err("refused") );
 
 	assert!( e.contains("move it to"), "{e}" );
 }
@@ -311,11 +311,11 @@ fn inexpressible_mode_refused()
 	populate( &f );
 	chmod( &f, "hostname", 0o666 );
 
-	let e = format!( "{:#}", adopt( &f.target, &identity() ).expect_err("refused") );
+	let e = format!( "{:#}", adopt(&f.target, &identity()).expect_err("refused") );
 
 	assert!( e.contains("hostname (0666)"), "{e}" );
 	assert_eq!( f.bare_deploy(), None );
-	assert!( !f.path( ".gitofish.yml" ).exists() );
+	assert!( !f.path(".gitofish.yml").exists() );
 }
 
 
@@ -331,7 +331,7 @@ fn existing_rules_checked()
 	f.write( ".gitofish.yml", "permissions:\n  \"**\": 0644\n" );
 	chmod( &f, ".gitofish.yml", 0o644 );
 
-	let e = format!( "{:#}", adopt( &f.target, &identity() ).expect_err("refused") );
+	let e = format!( "{:#}", adopt(&f.target, &identity()).expect_err("refused") );
 
 	assert!( e.contains("doesn't describe"), "{e}" );
 }

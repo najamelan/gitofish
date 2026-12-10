@@ -82,11 +82,12 @@ fn first_run_notifies_what_it_finds()
 {
 	let f             = Fixture::new();
 	let (notify, out) = notifier( &f, false );
+
 	first_push( &f, &[("index.html", "v1")] );
 
 	f.write( "evil.php", "evil" );
 
-	watch::watch( &f.target, &identity(), Some( &notify ), "web1" ).expect( "watch" );
+	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch" );
 
 	let commit = deploy_head( &f );
 	let text   = read( &out );
@@ -94,19 +95,19 @@ fn first_run_notifies_what_it_finds()
 	assert_eq!( f.bare_deploy(), Some(commit) );
 	let name = &f.target.name;
 
-	assert!( text.contains( &format!( "arg gitofish: server changes in {name} on web1\n" ) ), "{text}" );
-	assert!( text.contains( &format!( "arg {name}@web1\n"                        ) ), "{text}" );
-	assert!( text.contains( &format!( "repo={name} host=web1 commits={commit}\n" ) ), "{text}" );
-	assert!( text.contains( &format!( "commit {commit}\n  A evil.php\n"          ) ), "{text}" );
+	assert!( text.contains(&format!("arg gitofish: server changes in {name} on web1\n")), "{text}" );
+	assert!( text.contains(&format!("arg {name}@web1\n"                       )), "{text}" );
+	assert!( text.contains(&format!("repo={name} host=web1 commits={commit}\n")), "{text}" );
+	assert!( text.contains(&format!("commit {commit}\n  A evil.php\n"         )), "{text}" );
 
-	assert_eq!( read( &watch::notified_file( &f.target ) ), format!( "{commit}\n" ) );
+	assert_eq!( read(&watch::notified_file(&f.target)), format!("{commit}\n") );
 
 	// Nothing new: nothing sent.
 	//
 	fs::remove_file( &out ).expect( "rm" );
-	watch::watch( &f.target, &identity(), Some( &notify ), "web1" ).expect( "watch again" );
+	watch::watch( &f.target, &identity(), Some(&notify), "web1" ).expect( "watch again" );
 
-	assert_eq!( read( &out ), "" );
+	assert_eq!( read(&out), "" );
 }
 
 
@@ -121,8 +122,8 @@ fn commits_of_operations_notified_developers_not()
 	let (notify, out) = notifier( &f, false );
 	let c1            = first_push( &f, &[("index.html", "v1")] );
 
-	watch::watch( &f.target, &identity(), Some( &notify ), "h" ).expect( "first watch" );
-	assert_eq!( read( &out ), "" );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "first watch" );
+	assert_eq!( read(&out), "" );
 
 	// A developer's push.
 	//
@@ -137,13 +138,13 @@ fn commits_of_operations_notified_developers_not()
 
 	let security = sync( &f.target, &identity() ).expect( "sync" ).committed().expect( "a server commit" );
 
-	watch::watch( &f.target, &identity(), Some( &notify ), "h" ).expect( "watch" );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
 
 	let text = read( &out );
 
-	assert!( text.contains( &format!( "commits={security}\n" ) ), "{text}" );
-	assert!( text.contains(  "  M index.html\n"                ), "{text}" );
-	assert!( !text.contains( &c2.to_string() )                  , "{text}" );
+	assert!(  text.contains(&format!("commits={security}\n")), "{text}" );
+	assert!(  text.contains( "  M index.html\n"             ), "{text}" );
+	assert!( !text.contains(&c2.to_string()                 ), "{text}" );
 }
 
 
@@ -154,26 +155,27 @@ fn commits_of_operations_notified_developers_not()
 //
 fn failed_notification_retried()
 {
-	let f             = Fixture::new();
-	let (failing, _)  = notifier( &f, true  ) ;
-	let (notify, out) = notifier( &f, false ) ;
+	let f              = Fixture::new()        ;
+	let (failing, _  ) = notifier( &f, true  ) ;
+	let (notify , out) = notifier( &f, false ) ;
+
 	first_push( &f, &[("index.html", "v1")] );
 
-	watch::watch( &f.target, &identity(), Some( &notify ), "h" ).expect( "first watch" );
-	let before = read( &watch::notified_file( &f.target ) );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "first watch" );
+	let before = read( &watch::notified_file(&f.target) );
 
 	f.write( "index.html", "hacked" );
 
-	let error = watch::watch( &f.target, &identity(), Some( &failing ), "h" ).expect_err( "the notification fails" );
+	let error = watch::watch( &f.target, &identity(), Some(&failing), "h" ).expect_err( "the notification fails" );
 
-	assert!( format!( "{error:#}" ).contains("failed"), "{error:#}" );
-	assert_eq!( read( &watch::notified_file( &f.target ) ), before );
+	assert!( format!("{error:#}").contains("failed"), "{error:#}" );
+	assert_eq!( read(&watch::notified_file(&f.target)), before );
 
 	fs::remove_file( &out ).expect( "rm" );
-	watch::watch( &f.target, &identity(), Some( &notify ), "h" ).expect( "watch" );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
 
-	assert!( read( &out ).contains("  M index.html\n") );
-	assert_eq!( read( &watch::notified_file( &f.target ) ), format!( "{}\n", deploy_head( &f ) ) );
+	assert!( read(&out).contains("  M index.html\n") );
+	assert_eq!( read(&watch::notified_file(&f.target)), format!("{}\n", deploy_head(&f)) );
 }
 
 
@@ -193,8 +195,8 @@ fn without_notify()
 
 	let head = deploy_head( &f );
 
-	assert_eq!( f.bare_deploy(), Some(head) );
-	assert_eq!( read( &watch::notified_file( &f.target ) ), format!( "{head}\n" ) );
+	assert_eq!( f.bare_deploy()                       , Some(head)          );
+	assert_eq!( read(&watch::notified_file(&f.target)), format!("{head}\n") );
 }
 
 
@@ -215,10 +217,10 @@ fn held_lock_skipped()
 	lock::acquire( &f.target.lock, holder, |_| {} ).expect( "acquire" );
 
 	f.write( "index.html", "hacked" );
-	watch::watch( &f.target, &identity(), Some( &notify ), "h" ).expect( "watch" );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
 
-	assert_eq!( deploy_head( &f ), c1 );
-	assert_eq!( read( &out )     , "" );
+	assert_eq!( deploy_head(&f), c1 );
+	assert_eq!( read(&out)     , "" );
 	lock::check( &f.target.lock, holder ).expect( "still held" );
 
 	let _ = child.kill();
@@ -235,15 +237,16 @@ fn failed_sync_notified()
 {
 	let f             = Fixture::new();
 	let (notify, out) = notifier( &f, false );
+
 	first_push( &f, &[("index.html", "v1")] );
 
 	fs::remove_dir_all( &f.target.tree ).expect( "rm tree" );
 
-	assert!( watch::watch( &f.target, &identity(), Some( &notify ), "h" ).is_err() );
+	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err() );
 
 	let text = read( &out );
 
-	assert!( text.contains( &format!( "arg gitofish: the check of {} on h failed\n", f.target.name ) ), "{text}" );
+	assert!( text.contains(&format!("arg gitofish: the check of {} on h failed\n", f.target.name)), "{text}" );
 	assert!( text.contains("missing"), "{text}" );
 }
 
@@ -261,12 +264,12 @@ fn many_files_cut()
 
 	for i in 0..60
 	{
-		f.write( &format!( "f{i:02}" ), "x" );
+		f.write( &format!("f{i:02}"), "x" );
 	}
 
 
 	let commit = sync( &f.target, &identity() ).expect( "sync" ).committed().expect( "commit" );
-	let text   = watch::describe( &f.target.open().expect( "open" ), &[commit] ).expect( "describe" );
+	let text   = watch::describe( &f.target.open().expect("open"), &[commit] ).expect( "describe" );
 
 	assert_eq!( text.lines().count(), 1 + watch::MAX_FILES + 1 );
 	assert!( text.ends_with("  … and 10 more\n"), "{text}" );

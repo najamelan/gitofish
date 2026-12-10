@@ -68,10 +68,10 @@ fn defaults()
 
 	deploy_first( &f, &[("a.conf", "a"), ("run.sh", "#!/bin/sh\n"), ("sub/b.conf", "b")] ).expect( "deploy" );
 
-	assert_eq!( f.mode( "a.conf"     ), 0o600 );
-	assert_eq!( f.mode( "run.sh"     ), 0o700 );
-	assert_eq!( f.mode( "sub"        ), 0o700 );
-	assert_eq!( f.mode( "sub/b.conf" ), 0o600 );
+	assert_eq!( f.mode("a.conf"    ), 0o600 );
+	assert_eq!( f.mode("run.sh"    ), 0o700 );
+	assert_eq!( f.mode("sub"       ), 0o700 );
+	assert_eq!( f.mode("sub/b.conf"), 0o600 );
 }
 
 
@@ -102,12 +102,12 @@ fn rules()
 	).expect( "deploy" );
 
 
-	assert_eq!( f.mode( "hosts"   ), 0o644                     );
-	assert_eq!( f.mode( "sudoers" ), 0o440                     );
-	assert_eq!( f.mode( "run.sh"  ), 0o644 , "modes are exact" );
-	assert_eq!( f.mode( "dir"     ), 0o755                     );
-	assert_eq!( f.mode( "keep"    ), 0o2750                    );
-	assert_eq!( f.mode( "keep/y"  ), 0o644                     );
+	assert_eq!( f.mode("hosts"  ), 0o644                     );
+	assert_eq!( f.mode("sudoers"), 0o440                     );
+	assert_eq!( f.mode("run.sh" ), 0o644 , "modes are exact" );
+	assert_eq!( f.mode("dir"    ), 0o755                     );
+	assert_eq!( f.mode("keep"   ), 0o2750                    );
+	assert_eq!( f.mode("keep/y" ), 0o644                     );
 }
 
 
@@ -128,8 +128,8 @@ fn untracked_left_alone()
 
 	deploy( &f.target, &identity(), w1, w2 ).expect( "second deploy" );
 
-	assert_eq!( f.mode( "cache"  ), 0o644 );
-	assert_eq!( f.mode( "a.conf" ), 0o600 );
+	assert_eq!( f.mode("cache" ), 0o644 );
+	assert_eq!( f.mode("a.conf"), 0o600 );
 }
 
 
@@ -163,7 +163,7 @@ fn unknown_owner()
 	{
 		let f   = root_fixture();
 		let yml = format!( "permissions:\n  a: 0640 {who}\n" );
-		let e   = err( deploy_first( &f, &[(".gitofish.yml", &yml), ("a", "a")] ) );
+		let e   = err( deploy_first(&f, &[(".gitofish.yml", &yml), ("a", "a")]) );
 
 		assert!( e.contains("on this server"), "{who}: {e}" );
 	}
@@ -177,7 +177,7 @@ fn unknown_owner()
 fn owners_refused_in_content_tree()
 {
 	let f = Fixture::new();
-	let e = err( deploy_first( &f, &[(".gitofish.yml", "permissions:\n  a: 0640 root:shadow\n"), ("a", "a")] ) );
+	let e = err( deploy_first(&f, &[(".gitofish.yml", "permissions:\n  a: 0640 root:shadow\n"), ("a", "a")]) );
 
 	assert!( e.contains("owners can only be set in a tree that belongs to root"), "{e}" );
 }
@@ -190,7 +190,7 @@ fn owners_refused_in_content_tree()
 fn literal_must_be_tracked()
 {
 	let f = root_fixture();
-	let e = err( deploy_first( &f, &[(".gitofish.yml", "permissions:\n  missing: 0644\n"), ("a", "a")] ) );
+	let e = err( deploy_first(&f, &[(".gitofish.yml", "permissions:\n  missing: 0644\n"), ("a", "a")]) );
 
 	assert!( e.contains("'missing' in .gitofish.yml is not a tracked path"), "{e}" );
 }
@@ -213,10 +213,10 @@ fn no_submodules()
 		f.dev_commit_with( &[], &[( ".gitmodules", &common::gitmodules( &[("css", &css.name)] ) )], &[("css", c1)] );
 
 
-	let e = format!( "{:#}", deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect_err("refused") );
+	let e = format!( "{:#}", deploy(&f.target, &identity(), Oid::ZERO_SHA1, w1).expect_err("refused") );
 
-	assert!( e.contains("a tree that belongs to root can't have them"), "{e}" );
-	assert!( !f.path( "css/style.css" ).exists()                              );
+	assert!(  e.contains("a tree that belongs to root can't have them"), "{e}" );
+	assert!( !f.path("css/style.css").exists()                                 );
 }
 
 
@@ -282,7 +282,7 @@ fn mode_change_recorded()
 
 	deploy_first( &f, &[("a.conf", "a"), ("sub/b.conf", "b")] ).expect( "deploy" );
 
-	assert!( nothing_to_sync( &f ), "a tree as declared: no commit" );
+	assert!( nothing_to_sync(&f), "a tree as declared: no commit" );
 
 	chmod( &f, "a.conf", 0o644 );
 	chmod( &f, "sub"   , 0o755 );
@@ -295,7 +295,7 @@ fn mode_change_recorded()
 		"permissions:\n  # Recorded by gitofish: changed on the server.\n  \"a.conf\": 0644\n  \"sub\": 0755\n",
 	);
 
-	assert!( nothing_to_sync( &f ), "recorded once" );
+	assert!( nothing_to_sync(&f), "recorded once" );
 }
 
 
@@ -319,8 +319,8 @@ fn recorded_then_reverted()
 	assert_eq!
 	(
 		rules,
-		format!( "{yml}\n    # Recorded by gitofish: changed on the server.\n    \"a.conf\": 0600\n" ) ,
-		"indentation and comments kept"                                                                ,
+		format!("{yml}\n    # Recorded by gitofish: changed on the server.\n    \"a.conf\": 0600\n") ,
+		"indentation and comments kept"                                                              ,
 	);
 
 	let server = f.bare_deploy().expect( "pushed" );
@@ -330,7 +330,7 @@ fn recorded_then_reverted()
 
 	assert_eq!( f.mode("a.conf"), 0o644 );
 	f.move_bare(w2);
-	assert!( nothing_to_sync( &f ) );
+	assert!( nothing_to_sync(&f) );
 }
 
 
@@ -352,8 +352,8 @@ fn new_file_recorded()
 
 	let rules = rules_after_sync( &f );
 
-	assert!( rules.contains("\"open.conf\": 0644"), "{rules}"                            );
-	assert!( !rules.contains( "closed.conf" )     , "the default needs no rule: {rules}" );
+	assert!(  rules.contains("\"open.conf\": 0644"), "{rules}"                            );
+	assert!( !rules.contains("closed.conf"        ), "the default needs no rule: {rules}" );
 }
 
 
@@ -371,7 +371,7 @@ fn unexpressible_mode_refused()
 		deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
 		chmod( &f, "a.conf", mode );
 
-		let e = format!( "{:#}", libgitofish::sync( &f.target, &identity() ).expect_err("refused") );
+		let e = format!( "{:#}", libgitofish::sync(&f.target, &identity()).expect_err("refused") );
 
 		assert!( e.contains("can't express it"), "{mode:o}: {e}" );
 	}
@@ -392,7 +392,7 @@ fn broken_rules_not_appended()
 	chmod( &f, ".gitofish.yml", 0o600 );
 	chmod( &f, "a.conf"       , 0o644 );
 
-	assert_eq!( rules_after_sync( &f ), "permissions: [\n" );
+	assert_eq!( rules_after_sync(&f), "permissions: [\n" );
 }
 
 
@@ -417,11 +417,11 @@ fn group_change_recorded()
 
 	deploy_first( &f, &[("a.conf", "a")] ).expect( "deploy" );
 
-	nix::unistd::chown( &f.path( "a.conf" ), None, Some(other) ).expect( "chgrp" );
+	nix::unistd::chown( &f.path("a.conf"), None, Some(other) ).expect( "chgrp" );
 
 	let rules = rules_after_sync( &f );
 
-	assert!( rules.contains( &format!( "\"a.conf\": 0600 :{name}" ) ), "{rules}" );
+	assert!( rules.contains(&format!("\"a.conf\": 0600 :{name}")), "{rules}" );
 }
 
 
@@ -440,7 +440,7 @@ fn deleted_file_rule_removed()
 
 	fs::remove_file( f.path("a.conf") ).expect( "rm" );
 
-	assert_eq!( rules_after_sync( &f ), "permissions:\n  \"**\": 0644   # most\n  b.conf: 0600\n" );
+	assert_eq!( rules_after_sync(&f), "permissions:\n  \"**\": 0644   # most\n  b.conf: 0600\n" );
 
 	// The developer merges, and deploys on top.
 	//
@@ -473,7 +473,11 @@ fn installed( programs: &[&str] ) -> bool
 //
 fn broken_sudoers_rejected()
 {
-	if !installed( &["/usr/sbin/visudo", "/usr/bin/visudo"] ) { return }
+	if !installed( &["/usr/sbin/visudo", "/usr/bin/visudo"] )
+	{
+		return;
+	}
+
 
 	let f  = root_fixture();
 	let ok = "root ALL=(ALL:ALL) ALL\n";
@@ -481,7 +485,7 @@ fn broken_sudoers_rejected()
 	let w1 = deploy_first( &f, &[("sudoers", ok)] ).expect( "a valid sudoers deploys" );
 	let w2 = f.dev_commit( &[w1], &[( "sudoers", "root ALL=(ALL:ALL ALL\n" )] );
 
-	let e = format!( "{:#}", deploy( &f.target, &identity(), w1, w2 ).expect_err("rejected") );
+	let e = format!( "{:#}", deploy(&f.target, &identity(), w1, w2).expect_err("rejected") );
 
 	assert!
 	(
@@ -490,7 +494,7 @@ fn broken_sudoers_rejected()
 		"{e}",
 	);
 
-	assert_eq!( fs::read_to_string( f.path("sudoers") ).expect("read"), ok );
+	assert_eq!( fs::read_to_string(f.path("sudoers")).expect("read"), ok );
 	assert_eq!( f.mode("sudoers"), 0o600, "with the old commit's mode" );
 }
 
@@ -510,8 +514,8 @@ fn broken_sshd_config_rejected()
 
 	let made = std::process::Command::new( "ssh-keygen" )
 
-		.args(  ["-q", "-t", "ed25519", "-N", "", "-f"] )
-		.arg ( &key                                     )
+		.args  (  ["-q", "-t", "ed25519", "-N", "", "-f"] )
+		.arg   ( &key                                     )
 		.status()
 		.expect( "ssh-keygen" );
 
@@ -523,7 +527,7 @@ fn broken_sshd_config_rejected()
 	let w1 = deploy_first( &f, &[("ssh/sshd_config", &ok)] ).expect( "a valid sshd_config deploys" );
 	let w2 = f.dev_commit( &[w1], &[( "ssh/sshd_config", &format!( "{ok}Portx 22\n" ) )] );
 
-	let e = format!( "{:#}", deploy( &f.target, &identity(), w1, w2 ).expect_err("rejected") );
+	let e = format!( "{:#}", deploy(&f.target, &identity(), w1, w2).expect_err("rejected") );
 
 	assert!
 	(
@@ -532,7 +536,7 @@ fn broken_sshd_config_rejected()
 		"{e}",
 	);
 
-	assert_eq!( fs::read_to_string( f.path("ssh/sshd_config") ).expect("read"), ok );
+	assert_eq!( fs::read_to_string(f.path("ssh/sshd_config")).expect("read"), ok );
 }
 
 
@@ -553,7 +557,7 @@ fn recorded_rule_replaces_its_own()
 
 	assert_eq!
 	(
-		rules_after_sync( &f ),
+		rules_after_sync(&f),
 		"permissions:\n  \"**\": 0644\n  c.conf: 0600\n\n  # Recorded by gitofish: changed on the server.\n  \"b.conf\": 0644\n",
 	);
 }

@@ -95,7 +95,7 @@ impl SmartSubtransport for Gitolite
 		let repo = url
 
 			.strip_prefix( PREFIX )
-			.ok_or_else( || Error::from_str( &format!( "gitofish transport: unsupported url '{url}'" ) ) )?;
+			.ok_or_else( || Error::from_str( &format!("gitofish transport: unsupported url '{url}'") ) )?;
 
 
 		check_repo_name( repo ).map_err( |e| Error::from_str( &e.to_string() ) )?;
@@ -121,16 +121,16 @@ impl SmartSubtransport for Gitolite
 		//
 		let child = Command::new( wrapper )
 
-			.arg   ( "gitolite"                   )
-			.arg   ( format!( "{verb} '{repo}'" ) )
-			.stdin ( Stdio::piped()               )
-			.stdout( Stdio::piped()               )
-			.stderr( Stdio::inherit()             )
-			.spawn()
-			.map_err( |e| Error::from_str( &format!( "gitofish transport: running {}: {e}", wrapper.display() ) ) )?;
+			.arg    ( "gitolite"                 )
+			.arg    ( format!("{verb} '{repo}'") )
+			.stdin  ( Stdio::piped()             )
+			.stdout ( Stdio::piped()             )
+			.stderr ( Stdio::inherit()           )
+			.spawn  ()
+			.map_err( |e| Error::from_str( &format!("gitofish transport: running {}: {e}", wrapper.display()) ) )?;
 
 
-		Ok( Box::new( Connection { child } ) )
+		Ok( Box::new(Connection { child }) )
 	}
 
 

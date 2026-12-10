@@ -77,19 +77,16 @@ pub fn validate( tree: &Path, validators: &[Validator] ) -> Result<()>
 
 		let output = Command::new( program )
 
-			.args (  v.args        )
-			.arg  ( &file          )
-			.stdin(  Stdio::null() )
-			.output()
+			.args        (  v.args        )
+			.arg         ( &file          )
+			.stdin       (  Stdio::null() )
+			.output      ()
 			.with_context( || format!( "running the {} validator {}", v.name, program.display() ) )?;
 
 
 		if !output.status.success()
 		{
-			let text =
-
-				format!( "{}{}", String::from_utf8_lossy( &output.stdout ), String::from_utf8_lossy( &output.stderr ) );
-
+			let text = format!( "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr) );
 
 			bail!
 			(

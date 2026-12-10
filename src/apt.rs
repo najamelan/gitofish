@@ -93,8 +93,8 @@ pub fn message( before: &Packages, after: &Packages ) -> String
 	{
 		match before.get( name )
 		{
-			None                        => installed.push( format!( "{name} {version}" ) )        ,
-			Some(old) if old != version => upgraded.push( format!( "{name} {old} → {version}" ) ) ,
+			None                        => installed.push( format!("{name} {version}"        ) ) ,
+			Some(old) if old != version => upgraded .push( format!("{name} {old} → {version}") ) ,
 			Some(_)                     => {}
 		}
 	}
@@ -132,11 +132,11 @@ pub fn message( before: &Packages, after: &Packages ) -> String
 
 	if count <= 3
 	{
-		return format!( "apt: {}", parts( false ).join(", ") );
+		return format!( "apt: {}", parts(false).join(", ") );
 	}
 
 
-	let mut text = format!( "apt: {} packages\n", parts( true ).join(", ") );
+	let mut text = format!( "apt: {} packages\n", parts(true).join(", ") );
 
 
 	for (what, list) in [
@@ -147,7 +147,7 @@ pub fn message( before: &Packages, after: &Packages ) -> String
 	{
 		for item in list
 		{
-			text.push_str( &format!( "\n{what} {item}" ) );
+			text.push_str( &format!("\n{what} {item}") );
 		}
 	}
 
@@ -192,9 +192,9 @@ fn installed() -> Result<Packages>
 		.with_context( || format!( "running {DPKG_QUERY}" ) )?;
 
 
-	if !output.status.success() { bail!( "{DPKG_QUERY} failed: {}", String::from_utf8_lossy( &output.stderr ).trim() ); }
+	if !output.status.success() { bail!( "{DPKG_QUERY} failed: {}", String::from_utf8_lossy(&output.stderr).trim() ); }
 
-	Ok( parse_packages( &String::from_utf8_lossy( &output.stdout ) ) )
+	Ok( parse_packages(&String::from_utf8_lossy(&output.stdout)) )
 }
 
 
@@ -211,7 +211,7 @@ fn save( target: &Target, packages: &Packages ) -> Result<()>
 {
 	let text: String = packages.iter().map( |(n, v)| format!( "installed\t{n}\t{v}\n" ) ).collect();
 
-	fs::write( list_path(target), text ).with_context( || format!( "writing {}", list_path( target ).display() ) )
+	fs::write( list_path(target), text ).with_context( || format!( "writing {}", list_path(target).display() ) )
 }
 
 
@@ -219,9 +219,9 @@ fn saved( target: &Target ) -> Result< Option<Packages> >
 {
 	match fs::read_to_string( list_path(target) )
 	{
-		Ok( text ) => Ok( Some( parse_packages( &text ) ) )                                        ,
-		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok( None )                                ,
-		Err(e) => Err(e).with_context( || format!( "reading {}", list_path( target ).display() ) ) ,
+		Ok( text ) => Ok(Some( parse_packages(&text) ))                                          ,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok( None )                              ,
+		Err(e) => Err(e).with_context( || format!( "reading {}", list_path(target).display() ) ) ,
 	}
 }
 
@@ -245,9 +245,9 @@ fn apt_process() -> Result<Holder>
 
 	for _ in 0..8
 	{
-		let stat = fs::read_to_string( format!( "/proc/{pid}/stat" ) )
+		let stat =
 
-			.with_context( || format!( "reading /proc/{pid}/stat" ) )?;
+			fs::read_to_string( format!("/proc/{pid}/stat") ).with_context( || format!( "reading /proc/{pid}/stat" ) )?;
 
 
 		let (head, rest) = stat.rsplit_once(')').ok_or_else( || anyhow!( "unexpected /proc/{pid}/stat" ) )?;

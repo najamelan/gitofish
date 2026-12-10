@@ -61,7 +61,7 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 			// PRE_GIT's SYNC ran under this lock: that is what makes the deploy a fast-forward of the tree.
 			//
-			lock::check( &target.lock, Holder::of_transaction( &transaction )? )?;
+			lock::check( &target.lock, Holder::of_transaction(&transaction)? )?;
 
 			deploy( &target, &config.identity, old, new )?;
 

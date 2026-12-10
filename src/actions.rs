@@ -252,7 +252,7 @@ impl Entry
 		Self
 		{
 			name    : b.name.to_string(),
-			when    : Some( b.when.iter().map( |p| permissions::parse_pattern(p).expect( "a valid pattern" ) ).collect() ),
+			when    : Some( b.when.iter().map(|p| permissions::parse_pattern(p).expect( "a valid pattern" )).collect() ),
 			check   : b.check .map( words )      ,
 			run     : b.run   .map( words )      ,
 			timeout : TIMEOUT                    ,
@@ -324,7 +324,7 @@ impl Entry
 
 			.unit
 			.as_ref()
-			.is_none_or( |u| UNIT_DIRS.iter().any( |d| Path::new(d).join( format!( "{u}.service" ) ).exists() ) );
+			.is_none_or( |u| UNIT_DIRS.iter().any( |d| Path::new(d).join( format!("{u}.service") ).exists() ) );
 
 
 		programs && unit
@@ -379,7 +379,7 @@ pub fn parse( text: &str, built_in: &[BuiltIn] ) -> Result< Vec<Entry> >
 			{
 				if entries.iter().any( |e| e.name == name ) { bail!( "on_deploy '{name}' appears twice" ); }
 
-				entries.push( Entry::declared( &name, value )? );
+				entries.push( Entry::declared(&name, value)? );
 			}
 		}
 	}
@@ -407,7 +407,7 @@ fn on_deploy( text: &str ) -> Result< Option<serde_norway::Mapping> >
 		None                               |
 		Some( serde_norway::Value::Null ) => Ok( None ),
 
-		Some( serde_norway::Value::Mapping(m) ) => Ok( Some( m.clone() ) ),
+		Some( serde_norway::Value::Mapping(m) ) => Ok(Some( m.clone() )),
 
 		Some( other ) => bail!( "on_deploy must be a mapping of names to entries, not {other:?}" )
 	}
@@ -446,8 +446,8 @@ pub fn plan( repo: &Repository, owner: TreeOwner, old: Oid, new: Oid, built_in: 
 
 	Ok( entries
 		.into_iter()
-		.filter( |e| e.triggered( &changed ) )
-		.filter( |e|
+		.filter(|e| e.triggered( &changed ))
+		.filter(|e|
 		{
 			let keep = !e.built_in || e.installed();
 
@@ -473,7 +473,7 @@ fn changed_paths( repo: &Repository, old: Oid, new: Oid ) -> Result<Vec< Vec<Str
 		false => Some( repo.find_commit(old)?.tree()? ) ,
 	};
 
-	let diff      = repo.diff_tree_to_tree( old_tree.as_ref(), Some( &new_tree ), None )?;
+	let diff      = repo.diff_tree_to_tree( old_tree.as_ref(), Some(&new_tree), None )?;
 	let mut paths = Vec::new();
 
 
@@ -540,9 +540,7 @@ pub fn schedule( target: &Target, transaction: &str, old: Oid, new: Oid ) -> Res
 {
 	let file = pending_file( target );
 
-	fs::write( &file, format!( "{transaction} {old} {new}\n" ) )
-
-		.with_context( || format!( "writing {}", file.display() ) )
+	fs::write( &file, format!("{transaction} {old} {new}\n") ).with_context( || format!( "writing {}", file.display() ) )
 }
 
 
@@ -684,7 +682,8 @@ fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid 
 
 	let old_text = if old.is_zero() { String::new() } else { old.to_string() };
 
-	let env = [
+	let env =
+	[
 		( "GITOFISH_REPO", target.name.clone() ) ,
 		( "GITOFISH_OLD" , old_text            ) ,
 		( "GITOFISH_NEW" , new.to_string()     ) ,
@@ -692,13 +691,13 @@ fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid 
 
 	run_command
 	(
-		&path                                   ,
-		&args[1..]                              ,
-		&target.tree                            ,
-		&env                                    ,
-		None                                    ,
-		entry.timeout                           ,
-		&target.lock.with_extension( "output" ) ,
+		&path                                 ,
+		&args[1..]                            ,
+		&target.tree                          ,
+		&env                                  ,
+		None                                  ,
+		entry.timeout                         ,
+		&target.lock.with_extension("output") ,
 
 	).with_context( || format!( "on_deploy '{}': running {}", entry.name, path.display() ) )
 }
@@ -728,7 +727,7 @@ pub(crate) fn run_command
 
 	let input = match stdin
 	{
-		Some( path ) => Stdio::from( fs::File::open( path ).with_context( || format!( "opening {}", path.display() ) )? ),
+		Some( path ) => Stdio::from( fs::File::open(path).with_context(|| format!( "opening {}", path.display() ))? ),
 		None         => Stdio::null()
 	};
 
@@ -737,15 +736,15 @@ pub(crate) fn run_command
 
 	command
 
-		.args       ( args )
-		.current_dir( dir  )
-		.env_clear()
-		.env( "PATH", PATH      )
-		.env( "LANG", "C.UTF-8" )
-		.envs( env.iter().map( |(k, v)| (k, v) ) )
-		.stdin ( input            )
-		.stdout( out.try_clone()? )
-		.stderr( out              )
+		.args         ( args              )
+		.current_dir  ( dir               )
+		.env_clear    ()
+		.env          ( "PATH", PATH      )
+		.env          ( "LANG", "C.UTF-8" )
+		.envs         ( env.iter().map(|(k, v)| (k, v)) )
+		.stdin        ( input             )
+		.stdout       ( out.try_clone()?  )
+		.stderr       ( out               )
 		.process_group(0);
 
 
@@ -771,7 +770,7 @@ pub(crate) fn run_command
 
 		if Instant::now() >= deadline
 		{
-			let _ = killpg( Pid::from_raw( child.id() as i32 ), Signal::SIGKILL );
+			let _ = killpg( Pid::from_raw(child.id() as i32), Signal::SIGKILL );
 			let _ = child.wait();
 
 			break None;
@@ -794,7 +793,7 @@ pub(crate) fn run_command
 
 			if !status.success()
 			{
-				text.push_str( &format!( "\n({status})" ) )
+				text.push_str( &format!("\n({status})") )
 			}
 
 

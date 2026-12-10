@@ -9,14 +9,35 @@
 
 cd /
 
-set --local gitolite @GITOLITE_DIR@/src/gitolite
+set --global gitolite @GITOLITE_DIR@/src/gitolite
 set --local failed
 
-# gitolite finds its rc through $HOME, which systemd sets for the service's user.
+# A repo's gitolite option: its value, nothing when it isn't set (status 1), or a failure (any other
+# status: gitolite died) that makes the repo count as failed (spec §6.8 W2).
 #
-for repo in ( $gitolite list-phy-repos )
+function option --argument-names repo name
+	set --local value ( $gitolite git-config $repo gitolite-options.ENV.GTF_$name )
+	set --local result $status
+	test $result -le 1; or return 2
+	echo "$value"
+end
 
-	set --local tree ( $gitolite git-config $repo gitolite-options.ENV.GTF_TREE 2> /dev/null )
+# gitolite finds its rc through $HOME, which systemd sets for the service's user. Without the list,
+# nothing would be checked and nothing would say so (spec §6.8 W1).
+#
+set --local repos ( $gitolite list-phy-repos )
+or begin
+	echo "gitofish watch: gitolite can't list the repos" >&2
+	exit 1
+end
+
+for repo in $repos
+
+	set --local tree ( option $repo TREE )
+	or begin
+		set --append failed $repo
+		continue
+	end
 
 	# A repo without a tree is not managed (P1).
 	#
@@ -25,10 +46,17 @@ for repo in ( $gitolite list-phy-repos )
 	set --local options
 
 	for name in GITDIR BRANCH RUNTIME_GROUP REMOVE_DOT_GIT
-		set --append options "$( $gitolite git-config $repo gitolite-options.ENV.GTF_$name 2> /dev/null )"
+		set --append options ( option $repo $name ); or set --append failed $repo
 	end
 
-	sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ watch \
+	contains -- $repo $failed; and continue
+
+	# A repo that hangs (a dead network mount) must not stop the others, nor the next runs: the timer
+	# starts the next run only once this one ends (spec §6.8 W4). sudo passes the TERM on to gitofish;
+	# its lock goes stale (E18).
+	#
+	timeout --kill-after=10s 10m \
+		sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ watch \
 		--repo           $repo       \
 		--tree           $tree       \
 		--git-dir        $options[1] \

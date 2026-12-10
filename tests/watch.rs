@@ -347,3 +347,84 @@ fn many_files_cut()
 	assert_eq!( text.lines().count(), 1 + watch::MAX_FILES + 1 );
 	assert!( text.ends_with("  … and 10 more\n"), "{text}" );
 }
+
+
+
+/// A change the watch committed is notified even when its push fails (spec §6.8 W7): with the failure,
+/// not only once pushing works again.
+//
+#[ test ]
+//
+fn changes_notified_when_the_push_fails()
+{
+	let f             = Fixture::new();
+	let (notify, out) = notifier( &f, false );
+	let name          = &f.target.name;
+
+	first_push( &f, &[("index.html", "v1")] );
+
+
+	git2::Repository::open( &f.target.git_dir )
+
+		.expect( "git dir" )
+		.remote_set_url( libgitofish::REMOTE, &libgitofish::transport::url("nosuchrepo") )
+		.expect( "break the remote" );
+
+
+	f.write( "evil.php", "evil" );
+
+	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err(), "the push fails" );
+
+	let text = read( &out );
+
+	assert!( text.contains(&format!("arg gitofish: {name} on h needs an admin\n"   )), "{text}" );
+	assert!( text.contains(&format!("arg gitofish: server changes in {name} on h\n")), "{text}" );
+	assert!( text.contains("  A evil.php\n"), "{text}" );
+}
+
+
+
+/// An error before SYNC (the lock file can't be opened) is notified like any other (spec §6.8 W5).
+//
+#[ test ]
+//
+fn error_before_sync_notified()
+{
+	let f             = Fixture::new();
+	let (notify, out) = notifier( &f, false );
+	let name          = &f.target.name;
+
+	first_push( &f, &[("index.html", "v1")] );
+
+	let _ = fs::remove_file( &f.target.lock );
+	fs::create_dir( &f.target.lock ).expect( "a directory where the lock file goes" );
+
+	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err()                             );
+	assert!( read(&out).contains(&format!("arg gitofish: {name} on h needs an admin\n")), "{}", read(&out) );
+
+	fs::remove_dir( &f.target.lock ).expect( "rmdir" );
+
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "works again" );
+	assert!( read(&out).contains(&format!("arg gitofish: {name} on h works again\n")), "{}", read(&out) );
+}
+
+
+
+/// A `.notified` that holds no commit id (a crash while it was written) starts anew, rather than failing
+/// every run (spec §6.8 W9).
+//
+#[ test ]
+//
+fn cut_notified_file_starts_anew()
+{
+	let f             = Fixture::new();
+	let (notify, out) = notifier( &f, false );
+
+	first_push( &f, &[("index.html", "v1")] );
+	fs::write( watch::notified_file(&f.target), "" ).expect( "created, never written" );
+
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
+
+	assert_eq!( read(&watch::notified_file(&f.target)), format!("{}\n", deploy_head(&f)) );
+	assert_eq!( read(&out), "" );
+}

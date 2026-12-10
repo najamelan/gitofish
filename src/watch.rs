@@ -18,60 +18,30 @@ pub const MAX_FILES: usize = 50;
 
 
 /// The periodic check of one repo (spec §9.2), and what needs an admin (§6.5).
+///
+/// Every error of the check is written down and notified once, wherever it happens (spec §6.8 W5), and
+/// the new `SECURITY` commits are notified whatever SYNC did: a change committed by a SYNC whose push
+/// failed is news too (W7).
 //
 pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, host: &str ) -> Result<()>
 {
-	let holder = Holder::of_transaction( &std::process::id().to_string() )?;
+	// What an operation wrote down before this run: notified even if this run finds it fixed.
+	//
+	let earlier = failure::recorded( target );
+	let checked = check( target, identity, notify, host );
 
 
-	if !lock::try_acquire( &target.lock, holder )?
+	// An operation holds the lock: it SYNCs anyway.
+	//
+	if matches!( checked, Ok(false) )
 	{
-		// An operation that holds the lock longer than operations wait for it hangs (spec §6.5). Otherwise
-		// it SYNCs anyway: skip.
-		//
-		match lock::held_longer( &target.lock, target.lock_timeout )?
-		{
-			Some( (other, _) ) =>
-			{
-				let failure = format!
-				(
-					"an operation (transaction {}) has held the lock of '{}' for more than {}: it may hang",
-					other.pid                          ,
-					target.name                        ,
-					lock::minutes(target.lock_timeout) ,
-				);
-
-				tell( target, notify, host, Some(&failure), None )?;
-			}
-
-			None => info!( "{}: watch: an operation holds the lock, skipping", target.name )
-		}
-
-
 		return Ok(());
 	}
 
 
-	// What an operation wrote down before this run: notified even if this run finds it fixed.
-	//
-	let earlier = failure::recorded( target );
-
-
-	// RECOVER first, like every operation. The first run starts from what is there before it SYNCs: what
-	// it finds itself is news.
-	//
-	let synced = record::recover( target )
-
-		.and_then( |()| start_notified( target ) )
-		.and_then( |()| sync( target, identity ).map( |_| () ) );
-
-
-	let result = synced.and( lock::release(&target.lock, holder) );
-
-
-	let current = match &result
+	let current = match &checked
 	{
-		Ok(()) =>
+		Ok(_) =>
 		{
 			failure::clear( target );
 			None
@@ -92,8 +62,58 @@ pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, hos
 
 	if let Err(e) = &told { tracing::error!( "{}: watch: notifying: {e:#}", target.name ); }
 
-	result?;
-	notify_new( target, notify, host ).and( told )
+	let new = notify_new( target, notify, host );
+
+	checked.map( |_| () ).and(new).and( told )
+}
+
+
+
+/// Take the lock without waiting, RECOVER, SYNC, release. `false` when an operation holds the lock: then
+/// it is skipped, and if the operation holds it longer than operations wait for it, it hangs (spec §6.5).
+//
+fn check( target: &Target, identity: &Identity, notify: Option<&Notify>, host: &str ) -> Result<bool>
+{
+	let holder = Holder::of_transaction( &std::process::id().to_string() )?;
+
+
+	if !lock::try_acquire( &target.lock, holder )?
+	{
+		match lock::held_longer( &target.lock, target.lock_timeout )?
+		{
+			Some( (other, _) ) =>
+			{
+				let failure = format!
+				(
+					"an operation (transaction {}) has held the lock of '{}' for more than {}: it may hang",
+					other.pid                          ,
+					target.name                        ,
+					lock::minutes(target.lock_timeout) ,
+				);
+
+				tell( target, notify, host, Some(&failure), None )?;
+			}
+
+			None => info!( "{}: watch: an operation holds the lock, skipping", target.name )
+		}
+
+
+		return Ok( false );
+	}
+
+
+	// RECOVER first, like every operation. The first run starts from what is there before it SYNCs: what
+	// it finds itself is news.
+	//
+	let synced = record::recover( target )
+
+		.and_then( |()| start_notified( target ) )
+		.and_then( |()| sync( target, identity ).map( |_| () ) );
+
+
+	synced.and( lock::release(&target.lock, holder) )?;
+
+	Ok( true )
 }
 
 
@@ -236,7 +256,7 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 			{
 				let subject = format!( "gitofish: server changes in {} on {host}", target.name );
 
-				send
+				let sent = send
 				(
 					target                      ,
 					notify                      ,
@@ -244,7 +264,21 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 					&subject                    ,
 					&describe(&repo, &commits)? ,
 					&commits                    ,
-				)?;
+				);
+
+				// Tried again at the next run; meanwhile the journal has them, as without a command (spec §6.8
+				// W8).
+				//
+				if let Err( error ) = sent
+				{
+					for commit in &commits
+					{
+						warn!( "{}: server changes recorded in {commit} (not notified yet)", target.name );
+					}
+
+
+					return Err( error );
+				}
 			}
 
 			None =>
@@ -274,20 +308,27 @@ pub fn notified_file( target: &Target ) -> PathBuf
 
 fn notified( target: &Target ) -> Result< Option<Oid> >
 {
-	match fs::read_to_string( notified_file(target) )
+	let file = notified_file( target );
+
+	match fs::read_to_string( &file )
 	{
-		Ok( text ) =>
+		Ok( text ) => match Oid::from_str( text.trim() )
 		{
-			Ok(Some
-			(
-				Oid::from_str(text.trim())
-					.with_context(|| format!( "{}: not a commit id", notified_file(target).display() ))?
-			))
+			Ok(oid) => Ok(Some(oid)),
+
+			// A crash while it was written, before it was written atomically: start anew, as for a commit gone
+			// from the history (spec §6.8 W9).
+			//
+			Err(_) =>
+			{
+				warn!( "watch: {} holds no commit id, starting from the deploy commit", file.display() );
+				Ok( None )
+			}
 		}
 
 		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok( None ),
 
-		Err(e) => Err(e).with_context( || format!( "reading {}", notified_file(target).display() ) )
+		Err(e) => Err(e).with_context( || format!( "reading {}", file.display() ) )
 	}
 }
 
@@ -295,7 +336,7 @@ fn notified( target: &Target ) -> Result< Option<Oid> >
 
 fn remember( target: &Target, head: Oid ) -> Result<()>
 {
-	fs::write( notified_file(target), format!("{head}\n") )
+	record::write_atomic( &notified_file(target), &format!("{head}\n") )
 
 		.with_context( || format!( "writing {}", notified_file(target).display() ) )
 }

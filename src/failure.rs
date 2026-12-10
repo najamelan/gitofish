@@ -8,8 +8,8 @@
 //!
 //! Writing them never fails an operation: they are reports, and the journal has everything anyway.
 //
-use crate   :: { import::*, Target } ;
-use std::io :: Write as _            ;
+use crate   :: { import::*, record, Target } ;
+use std::io :: Write as _                    ;
 
 
 fn failed_file  ( target: &Target ) -> PathBuf { target.lock.with_extension( "failed"           ) }
@@ -23,7 +23,7 @@ pub fn record( target: &Target, error: &anyhow::Error )
 {
 	let file = failed_file( target );
 
-	if let Err(e) = fs::write( &file, format!("{error:#}\n") )
+	if let Err(e) = record::write_atomic( &file, &format!("{error:#}\n") )
 	{
 		warn!( "{}: writing {}: {e}", target.name, file.display() );
 	}
@@ -112,7 +112,7 @@ pub fn set_notified( target: &Target, failure: Option<&str> ) -> Result<()>
 
 	let done = match failure
 	{
-		Some( text ) => fs::write( &file, text ),
+		Some( text ) => record::write_atomic( &file, text ),
 
 		None => match fs::remove_file( &file )
 		{

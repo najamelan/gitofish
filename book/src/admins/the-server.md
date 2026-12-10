@@ -103,3 +103,8 @@ of waiting:
 ```sh
 sudo systemctl start gitofish-watch-content.service
 ```
+
+The periodic check is best effort: what stops it from running (the timer disabled, gitolite broken,
+sudo refused) can't be notified through it. Such a run fails, and so does its service: look for it with
+`systemctl --failed`. A repo that takes longer than 10 minutes is stopped, counts as failed, and the
+other repos are still checked.

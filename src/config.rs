@@ -62,8 +62,40 @@ pub struct ServerConfig
 	/// The author and committer of server commits (spec §2.2 SYNC).
 	//
 	pub identity: Identity,
+
+	/// The command that tells someone about server changes (spec §9.3). Opt in: without it, the journal
+	/// only.
+	//
+	#[ serde( default ) ]
+	//
+	pub notify: Option<Notify>,
 }
 
+
+
+/// The notify command of the periodic check (spec §9.3).
+//
+#[ derive( Debug, Clone, Deserialize ) ]
+#[ serde( deny_unknown_fields ) ]
+//
+pub struct Notify
+{
+	/// The program and its arguments, no shell. `{subject}`, `{repo}` and `{host}` are replaced.
+	//
+	pub run: Vec<String>,
+
+	/// Seconds before it is killed. Default: 30.
+	//
+	#[ serde( default = "default_notify_timeout" ) ]
+	//
+	pub timeout: u64,
+}
+
+
+fn default_notify_timeout() -> u64
+{
+	30
+}
 
 
 /// The author and committer of the commits gitofish makes.

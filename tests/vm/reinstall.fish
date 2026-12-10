@@ -67,27 +67,30 @@ end
 
 # The installer's configuration.
 #
-#   config [--etc] [--file-owner <name>] [--binary <file>] [--repo <name>]
+#   config [--etc] [--watch] [--file-owner <name>] [--binary <file>] [--repo <name>]
 #
 function config
 
-	argparse etc file-owner= binary= repo= -- $argv; or return 1
+	argparse etc watch file-owner= binary= repo= -- $argv; or return 1
 
 	set --local owner  content
 	set --local bin    $binary
 	set --local extra  ""
 	set --local etc
+	set --local watch
 
 	set --query _flag_file_owner; and set owner $_flag_file_owner
 	set --query _flag_binary    ; and set bin   $_flag_binary
 	set --query _flag_repo      ; and set extra "    - { name: $_flag_repo, runtime_group: www-data }"
 	set --query _flag_etc       ; and set etc "etc:" "  admins:" "    - { name: admin, key: $work/admin.pub }"
+	set --query _flag_watch     ; and set watch "watch:" "  notify:" "    run: [ /usr/local/bin/notify-test, \"{subject}\" ]"
 
 	printf '%s\n' \
 		"server:" \
 		"  host: default" \
 		"  ssh_config: $repo/vm/.state/ssh_config" \
 		"binary: $bin" \
+		$watch \
 		"content:" \
 		"  file_owner: $owner" \
 		"  admins:" \
@@ -127,6 +130,7 @@ has   "the sudoers file's hash"             "$record" "\"/etc/sudoers.d/gitofish
 has   "the binary's hash"                   "$record" "\"/usr/local/lib/gitofish/gitofish\": \""
 has   "gitolite's rc"                       "$record" "\"/home/gitcontent/.gitolite.rc\": \""
 hasnt "no key"                              "$record" "ssh-ed25519"
+nok   "no timer without watch: (opt in)"    root test -e /etc/systemd/system/gitofish-watch-content.timer
 
 dev clone --quiet content:website $work/website 2>/dev/null
 dev -C $work/website checkout --quiet -b deploy
@@ -287,6 +291,55 @@ eq    "deployed"                            ( root cat /srv/gitofish/website/ind
 
 set subject ( root git --git-dir=/home/gitetc/repositories/etc.git log -1 --format=%s deploy )
 has   "the record change is the installer's commit" "$subject" "gitofish installer: "
+
+
+
+# ---- The periodic check (spec §9) --------------------------------------------------------------
+
+echo "== the periodic check"
+
+# The notify command: writes its subject and stdin to a file per repo.
+#
+root_sh "printf '%s\\n' '#!/bin/sh' '{ echo \"subject: \$1\"; cat; } >> /tmp/gitofish-notify-\$GITOFISH_REPO.txt' > /usr/local/bin/notify-test" \
+	"chmod 0755 /usr/local/bin/notify-test" \
+	"rm -f /tmp/gitofish-notify-*.txt"
+
+set out ( $install ( config --etc --watch ) 2>&1 )
+ok    "the installer, watch added"          test $status -eq 0
+has   "the plan says so"                    "$out" "change watch: 'false' → 'true'"
+eq    "the content timer is enabled"        ( root systemctl is-enabled gitofish-watch-content.timer ) enabled
+eq    "it runs"                             ( root systemctl is-active  gitofish-watch-content.timer ) active
+eq    "the etc timer too"                   ( root systemctl is-active  gitofish-watch-etc.timer     ) active
+has   "notify in the server configuration"  ( root cat /etc/gitofish/gitofish.yml | string collect ) 'notify: {"run": ["/usr/local/bin/notify-test", "{subject}"]'
+
+# Changes nobody pushes or fetches for: the service, started by hand instead of by the timer.
+#
+root_sh "echo dropped > /srv/gitofish/website/dropped.php" "echo dropped > /etc/gitofish-dropped.conf"
+
+ok    "the content check"                   root systemctl start gitofish-watch-content.service
+ok    "the etc check"                       root systemctl start gitofish-watch-etc.service
+
+eq    "website: a SECURITY commit"          ( root git --git-dir=/home/gitcontent/repositories/website.git log -1 --format=%s deploy ) "SECURITY: New/Modified files appeared on server"
+eq    "etc: a SECURITY commit"              ( root git --git-dir=/home/gitetc/repositories/etc.git log -1 --format=%s deploy )         "SECURITY: New/Modified files appeared on server"
+
+set --local sent ( root cat /tmp/gitofish-notify-website.txt | string collect )
+has   "website: notified"                   "$sent" "subject: gitofish: server changes in website on "
+has   "with the file"                       "$sent" "  A dropped.php"
+
+set sent ( root cat /tmp/gitofish-notify-etc.txt | string collect )
+has   "etc: notified"                       "$sent" "subject: gitofish: server changes in etc on "
+has   "with the file"                       "$sent" "  A gitofish-dropped.conf"
+
+# Nothing new: nothing sent.
+#
+root rm /tmp/gitofish-notify-website.txt
+ok    "again"                               root systemctl start gitofish-watch-content.service
+nok   "nothing sent"                        root test -e /tmp/gitofish-notify-website.txt
+
+set out ( $install ( config --etc ) 2>&1 )
+ok    "the installer, watch removed"        test $status -eq 0
+nok   "the content timer is gone"           root test -e /etc/systemd/system/gitofish-watch-content.timer
+nok   "the etc timer too"                   root test -e /etc/systemd/system/gitofish-watch-etc.timer
 
 
 rm -rf $work

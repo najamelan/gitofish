@@ -1,0 +1,47 @@
+#!/usr/bin/fish --no-config
+#
+# The periodic check (spec §9.1): run by the gitofish-watch timer of this gitolite instance, as its
+# hosting user. For every repo with a tree, `gitofish watch` as the file owner, through the same sudo
+# rule as the triggers, with the repo's gitolite options as arguments.
+#
+# Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @GITOLITE_DIR@, @FILE_OWNER@,
+# @CONFIG@ (the server configuration of the instance).
+
+cd /
+
+set --local gitolite @GITOLITE_DIR@/src/gitolite
+set --local failed
+
+# gitolite finds its rc through $HOME, which systemd sets for the service's user.
+#
+for repo in ( $gitolite list-phy-repos )
+
+	set --local tree ( $gitolite git-config $repo gitolite-options.ENV.GTF_TREE 2> /dev/null )
+
+	# A repo without a tree is not managed (P1).
+	#
+	test -n "$tree"; or continue
+
+	set --local options
+
+	for name in GITDIR BRANCH RUNTIME_GROUP REMOVE_DOT_GIT
+		set --append options "$( $gitolite git-config $repo gitolite-options.ENV.GTF_$name 2> /dev/null )"
+	end
+
+	sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ watch \
+		--repo           $repo       \
+		--tree           $tree       \
+		--git-dir        $options[1] \
+		--branch         $options[2] \
+		--runtime-group  $options[3] \
+		--remove-dot-git $options[4]
+	or set --append failed $repo
+
+end
+
+# One repo failing doesn't stop the others; the service fails, and the journal says which.
+#
+if set --query failed[1]
+	echo "gitofish watch: failed for: $failed" >&2
+	exit 1
+end

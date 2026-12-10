@@ -44,6 +44,7 @@ fn repo_of( args: &CliArgs ) -> &RepoArgs
 		Command::Adopt   { repo     }  |
 		Command::Apt     { repo, .. }  |
 		Command::Commit  { repo, .. }  |
+		Command::Watch   { repo     }  |
 		Command::PostGit { repo, .. } => repo
 	}
 }

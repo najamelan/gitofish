@@ -264,3 +264,26 @@ fn odd_process_names()
 
 	assert!( holder.start > 0 );
 }
+
+
+
+/// The periodic check doesn't wait (spec §9.2): a lock held by a live transaction is left, a free or
+/// stale one is taken.
+//
+#[ test ]
+//
+fn try_acquire_never_waits()
+{
+	let (_dir, path) = lock_file();
+	let a            = Transaction::start();
+	let b            = Transaction::start();
+
+	assert!( lock::try_acquire( &path, a.holder() ).expect("free")    );
+	assert!( !lock::try_acquire( &path, b.holder() ).expect( "held" ) );
+	lock::check( &path, a.holder() ).expect( "still a's" );
+
+	a.end();
+
+	assert!( lock::try_acquire( &path, b.holder() ).expect("stale") );
+	lock::check( &path, b.holder() ).expect( "b's now" );
+}

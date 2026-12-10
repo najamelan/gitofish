@@ -247,6 +247,34 @@ pub fn acquire( path: &Path, holder: Holder, mut waiting: impl FnMut(Holder) ) -
 
 
 
+/// Take the lock for `holder` if no other live transaction holds it, without waiting: `false` when one
+/// does. For the periodic check (spec §9.2), which skips a repo an operation works on.
+//
+pub fn try_acquire( path: &Path, holder: Holder ) -> Result<bool>
+{
+	let mut lock = LockFile::open( path )?;
+
+	match lock.holder()?
+	{
+		Some( other ) if other != holder && other.is_alive() => Ok( false ),
+
+		stale_or_free =>
+		{
+			if let Some( stale ) = stale_or_free.filter( |h| *h != holder )
+			{
+				warn!( "{}: taking over the stale lock of transaction {}", path.display(), stale.pid );
+			}
+
+
+			lock.set( Some(holder) )?;
+
+			Ok( true )
+		}
+	}
+}
+
+
+
 /// Release the lock, if `holder` holds it. A lock held by someone else is left alone: this
 /// transaction lost it (it was taken over as stale), and the new holder must keep it.
 //

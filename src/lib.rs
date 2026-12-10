@@ -48,6 +48,7 @@ pub mod sync        ;
 pub mod target      ;
 pub mod transport   ;
 pub mod validate    ;
+pub mod watch       ;
 
 pub use
 {

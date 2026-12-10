@@ -659,7 +659,7 @@ fn pending_file( target: &Target ) -> PathBuf
 
 /// A program, as an absolute path or found on [`PATH`].
 //
-fn program( name: &str ) -> Option<PathBuf>
+pub(crate) fn program( name: &str ) -> Option<PathBuf>
 {
 	match name.starts_with('/')
 	{
@@ -670,9 +670,7 @@ fn program( name: &str ) -> Option<PathBuf>
 
 
 
-/// Run one command of an entry (spec §8.5): no shell, in the tree, with a cleared environment, stdin
-/// from `/dev/null`, umask `022`, and a time limit, after which it is killed with its process group.
-/// Returns whether it succeeded, and its output, stdout and stderr together.
+/// Run one command of an entry (spec §8.5), in the tree.
 //
 fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid ) -> Result<(bool, String)>
 {
@@ -684,28 +682,70 @@ fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid 
 	};
 
 
-	// A file, not a pipe: a daemon the command starts may keep a pipe open forever.
-	//
-	let out_path = target.lock.with_extension( "output" );
-	let out      = fs::File::create( &out_path ).with_context( || format!( "creating {}", out_path.display() ) )?;
 	let old_text = if old.is_zero() { String::new() } else { old.to_string() };
 
-	let mut command = Command::new( &path );
+	let env = [
+		( "GITOFISH_REPO", target.name.clone() ) ,
+		( "GITOFISH_OLD" , old_text            ) ,
+		( "GITOFISH_NEW" , new.to_string()     ) ,
+	];
+
+	run_command
+	(
+		&path                                   ,
+		&args[1..]                              ,
+		&target.tree                            ,
+		&env                                    ,
+		None                                    ,
+		entry.timeout                           ,
+		&target.lock.with_extension( "output" ) ,
+
+	).with_context( || format!( "on_deploy '{}': running {}", entry.name, path.display() ) )
+}
+
+
+
+/// Run a command as gitofish runs every command it is configured with (spec §8.5, §9.3): no shell, in
+/// `dir`, with a cleared environment but for the fixed `PATH`, `LANG` and `env`, stdin from the file
+/// `stdin` or `/dev/null`, umask `022`, and a time limit, after which it is killed with its process
+/// group. Its output goes to the file `output`, then is returned with whether it succeeded.
+//
+pub(crate) fn run_command
+(
+	program: &Path             ,
+	args   : &[String]         ,
+	dir    : &Path             ,
+	env    : &[(&str, String)] ,
+	stdin  : Option<&Path>     ,
+	timeout: Duration          ,
+	output : &Path             ,
+)
+	-> Result<(bool, String)>
+{
+	// A file, not a pipe: a daemon the command starts may keep a pipe open forever.
+	//
+	let out = fs::File::create( output ).with_context( || format!( "creating {}", output.display() ) )?;
+
+	let input = match stdin
+	{
+		Some( path ) => Stdio::from( fs::File::open( path ).with_context( || format!( "opening {}", path.display() ) )? ),
+		None         => Stdio::null()
+	};
+
+	let mut command = Command::new( program );
 
 
 	command
 
-		.args       ( &args[1..]   )
-		.current_dir( &target.tree )
+		.args       ( args )
+		.current_dir( dir  )
 		.env_clear()
-		.env   ( "PATH"          , PATH            )
-		.env   ( "LANG"          , "C.UTF-8"       )
-		.env   ( "GITOFISH_REPO" , &target.name    )
-		.env   ( "GITOFISH_OLD"  , old_text        )
-		.env   ( "GITOFISH_NEW"  , new.to_string() )
-		.stdin ( Stdio::null()                     )
-		.stdout( out.try_clone()?                  )
-		.stderr( out                               )
+		.env( "PATH", PATH      )
+		.env( "LANG", "C.UTF-8" )
+		.envs( env.iter().map( |(k, v)| (k, v) ) )
+		.stdin ( input            )
+		.stdout( out.try_clone()? )
+		.stderr( out              )
 		.process_group(0);
 
 
@@ -716,9 +756,9 @@ fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid 
 
 	umask( before );
 
-	let mut child = child.with_context( || format!( "on_deploy '{}': starting {}", entry.name, path.display() ) )?;
+	let mut child = child.with_context( || format!( "starting {}", program.display() ) )?;
 
-	let deadline = Instant::now() + entry.timeout;
+	let deadline = Instant::now() + timeout;
 
 
 	let status = loop
@@ -742,25 +782,25 @@ fn execute( target: &Target, entry: &Entry, args: &[String], old: Oid, new: Oid 
 	};
 
 
-	let output = fs::read( &out_path ).map( |b| String::from_utf8_lossy( &b ).into_owned() ).unwrap_or_default();
-	let _      = fs::remove_file( &out_path );
+	let text = fs::read( output ).map( |b| String::from_utf8_lossy( &b ).into_owned() ).unwrap_or_default();
+	let _    = fs::remove_file( output );
 
 	match status
 	{
 		Some( status ) =>
 		{
-			let mut output = output;
+			let mut text = text;
 
 
 			if !status.success()
 			{
-				output.push_str( &format!( "\n({status})" ) )
+				text.push_str( &format!( "\n({status})" ) )
 			}
 
 
-			Ok( ( status.success(), output ) )
+			Ok( ( status.success(), text ) )
 		}
 
-		None => Ok( ( false, format!( "{output}\n(killed after {} seconds)", entry.timeout.as_secs() ) ) )
+		None => Ok( ( false, format!( "{text}\n(killed after {} seconds)", timeout.as_secs() ) ) )
 	}
 }

@@ -43,6 +43,7 @@ deletes it after every deploy, for code that behaves differently inside a git re
 | before any git operation on a managed repo (push, fetch, clone) | commit and push changes in the tree |
 | during a push, before the deploy branch moves | deploy the new commit; a failure rejects the push |
 | after a push to `gitolite-admin` | set each repo's `HEAD` to its deploy branch; join new runtime groups |
+| every 15 minutes, if you turned on the periodic check | commit and push changes in each tree, notify new server changes |
 
 ## Logs
 
@@ -54,3 +55,47 @@ journalctl -t gitofish
 
 Every server commit, every deploy, every restored tree, every refused setting is there, with the
 repo's name.
+
+## The periodic check
+
+gitofish records a change on the server when someone fetches or pushes. If nobody does for weeks, a
+file dropped into a site waits that long to be noticed. The periodic check is a timer that records
+changes without waiting for a git operation, and tells you about them. It is off unless you turn it
+on, in the installer's configuration:
+
+```yaml
+watch:
+  interval: 15min          # default
+  notify:
+    run: [ /usr/bin/curl, -fsS, -H, "Title: {subject}", --data-binary, "@-", "https://ntfy.sh/a-long-random-topic" ]
+```
+
+Run the installer again to apply it ([Running it again](installing.md#running-it-again)). Without
+`notify`, a change is a warning in the journal only (`journalctl -t gitofish`).
+
+You get a notification for every `SECURITY` commit: a change nobody pushed, found by the timer or by
+someone's fetch, with the files it changed. Not for pushes, package installs or the installer's own
+commits. If the check itself fails (a disk not mounted, a git dir changed by hand), you hear about
+that too.
+
+`notify` runs a program, with no shell: `{subject}`, `{repo}` and `{host}` in its arguments are
+filled in, and the text comes on its standard input. gitofish doesn't send mail or talk to any service
+itself, so anything you can reach with a command works:
+
+| How | `run` |
+|---|---|
+| a push notification on your phone, with [ntfy](https://ntfy.sh) (no account; the topic name is the secret, or host your own) | `[ /usr/bin/curl, -fsS, -H, "Title: {subject}", --data-binary, "@-", "https://ntfy.sh/<topic>" ]` |
+| mail, if the server can send it (`msmtp-mta` relays through an SMTP account you have) | `[ /usr/bin/mail, -s, "{subject}", "you@example.org" ]` |
+| a chat webhook (Slack, Matrix, Discord) | a small script of yours that wraps the text in the JSON the webhook wants, then `curl` |
+| a text message | your provider's HTTP API, with `curl` |
+
+The command runs as the file owner (`content`, or `root` for `/etc`), which can read the server
+configuration it is in: a token in it is safe from the sites' runtime users, not from the server's
+administrators.
+
+The timers are `gitofish-watch-content.timer` and `gitofish-watch-etc.timer`. To check now instead
+of waiting:
+
+```sh
+sudo systemctl start gitofish-watch-content.service
+```

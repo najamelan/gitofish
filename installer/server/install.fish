@@ -385,6 +385,10 @@ function local_code --argument-names dir remote remote_group
 	install_template $stage/files/gitolite/triggers/gitofish-post-compile     $gf/triggers/gitofish-post-compile     root:$gl 0750
 	install_template $stage/files/gitolite/triggers/gitofish-post-git         $gf/triggers/gitofish-post-git         root:$gl 0750
 
+	# The periodic check's script (spec §9.1). Installed with the rest: only the timer is opt in.
+	#
+	install_template $stage/files/gitolite/watch                              $gf/watch                              root:$gl 0750
+
 end
 
 
@@ -718,7 +722,11 @@ function step_server_config
 		"#" \
 		"identity:" \
 		"  name:  \"$gtf_identity_name\"" \
-		"  email: \"$gtf_identity_email\"" > $tmp
+		"  email: \"$gtf_identity_email\"" \
+		"" \
+		"# The notify command of the periodic check (spec §9.3), when configured." \
+		"#" \
+		$gtf_notify_yaml > $tmp
 
 	put $tmp /etc/gitofish/gitofish.yml root:$gtf_group_gitofish 0640
 	rm $tmp
@@ -867,7 +875,11 @@ function step_etc_gitofish
 		"" \
 		"identity:" \
 		"  name:  \"$gtf_etc_identity_name\"" \
-		"  email: \"$gtf_etc_identity_email\"" > $tmp
+		"  email: \"$gtf_etc_identity_email\"" \
+		"" \
+		"# The notify command of the periodic check (spec §9.3), when configured." \
+		"#" \
+		$gtf_notify_yaml > $tmp
 
 	put $tmp $etc_config root:root 0600
 	rm $tmp
@@ -1006,6 +1018,82 @@ function etc_apt_hooks
 		"// A hook never stops apt." \
 		"DPkg::Pre-Invoke  { \"$cmd pre  $args || true\"; };" \
 		"DPkg::Post-Invoke { \"$cmd post $args || true\"; };"
+
+end
+
+
+# ---------------------------------------------------------------------------------------------
+# The periodic check (spec §9)
+# ---------------------------------------------------------------------------------------------
+
+# The timer of one instance: installed and started with `watch:` in the configuration (opt in), removed
+# without it, also when it was installed by an earlier run.
+#
+# usage: watch_timer <instance name> <hosting user> <LOCAL_CODE dir name>
+#
+function watch_timer --argument-names name hu code
+
+	set --local unit /etc/systemd/system/gitofish-watch-$name
+
+	if test $gtf_watch != true
+
+		test -e $unit.timer; or return 0
+
+		systemctl disable --now --quiet gitofish-watch-$name.timer
+		rm --force $unit.timer $unit.service
+		systemctl daemon-reload                                                      ; or die "systemctl daemon-reload"
+
+		echo "$name: timer removed"
+		return 0
+
+	end
+
+	put_lines $unit.service root:root 0644 \
+		"# Written by the gitofish installer: the periodic check of the $name instance (spec §9)." \
+		"" \
+		"[Unit]" \
+		"Description=gitofish: the periodic check of the $name instance" \
+		"" \
+		"[Service]" \
+		"Type=oneshot" \
+		"User=$hu" \
+		"ExecStart=$gtf_path_gitofish/$code/watch"
+
+	put_lines $unit.timer root:root 0644 \
+		"# Written by the gitofish installer: the periodic check of the $name instance (spec §9)." \
+		"" \
+		"[Unit]" \
+		"Description=gitofish: the periodic check of the $name instance, every $gtf_watch_interval" \
+		"" \
+		"[Timer]" \
+		"OnActiveSec=5min" \
+		"OnUnitInactiveSec=$gtf_watch_interval" \
+		"RandomizedDelaySec=1min" \
+		"" \
+		"[Install]" \
+		"WantedBy=timers.target"
+
+	systemctl daemon-reload                                                          ; or die "systemctl daemon-reload"
+	# Restarted, not only started: a changed interval applies now.
+	#
+	systemctl enable --quiet gitofish-watch-$name.timer                              ; or die "enabling gitofish-watch-$name.timer"
+	systemctl restart gitofish-watch-$name.timer                                     ; or die "starting gitofish-watch-$name.timer"
+
+	echo "$name: every $gtf_watch_interval"
+
+end
+
+
+function step_watch
+
+	title "The periodic check"
+
+	test $gtf_content = true; and watch_timer content $gtf_hosting_user     gitolite
+	test $gtf_etc     = true; and watch_timer etc     $gtf_etc_hosting_user gitolite-etc
+
+	test $gtf_watch = true; and test -z "$gtf_notify_yaml"; and echo "No notify command: server changes are reported in the journal only."
+
+	return 0
 
 end
 
@@ -1290,6 +1378,7 @@ else if test $gtf_etc = true
 
 end
 
+step_watch
 step_record
 
 test $gtf_etc = true; and step_etc_commit

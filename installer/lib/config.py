@@ -97,7 +97,7 @@ def convert( path ):
 	if not isinstance( cfg, dict ):
 		fail( "the configuration must be a mapping" )
 
-	known = { "server", "binary", "paths", "groups", "runtime_groups", "content", "etc" }
+	known = { "server", "binary", "paths", "groups", "runtime_groups", "watch", "content", "etc" }
 	unknown = set( cfg ) - known
 
 	if unknown:
@@ -150,6 +150,11 @@ def convert( path ):
 	out["runtime_groups"] = allow
 
 
+	# The periodic check (spec §9). Opt in: without `watch:`, no timer; without `notify:`, the journal only.
+	#
+	out.update( convert_watch( get( cfg, "watch", None, dict, "config" ) ) )
+
+
 	# The content module (the only module of phase 1). Absent means: not installed.
 	#
 	content = get( cfg, "content", None, dict, "config" )
@@ -171,6 +176,57 @@ def convert( path ):
 		fail( "the configuration has neither a content nor an etc module: nothing to install" )
 
 	return out
+
+
+def convert_watch( w ):
+
+	r = { "watch": "false", "watch_interval": "", "notify_yaml": "" }
+
+	if w is None:
+		return r
+
+	unknown = set( w ) - { "interval", "notify" }
+
+	if unknown:
+		fail( f"watch: unknown keys: {', '.join( sorted( unknown ) )}" )
+
+	# A systemd time span: 15min, 1h, 1h30min.
+	#
+	interval = get( w, "interval", "15min", str, "watch" )
+
+	if not re.match( r"^([0-9]+(us|ms|s|sec|m|min|h|hr|d|w)?)+$", interval ):
+		fail( f"watch.interval: '{interval}' is not a time span like 15min or 1h" )
+
+	r["watch"         ] = "true"
+	r["watch_interval"] = interval
+
+	notify = get( w, "notify", None, dict, "watch" )
+
+	if notify is not None:
+
+		unknown = set( notify ) - { "run", "timeout" }
+
+		if unknown:
+			fail( f"watch.notify: unknown keys: {', '.join( sorted( unknown ) )}" )
+
+		run = get( notify, "run", None, list, "watch.notify" ) or fail( "watch.notify.run is required: the program and its arguments" )
+
+		if not all( isinstance( a, str ) and a for a in run ):
+			fail( "watch.notify.run: the program and its arguments, as non empty strings" )
+
+		if not run[0].startswith( "/" ):
+			fail( f"watch.notify.run: '{run[0]}': the program as an absolute path" )
+
+		timeout = get( notify, "timeout", 30, int, "watch.notify" )
+
+		if isinstance( timeout, bool ) or timeout < 1:
+			fail( "watch.notify.timeout: seconds, at least 1" )
+
+		# For the server configurations: one line of JSON, which is YAML.
+		#
+		r["notify_yaml"] = "notify: " + json.dumps( { "run": run, "timeout": timeout }, ensure_ascii=False )
+
+	return r
 
 
 def admins_of( section, where, reserved, local_file ):
@@ -349,7 +405,8 @@ NOT_RECORDED = { "ssh_host", "ssh_config", "binary", "admin_key", "etc_admin_key
 
 # Kinds of keys (spec §3.6). Everything else is fixed: changing it means moving data.
 #
-CHANGEABLE = { "host_name", "runtime_groups", "identity_name", "identity_email", "etc_identity_name", "etc_identity_email" }
+CHANGEABLE = { "host_name", "runtime_groups", "identity_name", "identity_email", "etc_identity_name", "etc_identity_email",
+               "watch", "watch_interval", "notify_yaml" }
 ADMINS     = { "admin_name", "etc_admin_name" }   # and repo_*: gitolite-admin's after the install
 
 # The configuration's names of the keys, for messages.
@@ -357,6 +414,9 @@ ADMINS     = { "admin_name", "etc_admin_name" }   # and repo_*: gitolite-admin's
 NAMES = {
 	"host_name"           : "server.host_name"        ,
 	"runtime_groups"      : "runtime_groups"          ,
+	"watch"               : "watch"                   ,
+	"watch_interval"      : "watch.interval"          ,
+	"notify_yaml"         : "watch.notify"            ,
 	"hosting_user"        : "content.hosting_user"    ,
 	"hosting_home"        : "content.hosting_home"    ,
 	"file_owner"          : "content.file_owner"      ,
@@ -389,7 +449,7 @@ def name_of( key ):
 def module_of( key ):
 	"""content, etc, or None for keys both modules share."""
 
-	if key in ( "content", "etc" ) or key.startswith( ( "path_", "group_" ) ) or key in ( "runtime_groups", "host_name" ):
+	if key in ( "content", "etc" ) or key.startswith( ( "path_", "group_" ) ) or key in ( "runtime_groups", "host_name", "watch", "watch_interval", "notify_yaml" ):
 		return None
 
 	return "etc" if key.startswith( "etc_" ) else "content"

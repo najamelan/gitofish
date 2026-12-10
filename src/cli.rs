@@ -150,6 +150,18 @@ pub enum Command
 		repo: RepoArgs,
 	},
 
+	/// The periodic check (spec §9): SYNC without a git operation, skipping a repo whose lock is held,
+	/// then notify new `SECURITY` commits. Run by the watch timer, as the file owner.
+	//
+	Watch
+	{
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+	},
+
 	/// gitolite's POST_GIT trigger: SYNC, then release the lock.
 	//
 	PostGit

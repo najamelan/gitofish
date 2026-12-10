@@ -3,7 +3,7 @@
 use
 {
 	crate :: { import::*, actions, adopt, apt, cli::AptStep, config, deploy, lock::{ self, Holder } } ,
-	crate :: { permissions, sync, sync_locked, CliArgs, Command, ServerConfig, Target               } ,
+	crate :: { permissions, sync, sync_locked, watch, CliArgs, Command, ServerConfig, Target        } ,
 };
 
 
@@ -126,6 +126,27 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			let target = Target::from_args( &repo, config )?;
 
 			sync_locked( &target, &config.identity, &message ).map( |_| () )
+		}
+
+		Command::Watch { repo } =>
+		{
+			// The installer upgrades the server (spec §3.6): the next run checks.
+			//
+			if Path::new( config::MAINTENANCE ).exists()
+			{
+				return Ok(());
+			}
+
+
+			let target = Target::from_args( &repo, config )?;
+
+			watch::watch
+			(
+				&target                ,
+				&config.identity       ,
+				config.notify.as_ref() ,
+				&watch::host_name()    ,
+			)
 		}
 
 		Command::PostGit { repo, transaction } =>

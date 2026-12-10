@@ -10,7 +10,8 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 
 ## Features: decide before implementation
 
-- **Q10.** Should detection also run without a git operation (timer + alert)?
+- **Q10 → §9 (draft).** Detection also runs without a git operation: a timer, and a notification
+  command the admin configures.
 
 ## etc and homes (later modules)
 

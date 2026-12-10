@@ -1,0 +1,112 @@
+# 9. The periodic check  [draft]
+
+Q10. gitofish records a server change (P2) when a git operation runs: a fetch or push SYNCs first.
+On a server nobody pushes to for weeks, a file dropped into a website or a changed `/etc/sudoers`
+stays unrecorded, and nobody hears of it, for weeks. The periodic check closes that gap:
+
+- a timer SYNCs every managed repo, so a change becomes a `SECURITY` commit within minutes (§9.1,
+  §9.2);
+- gitofish tells someone about every `SECURITY` commit, through a command the admin configures
+  (§9.3). gitofish itself sends no mail and talks to no service.
+
+## 9.1 The timer
+
+One systemd timer per gitolite instance, installed and enabled by the installer:
+`gitofish-watch-content.timer`, `gitofish-watch-etc.timer`. A timer rather than a cron job: it logs
+to the journal like everything else of gitofish, a run never starts while the previous one still
+runs, and systemd is on every server the installer supports.
+
+- `OnBootSec=5min`, `OnUnitInactiveSec=<interval>` (default 15 minutes), `RandomizedDelaySec=1min`.
+- The service runs as the instance's **hosting user**, not root: `<gitofish_dir>/<LOCAL_CODE>/watch`,
+  a fish script next to the triggers.
+- The script asks gitolite which repos have a tree (`gitolite list-phy-repos`, then `gitolite
+  git-config <repo> gitolite-options.ENV.GTF_TREE`, as the post-compile trigger does), and for each
+  runs `gitofish watch` through the same sudo rule as the triggers, as the file owner (root for the
+  etc instance), with the same arguments.
+
+No new privilege: the hosting user may already run the binary as the file owner (§5.4).
+
+## 9.2 `gitofish watch`
+
+For one repo:
+
+1. Take the repo lock **without waiting**, held by the watch process itself. If an operation holds
+   it, skip this repo: that operation SYNCs anyway.
+2. SYNC (§2.2), with the usual message: a change found by the timer is a `SECURITY` commit like any
+   other.
+3. Release the lock.
+4. Notify (§9.3).
+
+An error in SYNC (an unmounted disk, a git dir changed by hand, §6) is exactly what someone should
+hear about: it is notified too, and logged. The other repos are checked regardless.
+
+## 9.3 Notifications
+
+**What is notified:** every `SECURITY` commit on a repo's deploy branch, whatever found it (the timer,
+or a fetch or push), and errors of `gitofish watch`. Not the commits that explain themselves: a
+developer's push, apt's (§7.8), the adoption (§7.6), the installer's (§3.6).
+
+Only `gitofish watch` sends notifications, also for the commits that operations made: an operation
+never waits on a notification, and there is one place where the command runs. So a `SECURITY` commit
+made during a fetch is notified at the next timer run, at most one interval later.
+
+**Which commits are new:** `<git_dirs>/<repo>.notified` holds the last deploy commit the watch
+looked at. Each run notifies the `SECURITY` commits between it and the deploy branch, then moves it.
+Without the file (the first run), it is written without notifying: history from before the watch is
+not news. When the notification fails, the file isn't moved: the next run tries again.
+
+**The command** is configured in the server configuration (`gitofish.yml`, `etc.yml`):
+
+```yaml
+notify:
+  run: [ /usr/bin/curl, -fsS, -H, "Title: {subject}", --data-binary, "@-", "https://ntfy.sh/my-topic" ]
+  timeout: 30
+```
+
+- It runs as the file owner, like the actions of §8: no shell, the fixed `PATH`, a cleared
+  environment, the timeout, its output to the journal.
+- In the arguments, `{subject}`, `{repo}` and `{host}` are replaced. `{subject}`: `gitofish: server
+  changes in <repo> on <host>`, or `gitofish: the check of <repo> on <host> failed`.
+- On stdin, the text: per commit, its id and the files it changed (`M index.html`, `A evil.php`,
+  at most 50, then a count), or the error.
+- Environment: `GITOFISH_REPO`, `GITOFISH_HOST`, `GITOFISH_COMMITS` (the ids, space separated).
+- One notification per repo per run, with all its new commits.
+
+**Without `notify`:** the journal only, a warning per commit: `gitofish: <repo>: server changes
+recorded in <commit>`. Monitoring that reads the journal (logcheck, a journal forwarder) sees that.
+
+The command is how any transport works, without gitofish knowing it. The book gives recipes:
+
+| Transport | Command |
+|---|---|
+| Phone push (ntfy, no account, can be self-hosted) | `curl -fsS -H "Title: {subject}" --data-binary @- https://ntfy.sh/<topic>` |
+| Mail, with an MTA on the server (e.g. `msmtp-mta` relaying to an SMTP account) | `mail -s "{subject}" admin@example.org` |
+| Chat (Slack, Matrix, Discord webhooks) | `curl` to the webhook; JSON needs a small script that wraps stdin |
+| SMS | the provider's HTTP API, with `curl` |
+
+A secret in the command (a webhook URL, a token) is readable by the file owner, which can read the
+server configuration (§5.4).
+
+## 9.4 The installer
+
+```yaml
+watch:
+  interval: 15min      # systemd time span; false: no timer
+  notify:
+    run: [ … ]
+    timeout: 30
+```
+
+At the top level of the installer's configuration: both instances use it. The installer writes
+`notify` into each server configuration, installs the timer and service units, and enables the
+timers. `watch` is changeable when running the installer again (§3.6).
+
+## 9.5 Tests
+
+- L1: `gitofish watch` commits a change and releases the lock; skips a repo whose lock is held; the
+  `.notified` file (first run silent, a fetch's `SECURITY` commit notified by the next watch, apt and
+  developer commits not notified, a failing command retried); argument placeholders; a SYNC error
+  notified.
+- L3: the timers are enabled for both instances; a file dropped into a website and `/etc` becomes a
+  commit without any git operation (the service started by hand, `systemctl start`); the notify
+  command (a script that writes stdin to a file) receives the commit and the file names.

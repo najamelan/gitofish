@@ -1,4 +1,4 @@
-# 6. Failures and hardening  [agreed: the fetch and push path, the etc module, the periodic check; the installer still to walk]
+# 6. Failures and hardening  [agreed, as built]
 
 The happy path (§2, §7, §8, §9) says what happens when every step succeeds. This section walks
 through every step again and asks: "what if this fails, and what should happen then?". A failure
@@ -375,8 +375,74 @@ nothing happens.
 - **A. W4:** a limit per repo in the script, 10 minutes (agreed).
 - **B. W12:** best effort, one sentence in the book (agreed).
 
+## 6.9 The installer  [agreed, as built]
+
+The installer runs from the admin's machine over ssh (§3.1); its server side runs as root, step after
+step (§3.3). All refusals come before the first change (§3.6). What is left is a run that stops after
+it changed something: a failed command (a package mirror down, the clone of gitolite), a dropped ssh
+connection, a crash.
+
+### A run that stops halfway
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| I1  | **A first install stops halfway** | The record is written only at the end. The next run finds "signs of gitofish" without a record and stops; and each step refuses what the last run created ("user 'gitcontent' exists already"). **The server can't be installed any more** without removing every user, group, directory and file by hand, and the installer doesn't say which. | admin |
+| I2  | **Adding a module stops halfway** (the etc module after `/etc/.git` was moved or etckeeper purged) | The same: the record has no etc module, and its steps refuse what exists ("/var/lib/gitofish-etc exists already"). Undoing isn't possible: etckeeper is purged. | admin |
+| I3  | **An upgrade stops halfway** | Some files are new, some old, the record is the old one; the maintenance file is removed (§3.6, when the server side ends with an error). Operations run on the mix until the next run rewrites everything. | admin |
+| I4  | An upgrade stops after rewriting files, before the record | **The next run refuses:** the rewritten files differ from the old record's hashes, "changed by hand". | admin |
+| I5  | The ssh connection drops (a laptop's lid, a network) | The server side gets `SIGHUP` and stops wherever it is: I1–I4. During an upgrade, the maintenance file stays, and **every push is refused** ("try again in a minute") until the next run, or a reboot. The stage directory (the configuration, with a notify token) stays in the ssh user's `mktemp` directory. | admin |
+
+**A run that stopped is finished by running the installer again** (forward, never undone:
+I2 can't be undone).
+
+- **The record is written at the start too,** before the first change: `state: installing`, the
+  configuration, the modules being added. At the end of a run that succeeded, `state: installed`.
+- **What the run creates is written down as it is created**, in the record: the users, the groups,
+  the directories and the files the steps refuse to overwrite.
+- **A run that finds `state: installing`** compares the configuration with it like an upgrade (the
+  fixed keys must match), then runs the same steps again. A step that finds something it would create
+  accepts it when the record says this install created it (and sets its owner and mode again), and
+  refuses it otherwise, as now. The steps that can run twice already do (packages, `gitofish adopt`,
+  §6.7 E41–E43; `scrub_history`, with `filter-branch --force`).
+- **I4:** the hash of each file goes into the record as soon as it is written (by `put`): a run
+  that stops leaves the record with the hashes of what it wrote, and the next run doesn't take them
+  for files changed by hand. (A crash between a file's rename and the record's leaves one file
+  "changed by hand": the message says to remove it.)
+- **I5:** nothing more: the next run finishes what the dropped one started, and removes the
+  maintenance file. The server side removes the stage directory itself when it ends, also on an error.
+
+### The rest
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| I6  | The POST_COMPILE trigger can't point HEAD at the branch, or the file owner can't join the runtime group | Never fails, by design: gitolite would skip the triggers after it, the update of the ssh keys among them. The admin who pushed `gitolite-admin` sees why; the repo's first push then fails, closed (done; the book's troubleshooting says what to do). | admin |
+| I7  | `join-runtime-group` refuses (a group not allowed, denied, missing) or `usermod` fails | Refused, told and logged (done). | admin |
+| I8  | The installer's commit of its changes to `/etc` fails | A warning, not a failed install; the next operation records them as `SECURITY` (done, §3.6). | (healed) |
+| I9  | The pinned gitolite tag doesn't resolve to the pinned commit | Stop before changing anything (done). | admin |
+
+### As built
+
+- The record (`/etc/gitofish/installed.yml`) of a run in progress: `state: installing`, `base` (an
+  install existed before the run), `adding` (the modules it adds), the configuration, `created`
+  (`user …`, `group …`, `dir …`, each written before it is created) and `files`. `/etc/gitofish` is
+  created first, at the start, for it. A run that succeeds writes `state: installed`, without
+  `created`.
+- `config.py` reads a record in progress: the plan says "finish the run that stopped"; the keys of a
+  module being added can't change (what was created was made with them), except its admins and repos,
+  which are the configuration's until the module is installed; a module being added can't be left out.
+- The steps accept what the record says this install created: users (`useradd` skipped; the file
+  owner's groups set with `usermod`), groups, directories, the gitolite clone (cloned again), files
+  of the record (the sudoers files), the gitfile `/etc/.git` that points to the etc git dir; the keydir
+  of gitolite-admin is committed only when it changed.
+- The server side removes the stage when it ends, however it ends.
+- Tested in `tests/vm/reinstall.fish`: a first install stopped by a sudoers file that isn't
+  gitofish's, then finished; the etc module stopped in `gitofish adopt` by a mode no rule can express,
+  then finished; an upgrade stopped after it wrote a new binary (an immutable server configuration),
+  then finished without "changed by hand".
+
+### Decisions
+
+- **A. I1–I5:** finish a stopped run by running the installer again (agreed), and I4 (agreed).
 ## Still to walk
 
-- The installer (§3): the first run, a run that stops halfway, running it again, a push to
-  `gitolite-admin` (the POST_COMPILE trigger), the runtime group helper; for the etc module: moving
-  `/etc/.git`, purging etckeeper, `scrub_history` stopped halfway.
+Nothing: every part is agreed and built.

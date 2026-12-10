@@ -198,10 +198,13 @@ It holds:
 
 With the etc module, the record is in the etc repo like the rest of `/etc`.
 
-The record is written at the end of a run that succeeded, and only then: a run that failed half way
-leaves the old record. **No record and no gitofish:** a first install (§3.3). **No record but signs
-of gitofish** (`/etc/gitofish`, or the gitofish dir): the installer stops; installations from before
-the record exist only in tests.
+The record is written at the start of every run too, as a run in progress, and kept up to date as the
+run creates users, groups, directories and files: a run that stops half way is finished by running the
+installer again (§6.9). A run that succeeds ends with the record of what is installed.
+
+**No record and no gitofish:** a first install (§3.3). **No record but signs of gitofish**
+(`/etc/gitofish`, or the gitofish dir): the installer stops; installations from before the record exist
+only in tests.
 
 ### The plan
 

@@ -65,13 +65,15 @@ moves (P8). The first that fails stops the others,
 restores `old` and rejects the push with its output. After a restore, nothing runs: the files of
 `old` are back, and no action ever ran for `new`.
 
-**Actions:** after the deploy is final, in POST_GIT, after its SYNC and **before UNLOCK**: a
-second push waits until the actions of the first are done, so two reloads never overlap. DEPLOY
-writes the actions it selected to a file next to the repo lock (`<lock>.actions`); POST_GIT runs
-them and removes the file. The file holds the transaction id: POST_GIT runs only the actions of its
-own operation, and removes the file before running them, so that a crash never runs them twice. Their output goes to the developer's terminal, each line prefixed with
-the entry's name: POST_GIT runs in the developer's ssh session after git has finished, and its stderr
-reaches them (confirmed in the VM by `test-etc`).
+**Actions:** after the deploy is final, in the `reference-transaction` hook's **`committed` state**,
+still under the lock: a second push waits until the actions of the first are done, so two reloads
+never overlap. Not in POST_GIT, as first built: gitolite skips POST_GIT when git fails, which it does
+when the developer presses Ctrl-C, and the actions of a deploy that landed were lost (§6.1 E40,
+§91.4). git runs the `committed` state even then. The deploy record (§6.3) says which deploy it was;
+it is removed after the actions, so that a crash during them is reported to the admin by the next
+operation, never run twice (E37). Their output goes to the developer's terminal, each line prefixed
+with the entry's name (git passes a hook's stderr on, as `remote:` lines); once the developer is
+gone, the output is lost, and the actions still run.
 
 **Never for server changes:** a `SECURITY` commit, an apt run or an adoption runs no check and no
 action. apt runs its packages' own reloads.
@@ -148,8 +150,9 @@ program fails it, since that is a typo.
 L2: parsing (`when`, the command split, a list, unknown keys, a relative program not on the fixed
 `PATH`, `false`, a replaced built-in keeping its place), `on_deploy` refused in a content tree, the
 selection by changed paths (submodules, the first deploy), a built-in skipped when its program is
-missing, a failing check restores `old`, the actions file written by DEPLOY and consumed by
-POST_GIT, the time limit, the cleared environment.
+missing, a failing check restores `old`, the actions run from the deploy's commits, the time limit,
+the cleared environment; actions of a deploy whose `committed` state never ran are written down, not
+run (`tests/actions.rs`).
 
 L3 (`test-etc`): nginx installed; a pushed `nginx.conf` that fails `nginx -t` is rejected and the
 running nginx is untouched; a good one is live after the push, served by the reloaded nginx; a

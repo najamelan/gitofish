@@ -37,6 +37,7 @@ configuration file.
 | `paths` | gitolite install dir (`/usr/local/lib/gitolite`), gitofish install dir (`/usr/local/lib/gitofish`), the bin dir for the gitolite symlink (`/usr/local/bin`), the parent of the git dirs (`/var/lib/gitofish`) and of the trees (`/srv/gitofish`) |
 | `groups` | `gitolite` (may run gitolite), `gitofish` (may run gitofish) |
 | `runtime_groups` | the allowlist for `join-runtime-group`, names or globs (`[www-data, web-*]`) |
+| `lock_timeout` | seconds an operation waits for a repo's lock before it gives up (600, §6.4); can change when the installer runs again |
 | `content` | the content module (websites and other projects), the only module of phase 1. Every module is optional; `etc` (§7) and home directories come later. |
 | `content.hosting_user`, `hosting_home`, `file_owner` | `gitcontent`, `/home/gitcontent`, `content` |
 | `content.branch` | the instance's default deploy branch (`deploy`, Q66): the default of each repo's `branch`, `init.defaultBranch` of the hosting user, and the binary's default |

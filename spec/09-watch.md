@@ -45,7 +45,9 @@ For one repo:
 4. Notify (§9.3).
 
 An error in SYNC (an unmounted disk, a git dir changed by hand, §6) is exactly what someone should
-hear about: it is notified too, and logged. The other repos are checked regardless.
+hear about: it is notified too, and logged, once per failure (§6.5). The watch also notifies the
+failures that operations wrote down, and an operation that holds the lock too long. Before SYNC, it
+runs RECOVER (§6.3) like every operation. The other repos are checked regardless.
 
 ## 9.3 Notifications
 
@@ -77,7 +79,8 @@ notify:
 - It runs as the file owner, like the actions of §8: no shell, the fixed `PATH`, a cleared
   environment, the timeout, its output to the journal.
 - In the arguments, `{subject}`, `{repo}` and `{host}` are replaced. `{subject}`: `gitofish: server
-  changes in <repo> on <host>`, or `gitofish: the check of <repo> on <host> failed`.
+  changes in <repo> on <host>`, or for failures (§6.5) `gitofish: <repo> on <host> needs an admin`,
+  `… works again`, `… failed, and works again`, `gitofish: actions of <repo> on <host> never ran`.
 - On stdin, the text: per commit, its id and the files it changed (`M index.html`, `A evil.php`,
   at most 50, then a count), or the error.
 - Environment: `GITOFISH_REPO`, `GITOFISH_HOST`, `GITOFISH_COMMITS` (the ids, space separated).

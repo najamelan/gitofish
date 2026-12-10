@@ -52,8 +52,9 @@ every submodule, recursively, children before parents, then the superproject.
 when the triggering gitolite operation ends.
 
 **SYNC(repo).** Makes P3 true before a developer operation.
-1. If the tree does not exist yet, there is nothing to sync. This is the state before the
-   first push to `deploy`.
+1. If the tree does not exist yet, or its deploy branch has no commit yet (a first push that
+   failed, §6.1 E29), there is nothing to sync. This is the state before the first push to
+   `deploy`.
 2. In each repo, deepest first, if anything is to be committed:
    - run `git add --all`;
    - run `git commit` with the configured author and the message
@@ -130,7 +131,9 @@ gitolite, but before `deploy` is updated in the bare repo (P8; the mechanism is 
 **From the first change to the tree on (step 1's checkout), any error restores the tree and
 its submodules to `old`** and fails the push (P8, X-15). The restore uses step 2 with `old`:
 submodules the failed deploy added are removed, those it removed come back from gitolite. On the first push there is no `old`:
-the failed tree is left as it is, and the push fails.
+the failed tree's files are left as they are, its deploy branch is removed, and the push fails.
+Before the first change, the deploy writes the **deploy record** (§6.3), so that a crash or a ref
+update that fails afterwards is finished or undone by the next operation.
 
 **FIX-PERMISSIONS(repo, commit).** Sets the modes that git does not carry from the developer's
 machine to the server (Q64). The developer declares them in `.gitofish.yml` at the root of the
@@ -250,8 +253,10 @@ until the first operation has finished completely, including DEPLOY.
     passed, the received objects have left quarantine and sit in the bare repo's object
     store, and `deploy` is locked but not yet moved. If the hook exits non-zero, git aborts the
     ref update, and the developer's `git push` exits non-zero.
-  - The hook ignores the `committed` and `aborted` states, and transactions caused by the
-    file owner's own pushes (loop avoidance).
+  - In the `committed` state, after the ref moved, the hook runs the deploy's actions (§8.3) and
+    removes the deploy record (§6.3). It ignores the `aborted` state, which git doesn't run when the
+    ref update fails (§91.4), and transactions caused by the file owner's own pushes (loop
+    avoidance).
   - **Why not update first and roll back:** once a ref is updated, git has already decided
     to report success to the client. No later hook (`post-receive`, `post-update`,
     `reference-transaction committed`) can change the exit status of `git push`. A rollback
@@ -288,7 +293,9 @@ until the first operation has finished completely, including DEPLOY.
   checks out must not depend on settings an admin made for other purposes. The file owner has no
   home and no `.gitconfig` anyway (T8).
 - **Lock span:** the lock is taken in gitolite's PRE_GIT trigger and released in its POST_GIT
-  trigger. POST_GIT runs after every git operation, including fetches and rejected pushes.
+  trigger. POST_GIT runs after every git operation that git finishes, including fetches and rejected
+  pushes, but **not when git itself fails** (gitolite-shell then exits at once), which it does when
+  the developer presses Ctrl-C (§91.4). The lock then goes stale, and the next operation takes it over.
   These are separate processes, so the lock is a lock file that records the gitolite
   transaction (`GL_TID`): `<git_dirs>/<repo>.lock`, by default `/var/lib/gitofish/<repo>.lock`
   (Q58), next to the git dir and private to the file owner. A lock whose owner process is gone is stale.
@@ -302,9 +309,10 @@ until the first operation has finished completely, including DEPLOY.
     running without the lock.
   - **PRE_GIT** waits while another live transaction holds the lock, polling every 200 ms, and
     tells the developer once (`gitofish: waiting for another operation on '<repo>' to finish`).
-    No timeout yet (§6). If its SYNC fails, it releases the lock itself: POST_GIT won't run.
+    It gives up after `lock_timeout` (§6.4). Then RECOVER (§6.3). If RECOVER or SYNC fails, it
+    releases the lock itself: POST_GIT won't run.
   - **The deploy step** checks that its transaction holds the lock, and refuses to deploy otherwise.
-  - **POST_GIT** releases the lock whatever its SYNC does. A transaction that finds the lock held by
+  - **POST_GIT** runs RECOVER, then SYNC, and releases the lock whatever they do. A transaction that finds the lock held by
     another one (it lost it as stale) leaves it alone.
   - Verified in the VM: a held lock makes a fetch wait and say so; of two simultaneous pushes from
     the same base, one lands and the other is rejected as not a fast-forward (`tests/vm/push-flow.fish`).

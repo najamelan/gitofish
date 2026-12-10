@@ -1,4 +1,4 @@
-# 6. Failures and hardening  [draft]
+# 6. Failures and hardening  [agreed: the fetch and push path; the rest still to walk]
 
 The happy path (§2, §7, §8, §9) says what happens when every step succeeds. This section walks
 through every step again and asks: "what if this fails, and what should happen then?". A failure
@@ -12,7 +12,7 @@ is anything that stops a step:
 The walk is done in parts: the fetch and push path first (§6.1), then the etc module, the periodic
 check, and the installer (still to do). Each part is agreed here first, then built and tested.
 
-## Principles  [draft]
+## Principles  [agreed]
 
 - **F1. Every failure ends in a known state.** Either nothing changed, or the change was undone, or
   what is left is written down so that the next operation finishes or undoes it (§6.3). Never a tree
@@ -37,7 +37,7 @@ check, and the installer (still to do). Each part is agreed here first, then bui
     developer and the journal as above, and the admin through the notification command (§9.3), when
     one is configured.
 
-## 6.1 The fetch and push path  [draft]
+## 6.1 The fetch and push path  [agreed, as built]
 
 Every step of §2 in order, with what can fail there. "Refusal" and "admin" are the classes of F6.
 "Untouched" means the tree, its git dirs and the bare repo are as before. The E-numbers of the first
@@ -104,16 +104,16 @@ checkout (E12), the submodules (E10, E11, a claim), CREATE, `GTF_REMOVE_DOT_GIT`
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
 | E12 | Any of the above, after the first deploy | Restore `old` (done), remove the record, fail the push with the reason and "the tree is restored to `old`". | as the cause |
-| E29 | Any of the above, on the first push (no `old`) | The files are left as they are (done), but **the tree's deploy branch is removed**, so the tree counts as fresh again. Today it stays, and the next SYNC finds the tree ahead of the empty bare repo and pushes the failed commit: the push that failed lands after all. **To fix.** | as the cause |
+| E29 | Any of the above, on the first push (no `old`) | The files are left as they are, but **the tree's deploy branch is removed**, so the tree counts as fresh again, and SYNC finds nothing to sync in a tree whose deploy branch has no commit. Before, the branch stayed, and the next SYNC found the tree ahead of the empty bare repo and pushed the failed commit: the push that failed landed after all. (The adoption, §7.6, is the one SYNC that makes the first commit of a branch.) | as the cause |
 | E30 | The restore fails too | The record stays, and says so. The push fails with both reasons. Every following operation tries the restore again first (§6.3), and fails until one succeeds. | admin |
 | E31 | The hook is killed or the server crashes, at any point after the record | The next operation finishes it (§6.3). | (healed) |
-| E32 | The developer presses Ctrl-C during the deploy | Verified (V1): the deploy goes on and **the push lands**, though the developer never sees it succeed; their next fetch shows it. POST_GIT doesn't run (E23), which is why the actions move to the `committed` state (E40). Whatever writes to stderr after the disconnect (the actions' output, the waiting message) must ignore a failed write (F5): today Rust's `eprintln!` panics on it. **To fix.** | (healed) |
+| E32 | The developer presses Ctrl-C during the deploy | Verified (V1): the deploy goes on and **the push lands**, though the developer never sees it succeed; their next fetch shows it. POST_GIT doesn't run (E23), which is why the actions move to the `committed` state (E40). Whatever writes to stderr after the disconnect (the actions' output, the waiting message) ignores a failed write (F5); Rust's `eprintln!` panicked on it. | (healed) |
 
 ### git updates the ref
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| E33 | git fails to move the ref after the hook said yes (disk full, a ref lock) | Verified (V2): the push fails with `failed to update ref`, and git does **not** run the hook with `aborted`. The tree stays at `new`, the bare repo at `old`, and today POST_GIT's SYNC (POST_GIT does run here), or the next one, pushes `new`: **the push that failed lands.** Fixed by RECOVER (§6.3) at the start of POST_GIT and of every later operation. **To fix.** | as E12 |
+| E33 | git fails to move the ref after the hook said yes (disk full, a ref lock) | Verified (V2): the push fails with `failed to update ref`, and git does **not** run the hook with `aborted`. The tree stays at `new`, the bare repo at `old`, and POST_GIT's SYNC (POST_GIT does run here), or the next one, pushed `new`: **the push that failed landed.** RECOVER (§6.3), at the start of POST_GIT and of every later operation, restores `old`. | as E12 |
 | E39 | git leaves a stale `refs/heads/<branch>.lock` in the bare repo (seen in V2) | Every push of SYNC to that repo fails (E8) until an admin removes it: it is the hosting user's file, which the file owner can't touch. The message names the file. | admin |
 
 ### The hook's `committed` state
@@ -167,7 +167,7 @@ for the git command line; this is what it means with libgit2, measured in the L2
 change that the developer sees.
 
 
-## 6.3 The deploy record  [draft]
+## 6.3 The deploy record  [agreed, as built]
 
 A deploy changes the tree before git moves the ref (P8). Between the two, a crash or a failed ref
 update leaves the tree at `new` and the bare repo at `old`, and the next SYNC would push `new`: a
@@ -175,8 +175,10 @@ push the developer saw fail would land, half checked out, as a `SECURITY` commit
 makes the deploy finish or undo across a crash (F2).
 
 **The file:** `<git_dirs>/<repo>.deploy`, next to the lock, private to the file owner. One line:
-`<transaction> <old> <new> <state>`, with `old` zero on the first push. It replaces
-`<lock>.actions` of §8.3: the actions are planned again from `old` and `new`. It is written to a
+`<old> <new> <state>`, with `old` zero when the tree was fresh (the first push). It replaces
+`<lock>.actions` of §8.3: the actions are planned again from `old` and `new`. One operation holds
+the lock at a time, and RECOVER clears a record left by an earlier one, so no transaction id is
+needed: the `committed` state checks that the record's `new` is the commit that landed. It is written to a
 new file that is synced and renamed over the old one, so a crash leaves either the old contents
 or the new.
 
@@ -197,67 +199,72 @@ record, it does nothing. Otherwise it reads the bare repo's real deploy branch (
 compares it with the record:
 - **At `new`: the deploy landed,** but the `committed` state didn't run or didn't finish. The record is
   removed, and the actions that never ran are reported to the admin, not run (E37).
-- **At `old`** (no branch, on a first push): **the deploy didn't land.** Restore `old` as a failed
-  deploy does. On a first push, remove the tree's deploy branch instead and leave the files (E29).
+- **At `old`: the deploy didn't land.** Restore `old` as a failed deploy does. When the tree was fresh
+  (`old` zero), whatever the bare repo has: remove the tree's deploy branch and leave the files (E29).
   Then remove the record, with a warning in the journal.
 - **Anywhere else:** impossible under the lock: someone changed the bare repo by hand. Fail (admin),
   and keep the record.
 - **The restore fails:** the state becomes `restore-failed` and the operation fails (E30, admin).
   The next operation tries again.
 
-An admin who repairs a tree by hand removes the record, after which operations go on as usual (the
-book's errors page says how).
+SYNC refuses to run while there is a record: RECOVER always comes first. An admin who repairs a tree
+by hand removes the record, after which operations go on as usual (the book's errors page says how).
 
-## 6.4 Time limits  [draft]
+## 6.4 Time limits  [agreed, as built]
 
 **Waiting for the lock** has a limit: `lock_timeout` in the server configuration, in seconds, set by
 the installer key of the same name; the default is 600 (10 minutes). Then the operation fails with
-the holder and since when it holds the lock: `gitofish: '<repo>' is busy: transaction <pid> holds it
-since <time>, giving up after 10 minutes`.
+the holder and how long it has held the lock: `<lock file> is busy: transaction <pid> has held it for
+12 minutes, giving up after 10 minutes`.
 - PRE_GIT fails the fetch or push.
 - The apt hooks give up and say so; apt goes on (§7.8), and the next SYNC records the changes.
 - `gitofish commit` (the installer's) fails, and with it the installer.
 - The timer doesn't wait at all (§9.2), but tells the admin about a lock held longer than the limit
   (§6.5).
 
-**Each program gitofish runs** has a limit, through one function (`run_command`): the actions (60 s,
-done), the notification command (30 s, done), and, to fix, the validators `visudo --check` and
-`sshd -t` and `dpkg-query` in the apt hooks, which have none today: 60 s.
+**Each program gitofish runs** has a limit, through one function (`run_command`): the actions (60 s), the
+notification command (30 s), the validators `visudo --check` and `sshd -t` (60 s), and `dpkg-query`
+in the apt hooks (60 s).
 
 **Each connection to gitolite** (fetch, push, and reading the bare repo's branch, through the remote
 wrapper) fails after 120 seconds without any data, and the wrapper is killed. A limit on silence, not
-on the whole transfer: a large first fetch may take long. None today: **to fix.**
+on the whole transfer: a large first fetch may take long.
 
 The deploy step itself has no limit: each of its steps has one.
 
-## 6.5 Telling the admin  [draft]
+## 6.5 Telling the admin  [agreed, as built]
 
 As in §9.3, only `gitofish watch` sends notifications: an operation never waits on one.
-- **An operation that fails with an admin failure** (F6) writes it to `<git_dirs>/<repo>.failed`:
-  the time, the operation, the message. The next operation on the repo that succeeds removes it.
+- **An operation that fails with an admin failure** (F6) writes the message to
+  `<git_dirs>/<repo>.failed`; the journal has the time and the operation. The next operation on the
+  repo that succeeds removes it. Which failures: those of LOCK (the time limit), RECOVER and SYNC, in
+  PRE_GIT, POST_GIT, the apt hooks and `gitofish commit`, and a deploy whose restore failed (E30). A
+  deploy refused for anything else is the developer's (F6), and so is its message.
 - **`gitofish watch` notifies,** besides the `SECURITY` commits (§9.3):
   - the failure in `.failed`, and its own (a SYNC that fails, a RECOVER that fails);
-  - the actions that never ran (E37);
+  - the actions that never ran (E37), written down by RECOVER to `<git_dirs>/<repo>.unrun`, with
+    the subject `gitofish: actions of <repo> on <host> never ran`;
   - a lock held longer than `lock_timeout`: an operation that hangs.
 
   Subject: `gitofish: <repo> on <host> needs an admin`; the message on stdin.
 - **Once per failure:** the watch remembers what it notified last, `<git_dirs>/<repo>.failure-notified`.
-  The same failure isn't notified again at every run (§9 does so today: **to fix**). When the
-  failure is gone, one notification says so: `gitofish: <repo> on <host> works again`.
+  The same failure isn't notified again at every run. When the failure is gone, one notification says
+  so: `gitofish: <repo> on <host> works again`. A failure an operation wrote down that the watch finds
+  gone already is notified once, as `gitofish: <repo> on <host> failed, and works again`.
 - **Without the timer,** failures go to the journal only: the admin opted out of notifications.
 
-## 6.6 To verify in the VM  [draft]
+## 6.6 Verified in the VM  [done]
 
 - **V1. Ctrl-C and disconnects** (E23, E32): done, §91.4. No signal reaches gitofish; POST_GIT is
   skipped when git fails, which it does once the client is gone.
 - **V2. A ref update that fails after `prepared`** (E33): done, §91.4. No `aborted`; the push that
   failed lands at the next SYNC.
-- **V3. A deploy killed** (`kill -9` of the binary) at several points, then a fetch: is `old`
-  restored, and a first push made fresh again?
-- **V4. stderr closed** under the binary during a deploy: it finishes, and the journal has the
-  messages.
-- **V5. The actions in the `committed` state:** their output reaches the developer (as `remote:`
-  lines), and they run after a Ctrl-C.
+- **V3. A deploy killed** (`kill -9` of the binary, as soon as the deploy record appears), then a
+  fetch: the record is gone, the tree clean and at the bare repo's commit, and the killed push didn't
+  land (`tests/vm/push-flow.fish`). The other points of a crash are in `tests/recover.rs`.
+- **V4, V5. Ctrl-C during a deploy with actions** (`tests/vm/etc.fish`): the push lands, the actions
+  run in the `committed` state, and one whose output reaches nobody doesn't stop the next. Without a
+  Ctrl-C, their output reaches the developer as before.
 
 ## Still to walk
 

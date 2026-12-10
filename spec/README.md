@@ -11,6 +11,8 @@ Every section carries one of these markers:
 
 - **[draft]**   – written down, not yet agreed.
 - **[agreed]**  – reviewed and accepted; code and tests must follow it.
+- **[agreed, as built]** – agreed, and the code and its tests follow it.
+- **[done]**    – a task the spec asked for (an experiment, a hardening step), finished.
 - **[open]**    – known gap; see `open-questions.md`.
 
 ## Wording

@@ -1,4 +1,4 @@
-# 3. Installer  [draft]
+# 3. Installer  [agreed, as built]
 
 The installer comes in two phases:
 
@@ -168,7 +168,7 @@ server's distro. For portability it is built **statically**
 
 
 
-## 3.6 Running it again  [agreed]
+## 3.6 Running it again  [agreed, as built]
 
 The same command, with the same kind of configuration, on a server that has gitofish already:
 

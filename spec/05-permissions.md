@@ -1,4 +1,4 @@
-# 5. Users, ownership and permissions  [open]
+# 5. Users, ownership and permissions  [agreed, as built]
 
 ## 5.1 Principles
 
@@ -109,7 +109,7 @@ here. T9 is accepted in a reduced form: one file owner for now.
 - **T11: The installer leaves `chmod --recursive 0750` on the gitolite bin symlink.** This
   changes the *target* (`gitolite`) only; harmless. Kept, only noted.
 
-## 5.4 Target layout, content module  [draft]
+## 5.4 Target layout, content module  [agreed, as built]
 
 Names are the defaults from the configuration. `<repo>` is the gitolite repo name.
 

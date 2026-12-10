@@ -1,4 +1,4 @@
-# 1. Overview  [draft]
+# 1. Overview  [agreed]
 
 ## 1.1 Purpose
 
@@ -61,11 +61,11 @@ Every module below MUST be optional and selectable at install time:
 - **Project deploy**: websites, wikis and other script-based projects.
 - **/etc management**: a separate instance, root as the file owner, owners and modes in
   `.gitofish.yml`, package installs recorded (§7). No etckeeper.
-- **Home directories**: of `root`, the gitolite user and the PHP/web user.
-- **Scripts repo**: deploys `/root/scripts`, which holds the permissions scripts.
-  It is in the fish version but is not described above.
+- **Home directories** (later, Q14): of `root`, the gitolite user and the PHP/web user.
 
-**[open]** Is this list complete? Can modules be added or removed after install?
+The fish version's scripts repo (`/root/scripts`, for permissions scripts) is gone: permissions come
+from `.gitofish.yml` (Q64). A module can be added after the install by running the installer again
+(§3.6); removing one is out of scope.
 
 ## 1.5 Components
 

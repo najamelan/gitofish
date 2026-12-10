@@ -1,4 +1,4 @@
-# 4. Test environment  [draft]
+# 4. Test environment  [agreed, as built]
 
 Goal: every statement in this spec is covered by at least one test.
 

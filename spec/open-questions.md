@@ -10,8 +10,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 
 ## Features: decide before implementation
 
-- **Q10 → §9.** Detection also runs without a git operation, opt in: a timer, and a notification
-  command the admin configures.
+(none left)
 
 ## etc and homes (later modules)
 
@@ -26,6 +25,8 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 
 ## Answered
 
+- **Q10 → §9.** Detection also runs without a git operation, opt in: a timer, and a notification
+  command the admin configures.
 - **A1 → P1.** Many repos, each with its own work tree.
 - **A2.** The work tree is a separate clone.
 - **A3 → P2.** A change is anything git can detect and commit.

@@ -1,4 +1,4 @@
-# 2. Push flow: the happy path  [draft]
+# 2. Push flow: the happy path  [agreed, as built]
 
 This section covers only what happens when every step succeeds. Failures and hardening are
 in `06-failures-and-hardening.md` (deferred).

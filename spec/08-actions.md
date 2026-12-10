@@ -1,4 +1,4 @@
-# 8. Checks and actions around a deploy (Q11)  [agreed, §8.6 draft]
+# 8. Checks and actions around a deploy (Q11)  [agreed, as built]
 
 A deployed file often does nothing on its own. A new `nginx.conf` takes effect when nginx reloads, a
 new `composer.lock` when `composer install` runs. Today the developer has to ssh in for that, which
@@ -110,7 +110,7 @@ until one file owner per site (Q74 (c)) makes it safe.
 - stdout and stderr are combined. What a check prints reaches the developer only when it fails;
   what an action prints always does. Both go to the journal.
 
-## 8.6 Built-in entries  [draft]
+## 8.6 Built-in entries  [agreed, as built]
 
 What a Debian server needs after the usual changes to `/etc`, so that nobody has to write it. A
 built-in entry is **skipped when what it needs isn't installed**: its programs (on the fixed `PATH`),

@@ -391,6 +391,18 @@ eq    "the lock is free"              ( root cat /var/lib/gitofish-etc/etc.lock 
 
 # ---- Isolation -----------------------------------------------------------------------------------
 
+echo "== access rules (§3.4)"
+
+function gitolite_etc; root -u gitetc --set-home /usr/local/lib/gitolite/src/gitolite $argv; end
+
+ok    "admin may push the deploy branch"        gitolite_etc access -q etc admin W refs/heads/deploy
+nok   "admin may not rewind it (P4)"            gitolite_etc access -q etc admin + refs/heads/deploy
+nok   "admin may not delete it"                 gitolite_etc access -q etc admin D refs/heads/deploy
+ok    "admin may rewind other branches"         gitolite_etc access -q etc admin + refs/heads/feature
+ok    "root may rewind the deploy branch (P3)"  gitolite_etc access -q etc root  + refs/heads/deploy
+nok   "root may not push other branches"        gitolite_etc access -q etc root  W refs/heads/feature
+
+
 echo "== isolation"
 
 nok   "a content developer can't reach the etc instance"  ssh -F $work/ssh_config -o BatchMode=yes dev-etc info

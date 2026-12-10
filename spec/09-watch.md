@@ -1,4 +1,4 @@
-# 9. The periodic check  [agreed]
+# 9. The periodic check  [agreed, as built]
 
 Q10. gitofish records a server change (P2) when a git operation runs: a fetch or push SYNCs first.
 On a server nobody pushes to for weeks, a file dropped into a website or a changed `/etc/sudoers`

@@ -66,6 +66,18 @@ when the triggering gitolite operation ends.
 
    The comparison MUST use the bare repo's real current `deploy`, either by fetching first
    or with `ls-remote`, not a possibly stale remote-tracking ref.
+4. **Ignored files** (content module only): list the files in the tree that `.gitignore` hides from
+   git, in every repo of the tree, inside ignored directories too. Those that weren't there at the
+   last SYNC are reported: a warning to whoever's operation ran it (the developer's terminal on a
+   fetch or push) and to the journal, `gitofish: <repo>: ignored files appeared in the tree, not
+   recorded by git:` and the paths (at most 50, then a count). They are not committed and nothing
+   is refused: someone may have put a file where git doesn't look. `<git_dirs>/<repo>.ignored` holds
+   the list of the last SYNC; without it, every ignored file is new. A file that `ignored_quiet` in
+   `.gitofish.yml` matches is never reported. A failure of this step is a warning in the journal: it
+   never fails the operation.
+
+   Not in the etc module: only root writes to `/etc`, and whoever can is root already (§7.1); its
+   `.gitignore` lists files that appear on their own (`*.dpkg-old`, `lvm/archive/`).
 
 **CREATE(repo, new).** Runs on the first push to `deploy`, in the deploy step.
 1. The tree directory MUST NOT exist, or MUST be an empty directory. An empty directory keeps
@@ -149,6 +161,14 @@ permissions:
   config.php : 0600   # not even the runtime group may read it
   "**/*.sh"  : 0750   # a key with * must be quoted: YAML reserves it
 ```
+
+- **`ignored_quiet`:** a list of paths or patterns, as the keys of `permissions`, of ignored files
+  that are expected to come and go, such as a cache directory in the tree: SYNC never reports them
+  (step 4). A path without `*` or `?` need not exist.
+
+  ```yaml
+  ignored_quiet: [ "wp-content/cache/**" ]
+  ```
 
 - **Read from the commit**, not from the tree: the file of `new` after a deploy, of `old` after
   the restore. The runtime user may write to parts of the tree, and must not be able to change

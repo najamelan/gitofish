@@ -273,6 +273,9 @@ dpkg several times; each `pre` and `post` pair takes and releases the lock.
   `/var/log/apt/term.log`) and exits 0, and apt goes on (`|| true` covers a gitofish that can't even
   start): a failed hook must not block security updates. The changes are then recorded by the next SYNC,
   as a `SECURITY` commit.
+- **When `pre` failed** (§6.7 E51, E56), `post` finds the lock not held by its apt process: changes by
+  hand may be among apt's. It commits with the `SECURITY` message, the package changes in the body, and
+  doesn't wait for the lock: busy, it leaves the changes to the next SYNC.
 - Other package managers (dnf): later (Q71).
 
 ## 7.9 What stays the same

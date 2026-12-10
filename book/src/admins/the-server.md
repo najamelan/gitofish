@@ -80,7 +80,8 @@ someone's fetch, with the files it changed. Not for pushes, package installs or 
 commits. If something needs you (a disk not mounted, a git dir changed by hand, a push that hangs,
 a deploy that couldn't be undone), you hear about that too, whether the check or someone's push ran
 into it: once, and once more when it works again. Reloads of a deploy that never ran are notified
-as well.
+as well, and so are files that appear in a site where `.gitignore` hides them from git
+([Ignored files](../developers/permissions.md#ignored-files)).
 
 `notify` runs a program, with no shell: `{subject}`, `{repo}` and `{host}` in its arguments are
 filled in, and the text comes on its standard input. gitofish doesn't send mail or talk to any service

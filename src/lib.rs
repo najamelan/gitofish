@@ -56,6 +56,7 @@ pub mod config      ;
 pub mod deploy      ;
 pub mod failure     ;
 pub mod hardening   ;
+pub mod ignored     ;
 pub mod lock        ;
 pub mod permissions ;
 pub mod record      ;

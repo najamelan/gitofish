@@ -79,6 +79,18 @@ ok  "push after merge" dev -C $work/web push -q origin deploy
 eq  "tree v3" ( root cat $T/index.html ) v3
 eq  "evil.php kept" ( root cat $T/evil.php ) hacked
 
+echo "== ignored files: reported to the developer, never committed"
+echo "cache/" > $work/web/.gitignore; dev -C $work/web add .gitignore; dev -C $work/web commit -qm ignore
+ok  "push .gitignore" dev -C $work/web push -q origin deploy
+as_content mkdir $T/cache
+as_content "sh -c 'echo evil > $T/cache/shell.php'"
+set --local out ( dev -C $work/web fetch origin 2>&1 | string collect )
+ok  "the fetch tells the developer" string match --quiet -- "*ignored files appeared in the tree*cache/shell.php*" $out
+eq  "nothing committed" ( dev -C $work/web rev-parse origin/deploy ) ( dev -C $work/web rev-parse deploy )
+set out ( dev -C $work/web fetch origin 2>&1 | string collect )
+nok "once" string match --quiet -- '*ignored files appeared*' $out
+as_content rm -r $T/cache
+
 echo "== failing deploy is rejected and the tree restored"
 as_content mkdir $T/locked
 as_content "sh -c 'echo k > $T/locked/keep'"

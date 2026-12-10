@@ -8,8 +8,8 @@
 //
 use
 {
-	crate :: { import::*, hardening, lock::{ self, Holder }, permissions::{ self, TreeOwner } } ,
-	crate :: { record, submodule::{ self, Node }, Identity, Target, REMOTE                    } ,
+	crate :: { import::*, hardening, ignored, lock::{ self, Holder }, permissions::{ self, TreeOwner } } ,
+	crate :: { record, submodule::{ self, Node }, Identity, Target, REMOTE                             } ,
 };
 
 
@@ -202,6 +202,8 @@ fn sync_inner( target: &Target, identity: &Identity, message: &str, first: bool 
 		});
 	}
 
+
+	ignored::report( target, &nodes );
 
 	Ok( SyncOutcome { repos } )
 }

@@ -64,6 +64,29 @@ uploads/*
 
 Files the web server creates belong to the web server's user. gitofish leaves them alone.
 
+## Ignored files
+
+git doesn't see files that `.gitignore` excludes, so a file someone put there would go unnoticed.
+gitofish never commits them either, but it lists them, and tells you about each one the first time
+it shows up, on your fetch or push:
+
+```text
+gitofish: website: ignored files appeared in the tree, not recorded by git:
+  uploads/shell.php
+```
+
+With the [periodic check](../admins/the-server.md#the-periodic-check), the admin is notified too.
+
+A folder that is meant to fill up, like uploads or a cache, would warn at every new file. Keep it
+outside the code if you can; otherwise tell gitofish to keep quiet about it:
+
+```yaml
+# .gitofish.yml
+ignored_quiet: [ "uploads/**", "wp-content/cache/**" ]
+```
+
+The entries are paths or patterns, as for permissions.
+
 ## The executable bit
 
 git records whether a file is executable. If a rule makes a file executable that you didn't

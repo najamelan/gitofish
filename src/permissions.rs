@@ -90,7 +90,36 @@ struct Settings
 	#[ serde( default, rename = "on_deploy" ) ]
 	//
 	_on_deploy: serde_norway::Value,
+
+	/// Ignored files SYNC never reports (spec §2.2 SYNC step 4): paths or patterns.
+	//
+	#[ serde( default ) ]
+	//
+	ignored_quiet: Vec<String>,
 }
+
+
+
+/// The `ignored_quiet` patterns of `.gitofish.yml` (spec §2.2 SYNC step 4).
+//
+pub(crate) fn ignored_quiet( text: &str ) -> Result<Vec< Vec<Segment> >>
+{
+	if text.trim().is_empty()
+	{
+		return Ok( Vec::new() );
+	}
+
+
+	let settings: Settings = serde_norway::from_str( text )?;
+
+	settings
+
+		.ignored_quiet
+		.iter()
+		.map( |p| parse_pattern(p).with_context( || format!( "ignored_quiet: '{p}'" ) ) )
+		.collect()
+}
+
 
 
 /// The permission rules of a commit, in the order of the file: the last rule that matches a path wins.
@@ -217,7 +246,11 @@ impl Rules
 
 
 		let settings: Settings = serde_norway::from_str( text )?;
-		let plain     = plain_numbers( text );
+		let plain = plain_numbers( text );
+
+		// Checked with the rules, so that a typo fails the deploy, not every later SYNC.
+		//
+		ignored_quiet( text )?;
 		let mut rules = Vec::new();
 
 

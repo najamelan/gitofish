@@ -8,8 +8,15 @@
 //! The notification is a command the admin configures (`notify` in the server configuration). Without
 //! one, each new commit is a warning in the journal.
 //
-use crate     :: { import::*, actions, config::Notify, failure, lock::{ self, Holder }, record, sync, Identity, Target } ;
-use std::time :: Duration ;
+use
+{
+	crate :: { import::*, actions, config::Notify, failure, ignored   } ,
+	crate :: { lock::{ self, Holder }, record, sync, Identity, Target } ,
+};
+
+
+
+use std::time::Duration;
 
 
 /// At most this many files of a commit are listed in a notification.
@@ -62,9 +69,10 @@ pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, hos
 
 	if let Err(e) = &told { tracing::error!( "{}: watch: notifying: {e:#}", target.name ); }
 
-	let new = notify_new( target, notify, host );
+	let new     = notify_new( target, notify, host );
+	let ignored = notify_ignored( target, notify, host );
 
-	checked.map( |_| () ).and(new).and( told )
+	checked.map( |_| () ).and(new).and( ignored ).and( told )
 }
 
 
@@ -293,6 +301,48 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 
 
 	remember( target, head )
+}
+
+
+
+/// Notify the ignored files that appeared since the last notification, whatever SYNC found them (spec
+/// §9.3). The first run starts from the list as it is, unnotified: SYNC reported it already.
+//
+fn notify_ignored( target: &Target, notify: Option<&Notify>, host: &str ) -> Result<()>
+{
+	let Some(now) = ignored::read_list( &ignored::seen_file(target) )?
+
+	else
+	{
+		return Ok(());
+	};
+
+
+	let file = ignored::notified_file( target );
+
+
+	if let Some( before ) = ignored::read_list( &file )?
+	{
+		let new: Vec<String> = now.iter().filter( |p| !before.contains(p) ).cloned().collect();
+
+		// Without a command, SYNC's warning in the journal is all there is.
+		//
+		if !new.is_empty() && notify.is_some()
+		{
+			send
+			(
+				target ,
+				notify ,
+				host   ,
+				&format!("gitofish: ignored files appeared in {} on {host}", target.name),
+				&ignored::listing(&new) ,
+				&[]                     ,
+			)?;
+		}
+	}
+
+
+	ignored::write_list( &file, &now )
 }
 
 

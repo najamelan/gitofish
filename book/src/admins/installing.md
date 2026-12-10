@@ -90,6 +90,12 @@ try again in a minute". It waits for those that run, for at most 5 minutes. With
 the installer commits its own changes to `/etc` as `gitofish installer: <version>`: fetch and merge
 it like any server commit.
 
+**If a run stops half way** (the connection drops, or a check fails in the middle, like a mode
+`gitofish adopt` can't record): fix the cause and run the installer again, with the same
+configuration. It finishes what the stopped run started: the record says what that run created, and
+the installer takes those users, groups and directories over instead of refusing them. It refuses
+whatever else exists already, as on a first install.
+
 ## 4. Check it
 
 ```sh

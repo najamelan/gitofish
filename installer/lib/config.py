@@ -482,19 +482,32 @@ def plan( out, record ):
 	if not isinstance( record, dict ) or not isinstance( record.get( "config" ), dict ):
 		fail( "the install record on the server can't be read: /etc/gitofish/installed.yml has no 'config'" )
 
+	# A run that stopped (spec §6.9): its record says what was installed before it (`base`), which modules
+	# it was adding, and what it created. This run finishes it: the same steps again.
+	#
+	resume = record.get( "state", "installed" ) == "installing"
+	base   = record.get( "base", "true" ) in ( True, "true" ) if resume else True
+	adding = [ m for m in ( record.get( "adding" ) or [] ) if m in ( "content", "etc" ) ] if resume else []
+
 	old    = record["config"]
 	new    = { k: v for k, v in out.items() if k not in NOT_RECORDED }
 	kept   = dict( new )
-	had    = { m: old.get( m ) == "true" for m in ( "content", "etc" ) }
+	had    = { m: old.get( m ) == "true" and m not in adding for m in ( "content", "etc" ) }
 	now    = { m: new.get( m ) == "true" for m in ( "content", "etc" ) }
 	errors = []
 	lines  = []
 	admins = []
 
+	if resume:
+		lines.append( "finish the run that stopped" + ( f" (it was adding: {', '.join( adding )})" if adding else "" ) )
+
 	for m in ( "content", "etc" ):
 
 		if had[m] and not now[m]:
 			errors.append( f"{m}: the {m} module is installed, the configuration has none: uninstalling is out of scope" )
+
+		if m in adding and not now[m]:
+			errors.append( f"{m}: the run that stopped was adding the {m} module: run with it, to finish it" )
 
 		if now[m] and not had[m]:
 			lines.append( f"add the {m} module" )
@@ -502,7 +515,7 @@ def plan( out, record ):
 
 	# Without binary:, the placeholder would replace the binary the server runs: every push refused.
 	#
-	if not out["binary"] and record.get( "binary", "placeholder" ) != "placeholder":
+	if base and not out["binary"] and record.get( "binary", "placeholder" ) not in ( "placeholder", "" ):
 		errors.append( f"binary: the server runs {record['binary']}, the configuration names no binary: the placeholder would replace it" )
 
 
@@ -510,10 +523,17 @@ def plan( out, record ):
 
 		m = module_of( key )
 
-		if key in ( "content", "etc" ) or ( m and not ( had[m] and now[m] ) ):
+		# A module being added by the run that stopped: its keys made what it created, they can't change.
+		#
+		if key in ( "content", "etc" ) or ( m and not ( ( had[m] or m in adding ) and now[m] ) ):
 			continue
 
 		if old.get( key ) == new.get( key ):
+			continue
+
+		# Until the module is installed, its admins and repos are the configuration's, not gitolite-admin's.
+		#
+		if m in adding and ( key in ADMINS or key.startswith( "repo_" ) ):
 			continue
 
 		if key in CHANGEABLE:
@@ -547,8 +567,15 @@ def plan( out, record ):
 	if not isinstance( files, dict ):
 		fail( "the install record on the server can't be read: 'files' is not a mapping" )
 
+	created = record.get( "created" ) or [] if resume else []
+
+	if not isinstance( created, list ):
+		fail( "the install record on the server can't be read: 'created' is not a list" )
+
 	return {
-		"installed"       : "true"                                     ,
+		"installed"       : "true" if base else "false"                ,
+		"resume"          : "true" if resume else "false"              ,
+		"record_created"  : [ str( c ) for c in created ]              ,
 		"had_content"     : "true" if had["content"] else "false"      ,
 		"had_etc"         : "true" if had["etc"    ] else "false"      ,
 		"plan"            : lines                                      ,
@@ -574,7 +601,7 @@ def main():
 				extra, kept = plan( out, yaml.safe_load( f ) )
 
 		else:
-			extra, kept = { "installed": "false", "had_content": "false", "had_etc": "false" }, { k: v for k, v in out.items() if k not in NOT_RECORDED }
+			extra, kept = { "installed": "false", "had_content": "false", "had_etc": "false", "record_created": [], "resume": "false" }, { k: v for k, v in out.items() if k not in NOT_RECORDED }
 
 		out.update( extra )
 

@@ -42,6 +42,13 @@ end
 
 source $stage/config.fish
 
+# The stage holds the configuration (a notify token, maybe): gone when this ends, however it ends. The
+# installer on the admin's machine removes it too, unless its connection dropped (spec §6.9 I5).
+#
+function remove_stage --on-event fish_exit
+	rm -rf $stage
+end
+
 # A module this run installs for the first time.
 #
 set --global new_content false
@@ -59,6 +66,18 @@ set --global maintenance /run/gitofish-maintenance
 # Every file the installer wrote in this run: their hashes go into the record.
 #
 set --global written
+
+# The record as this run keeps it up to date (spec §6.9): from the start, `state: installing`, what the
+# run creates as it creates it, and the hash of every file as it is written. A run that stops is
+# finished by running the installer again, which accepts what the record says this install created.
+#
+set --global rec_files   $gtf_record_file
+set --global rec_hashes  $gtf_record_hash
+set --global rec_created $gtf_record_created
+set --global rec_adding
+
+test $new_content = true; and set --append rec_adding content
+test $new_etc     = true; and set --append rec_adding etc
 
 
 # ---------------------------------------------------------------------------------------------
@@ -145,6 +164,20 @@ function put --argument-names source destination owner mode
 
 	contains -- $destination $written; or set --append --global written $destination
 
+	# Its hash, now: a run that stops after this file doesn't find it "changed by hand" (spec §6.9 I4).
+	#
+	set --local hash ( sha256sum $destination | string split --fields 1 ' ' )
+	set --local i    ( contains --index -- $destination $rec_files )
+
+	if test -n "$i"
+		set rec_hashes[$i] $hash
+	else
+		set --append --global rec_files  $destination
+		set --append --global rec_hashes $hash
+	end
+
+	save_record
+
 end
 
 
@@ -159,6 +192,68 @@ function put_lines --argument-names destination owner mode
 	put $tmp $destination $owner $mode
 	rm $tmp
 
+end
+
+
+# The record of a run in progress (spec §6.9): written before the first change, and again after each.
+# Written in place of the record (temporary file, renamed): never through `put`, which calls it.
+#
+function save_record
+
+	set --local lines \
+		"# Written by the gitofish installer (spec §3.6, §6.9): a run in progress. Its next run reads it:" \
+		"# don't edit." \
+		"" \
+		"state: installing" \
+		"base: $gtf_installed" \
+		"installer: \"$gtf_record_installer\"" \
+		"binary: \"$gtf_record_binary\"" \
+		"adding: [ "( string join ', ' -- $rec_adding )" ]" \
+		"" \
+		"config: $gtf_record_config" \
+		"" \
+		"created:"
+
+	for item in $rec_created
+		set --append lines "  - \"$item\""
+	end
+
+	set --append lines "files:"
+
+	for i in ( seq ( count $rec_files ) )
+		set --append lines "  \"$rec_files[$i]\": \"$rec_hashes[$i]\""
+	end
+
+	printf '%s\n' $lines > $record.gitofish-new
+	and chmod 0600 $record.gitofish-new
+	and mv --force --no-target-directory $record.gitofish-new $record
+	or die "writing $record"
+
+end
+
+
+# Whether this install created `item` ("user gitcontent", "group gitolite", "dir /var/lib/gitofish"),
+# according to the record: a run that stopped did, and this one may take it over.
+#
+function ours --argument-names item
+	contains -- $item $rec_created
+end
+
+
+# Write down that this install creates `item`, before it does: a run that stops in the middle of
+# creating it still owns it.
+#
+function claim --argument-names item
+	ours $item; and return 0
+	set --append --global rec_created $item
+	save_record
+end
+
+
+# A file this install wrote (its hash is in the record).
+#
+function our_file --argument-names file
+	contains -- $file $rec_files
 end
 
 
@@ -187,7 +282,11 @@ end
 # the name is taken by something else, whose members we would then trust.
 #
 function new_group --argument-names group
-	getent group $group > /dev/null; and die "group '$group' exists already (it is not gitofish's: there is no install record)"
+	if getent group $group > /dev/null
+		ours "group $group"; and return 0
+		die "group '$group' exists already (it is not gitofish's: there is no install record)"
+	end
+	claim "group $group"
 	groupadd --system $group; or die "groupadd $group"
 end
 
@@ -299,8 +398,14 @@ function step_gitolite
 
 	else
 
-		test -e $gtf_path_gitolite; and die "$gtf_path_gitolite exists already"
+		# A clone of a run that stopped: cloned again.
+		#
+		if test -e $gtf_path_gitolite
+			ours "dir $gtf_path_gitolite"; or die "$gtf_path_gitolite exists already"
+			rm -rf $gtf_path_gitolite
+		end
 
+		claim "dir $gtf_path_gitolite"
 		git clone --quiet --no-checkout $gitolite_url $gtf_path_gitolite              ; or die "cloning gitolite"
 
 		set commit ( git -C $gtf_path_gitolite rev-parse "$gitolite_tag^{commit}" )
@@ -328,7 +433,8 @@ function step_gitofish
 
 	title "gitofish into $gtf_path_gitofish"
 
-	test $gtf_installed = true; or not test -e $gtf_path_gitofish; or die "$gtf_path_gitofish exists already"
+	test $gtf_installed = true; or not test -e $gtf_path_gitofish; or ours "dir $gtf_path_gitofish"; or die "$gtf_path_gitofish exists already"
+	test $gtf_installed = true; or claim "dir $gtf_path_gitofish"
 
 	set --local gf $gtf_path_gitofish
 	set --local g  $gtf_group_gitofish
@@ -354,11 +460,8 @@ function step_gitofish
 	# /etc/gitofish: the runtime group allowlist for join-runtime-group. (Permissions come from each
 	# repo's .gitofish.yml, applied without root: spec Q64.)
 	#
-	test $gtf_installed = true; or not test -e /etc/gitofish; or die "/etc/gitofish exists already"
-
-	install --directory --owner=root --group=root --mode=0755 /etc/gitofish
-	or die "mkdir /etc/gitofish"
-
+	# Created at the start, for the record (`step_begin`).
+	#
 	put_lines /etc/gitofish/runtime-groups root:root 0644 \
 		"# Groups the file owner may join (exact names or globs), see join-runtime-group." $gtf_runtime_groups
 
@@ -412,7 +515,7 @@ function step_sudoers
 
 	set --local file /etc/sudoers.d/gitofish
 
-	test $new_content = true; and test -e $file; and die "$file exists already"
+	test $new_content = true; and test -e $file; and not our_file $file; and die "$file exists already"
 
 	set --local hu $gtf_hosting_user
 	set --local fo $gtf_file_owner
@@ -456,13 +559,18 @@ function step_content_users
 
 	title "Content module: users $gtf_hosting_user and $gtf_file_owner"
 
-	getent passwd $gtf_hosting_user > /dev/null; and die "user '$gtf_hosting_user' exists already"
-	getent passwd $gtf_file_owner   > /dev/null; and die "user '$gtf_file_owner' exists already"
+	for user in $gtf_hosting_user $gtf_file_owner
+		getent passwd $user > /dev/null; and not ours "user $user"; and die "user '$user' exists already"
+	end
 
 	# The hosting user runs gitolite. It needs a real shell: sshd runs gitolite-shell through it.
 	#
-	useradd --system --create-home --home-dir $gtf_hosting_home --shell /bin/sh \
-		--groups $gtf_group_gitolite $gtf_hosting_user                                  ; or die "useradd $gtf_hosting_user"
+	if not getent passwd $gtf_hosting_user > /dev/null
+		claim "user $gtf_hosting_user"
+		claim "dir $gtf_hosting_home"
+		useradd --system --create-home --home-dir $gtf_hosting_home --shell /bin/sh \
+			--groups $gtf_group_gitolite $gtf_hosting_user                              ; or die "useradd $gtf_hosting_user"
+	end
 
 	chmod 0700 $gtf_hosting_home                                                       ; or die "chmod $gtf_hosting_home"
 
@@ -478,8 +586,13 @@ function step_content_users
 	set --local groups $gtf_group_gitofish ( string match --invert '' -- $gtf_repo_runtime_group | sort --unique )
 	set --local nologin ( command --search nologin ); or die "nologin not found"
 
-	useradd --system --no-create-home --home-dir /nonexistent --shell $nologin \
-		--groups ( string join , $groups ) $gtf_file_owner                               ; or die "useradd $gtf_file_owner"
+	if getent passwd $gtf_file_owner > /dev/null
+		usermod --append --groups ( string join , $groups ) $gtf_file_owner             ; or die "usermod $gtf_file_owner"
+	else
+		claim "user $gtf_file_owner"
+		useradd --system --no-create-home --home-dir /nonexistent --shell $nologin \
+			--groups ( string join , $groups ) $gtf_file_owner                           ; or die "useradd $gtf_file_owner"
+	end
 
 
 	# The parents of the git dirs and the trees (spec §5.4):
@@ -489,7 +602,8 @@ function step_content_users
 	# - trees: others may traverse to their own tree, but not list which trees exist.
 	#
 	for dir in $gtf_path_git_dirs $gtf_path_trees
-		test -e $dir; and die "$dir exists already"
+		test -e $dir; and not ours "dir $dir"; and die "$dir exists already"
+		claim "dir $dir"
 	end
 
 	install --directory --owner=$gtf_file_owner --group=$gtf_file_owner --mode=0700 $gtf_path_git_dirs ; or die "mkdir $gtf_path_git_dirs"
@@ -559,7 +673,11 @@ function gitolite_instance --argument-names hu home code keydir conf
 	set --local git_admin env GIT_WORK_TREE=$home/.gitolite git -C $home/repositories/gitolite-admin.git
 
 	as_user $hu $git_admin add keydir                                                  ; or die "git add keydir"
-	as_user $hu $git_admin commit --quiet --message "gitofish install: admin keys" > /dev/null
+
+	# Committed by a run that stopped after it: nothing to commit.
+	#
+	as_user $hu $git_admin diff --cached --quiet
+	or as_user $hu $git_admin commit --quiet --message "gitofish install: admin keys" > /dev/null
 	or die "committing keydir to gitolite-admin"
 
 
@@ -753,13 +871,22 @@ function step_etc_checks
 
 	title "Etc module: checks"
 
-	getent passwd $gtf_etc_hosting_user > /dev/null; and die "user '$gtf_etc_hosting_user' exists already"
+	# What a run that stopped created is this install's (spec §6.9).
+	#
+	getent passwd $gtf_etc_hosting_user > /dev/null; and not ours "user $gtf_etc_hosting_user"
+	and die "user '$gtf_etc_hosting_user' exists already"
 
-	for path in $etc_state $gtf_etc_hosting_home /etc/sudoers.d/gitofish-etc
-		test -e $path; and die "$path exists already (the install record has no etc module)"
+	for path in $etc_state $gtf_etc_hosting_home
+		test -e $path; and not ours "dir $path"; and die "$path exists already (the install record has no etc module)"
 	end
 
-	test -f /etc/.git; and die "/etc/.git is a file: /etc is in a git repo elsewhere already, adopt it by hand"
+	test -e /etc/sudoers.d/gitofish-etc; and not our_file /etc/sudoers.d/gitofish-etc
+	and die "/etc/sudoers.d/gitofish-etc exists already (the install record has no etc module)"
+
+	# The gitfile of an adoption that stopped is gitofish's own.
+	#
+	test -f /etc/.git; and not string match --quiet --regex -- "^gitdir: "( string escape --style=regex $etc_git )"/?\$" ( cat /etc/.git )
+	and die "/etc/.git is a file: /etc is in a git repo elsewhere already, adopt it by hand"
 
 
 	# Private keys in the history to keep (Q73): the admin decides, the installer only says so.
@@ -810,8 +937,12 @@ function step_etc_users
 
 	# As the content instance's hosting user: it runs gitolite, through sshd.
 	#
-	useradd --system --create-home --home-dir $gtf_etc_hosting_home --shell /bin/sh \
-		--groups $gtf_group_gitolite $gtf_etc_hosting_user                                 ; or die "useradd $gtf_etc_hosting_user"
+	if not getent passwd $gtf_etc_hosting_user > /dev/null
+		claim "user $gtf_etc_hosting_user"
+		claim "dir $gtf_etc_hosting_home"
+		useradd --system --create-home --home-dir $gtf_etc_hosting_home --shell /bin/sh \
+			--groups $gtf_group_gitolite $gtf_etc_hosting_user                             ; or die "useradd $gtf_etc_hosting_user"
+	end
 
 	chmod 0700 $gtf_etc_hosting_home                                                      ; or die "chmod $gtf_etc_hosting_home"
 
@@ -819,6 +950,7 @@ function step_etc_users
 
 	# The git dir, lock, claims and package list: root's only (spec §7.3).
 	#
+	claim "dir $etc_state"
 	install --directory --owner=root --group=root --mode=0700 $etc_state                 ; or die "mkdir $etc_state"
 
 end
@@ -838,7 +970,7 @@ function step_etc_gitofish
 	set --local file  /etc/sudoers.d/gitofish-etc
 	set --local hu    $gtf_etc_hosting_user
 
-	test $new_etc = true; and test -e $file; and die "$file exists already"
+	test $new_etc = true; and test -e $file; and not our_file $file; and die "$file exists already"
 	set --local gf    $gtf_path_gitofish
 	set --local shell $gtf_path_gitolite/src/gitolite-shell
 
@@ -1287,6 +1419,7 @@ function step_record
 	set --local lines \
 		"# Written by the gitofish installer (spec §3.6): what it installed. Its next run reads it: don't edit." \
 		"" \
+		"state: installed" \
 		"installer: \"$gtf_installer_version\"" \
 		"binary: \"$binary\"" \
 		"gitolite: \"$gitolite_commit\"" \
@@ -1301,7 +1434,35 @@ function step_record
 		set --append lines "  \"$file\": \""( sha256sum $file | string split --fields 1 ' ' )"\""
 	end
 
-	put_lines $record root:root 0600 $lines
+	# Not through `put`, which would record a run in progress again.
+	#
+	printf '%s\n' $lines > $record.gitofish-new
+	and chmod 0600 $record.gitofish-new
+	and mv --force --no-target-directory $record.gitofish-new $record
+	or die "writing $record"
+
+end
+
+
+# Before the first change: /etc/gitofish, and the record of a run in progress in it (spec §6.9).
+#
+function step_begin
+
+	if not test -e /etc/gitofish
+
+		# Not `claim`: the record goes into it.
+		#
+		set --append --global rec_created "dir /etc/gitofish"
+
+	else if test $gtf_installed != true
+
+		ours "dir /etc/gitofish"; or die "/etc/gitofish exists already"
+
+	end
+
+	install --directory --owner=root --group=root --mode=0755 /etc/gitofish; or die "mkdir /etc/gitofish"
+
+	save_record
 
 end
 
@@ -1349,6 +1510,8 @@ step_prerequisites
 umask 0077
 
 test $gtf_installed = true; and step_maintenance
+
+step_begin
 
 step_groups
 step_gitolite

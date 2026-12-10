@@ -115,14 +115,41 @@ end
 
 # ---- A first install ---------------------------------------------------------------------------
 
-echo "== first install"
+echo "== a first install that stops halfway"
+
+# A sudoers file that isn't gitofish's: the install stops at it, after the groups, gitolite, the
+# gitofish dir and the users (spec §6.9 I1).
+#
+root_sh "echo '# not gitofish' > /etc/sudoers.d/gitofish" "chmod 0440 /etc/sudoers.d/gitofish"
 
 set --local out ( $install ( config ) 2>&1 )
-ok    "the installer"                       test $status -eq 0
+nok   "the installer stops"                 test $status -eq 0
 has   "it says it is a first install"       "$out" "a first install"
-eq    "the install record is root's"        ( stat_of /etc/gitofish/installed.yml ) "root:root:600"
+has   "at the sudoers file"                 "$out" "/etc/sudoers.d/gitofish exists already"
 
 set --local record ( root cat /etc/gitofish/installed.yml | string collect )
+
+has   "the record says it runs"             "$record" "state: installing"
+has   "and what it created"                 "$record" "- \"user gitcontent\""
+
+set out ( $install ( config ) 2>&1 )
+nok   "again, it stops at the same file"    test $status -eq 0
+has   "not at what it created"              "$out" "/etc/sudoers.d/gitofish exists already"
+
+root rm /etc/sudoers.d/gitofish
+
+
+echo "== first install, finished"
+
+set out ( $install ( config ) 2>&1 )
+ok    "the installer"                       test $status -eq 0
+has   "it finishes the run that stopped"    "$out" "this one finishes it"
+eq    "the install record is root's"        ( stat_of /etc/gitofish/installed.yml ) "root:root:600"
+
+set record ( root cat /etc/gitofish/installed.yml | string collect )
+
+has   "the record says it is installed"     "$record" "state: installed"
+hasnt "and no longer what it created"       "$record" "created:"
 
 has   "it records the binary"               "$record" "binary: \"gitofish "
 has   "the configuration"                   "$record" "\"file_owner\": \"content\""
@@ -213,13 +240,31 @@ has   "it changes nothing"                  "$out" "Dry run: the checks passed, 
 nok   "no user gitetc"                      root getent passwd gitetc
 
 
+echo "== etc added, stopped halfway"
+
+# A mode no rule can express stops `gitofish adopt`, after the etc module's user, gitolite instance and
+# gitfile (spec §6.9 I2).
+#
+root chmod 0666 /etc/hostname
+
+set out ( $install ( config --etc ) 2>&1 )
+nok   "the installer stops"                 test $status -eq 0
+has   "in the adoption"                     "$out" "/etc/hostname (0666)"
+has   "the record says what it adds"        ( root cat /etc/gitofish/installed.yml | string collect ) "adding: [ etc ]"
+nok   "no maintenance file left"            root test -e /run/gitofish-maintenance
+ok    "a push to website"                   push_website v3b
+
+root chmod 0644 /etc/hostname
+
+
 echo "== etc added"
 
 set out ( $install ( config --etc ) 2>&1 )
 ok    "the installer"                       test $status -eq 0
+has   "it finishes the run that stopped"    "$out" "it was adding: etc"
 ok    "user gitetc"                         root test -d /home/gitetc
 ok    "/etc adopted"                        root test -f /etc/.git
-eq    "the website untouched"               ( root cat /srv/gitofish/website/index.html ) v3
+eq    "the website untouched"               ( root cat /srv/gitofish/website/index.html ) v3b
 
 set --local subject ( root git --git-dir=/home/gitetc/repositories/etc.git log -1 --format=%s deploy )
 has   "the installer commits its record"    "$subject" "gitofish installer: "
@@ -281,8 +326,21 @@ cp $binary $work/gitofish-new
 printf '\n' >> $work/gitofish-new
 
 set --local old_sum ( sum_of /usr/local/lib/gitofish/gitofish )
+
+# First an upgrade that stops after it wrote the binary: the server configuration can't be replaced.
+# The next run must not take the new binary for a file changed by hand (spec §6.9 I4).
+#
+root chattr +i /etc/gitofish/gitofish.yml
+
+set out ( $install ( config --etc --binary $work/gitofish-new ) 2>&1 )
+nok   "an upgrade that stops"               test $status -eq 0
+eq    "after the binary"                    ( sum_of /usr/local/lib/gitofish/gitofish ) ( sha256sum $work/gitofish-new | string split --fields 1 ' ' )
+
+root chattr -i /etc/gitofish/gitofish.yml
+
 set out ( $install ( config --etc --binary $work/gitofish-new ) 2>&1 )
 ok    "the installer"                       test $status -eq 0
+hasnt "the binary isn't changed by hand"    "$out" "changed since the last install"
 eq    "the binary is the new one"           ( sum_of /usr/local/lib/gitofish/gitofish ) ( sha256sum $work/gitofish-new | string split --fields 1 ' ' )
 has   "the record has its hash"             ( root cat /etc/gitofish/installed.yml | string collect ) ( sha256sum $work/gitofish-new | string split --fields 1 ' ' )
 eq    "owner and mode"                      ( stat_of /usr/local/lib/gitofish/gitofish ) "root:gitofish:750"

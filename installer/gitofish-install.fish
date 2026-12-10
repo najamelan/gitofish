@@ -137,9 +137,18 @@ if $ssh sudo --non-interactive test -f $record
 	python3 -I $installer/lib/config.py $config_file $stage/installed.yml > $stage/config.fish; or exit 1
 	source $stage/config.fish
 
-	echo "gitofish is installed on this server: installer $gtf_record_installer, binary $gtf_record_binary."
+	if test $gtf_resume = true
+		echo "A run of the installer stopped on this server: this one finishes it (spec §6.9)."
+	end
+
+	test $gtf_installed = true
+	and echo "gitofish is installed on this server: installer $gtf_record_installer, binary $gtf_record_binary."
+
 	echo "This run will:"
-	printf '  - %s\n' $gtf_plan "install again the binary, the triggers and hooks, the sudoers files, the server configurations, gitolite's rc and the pinned gitolite"
+	printf '  - %s\n' $gtf_plan
+
+	test $gtf_installed = true
+	and echo "  - install again the binary, the triggers and hooks, the sudoers files, the server configurations, gitolite's rc and the pinned gitolite"
 
 else if $ssh sudo --non-interactive test -e /etc/gitofish -o -e $gtf_path_gitofish
 

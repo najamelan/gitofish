@@ -27,7 +27,7 @@ each statement can become a test in the Vagrant environment ("given X, when Y, t
 | `03-installer.md`          | Installing gitofish on a server and configuring it           |
 | `04-test-environment.md`   | Vagrant based test setup                                      |
 | `05-permissions.md`        | Users, groups, ownership and modes of every file involved     |
-| `06-failures-and-hardening.md` | Failure catalogue and git hardening (deferred)          |
+| `06-failures-and-hardening.md` | What happens when a step fails: the walk, the deploy record, time limits; git hardening |
 | `07-etc-module.md`         | Managing `/etc`: root as file owner, owners in `.gitofish.yml`, apt, validation |
 | `08-actions.md`            | Checks before a deploy goes live, actions after it (Q11)     |
 | `09-watch.md`              | The periodic check: a timer SYNCs, notifications (Q10)       |

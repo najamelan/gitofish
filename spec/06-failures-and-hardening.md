@@ -1,33 +1,129 @@
-# 6. Failures and hardening  [deferred]
+# 6. Failures and hardening  [draft]
 
-This is deferred to a later pass, after the happy path (§2) is agreed. Then we walk through
-every step of §2 and ask: "if this step fails, what happens?". What is here was collected
-along the way. Items marked **(design)** may still affect the happy path and must be settled
-with it.
+The happy path (§2, §7, §8, §9) says what happens when every step succeeds. This section walks
+through every step again and asks: "what if this fails, and what should happen then?". A failure
+is anything that stops a step:
 
-Agreed already: P6 (fail closed) also applies to fetch.
+- **an error** the code sees: disk full, a permission, a broken file, a refusal by gitolite;
+- **a crash:** the process is killed, or the power goes, between any two steps;
+- **a hang:** a step that never ends;
+- **a broken environment:** sudo, a missing binary, an unreadable configuration.
 
-## 6.1 Failure catalogue  [draft]
+The walk is done in parts: the fetch and push path first (§6.1), then the etc module, the periodic
+check, and the installer (still to do). Each part is agreed here first, then built and tested.
 
-Every failure aborts the operation (P6). The developer gets a one-line reason on stderr, and
-the details go to the log. Q27 asks whether this catalogue is complete and right.
+## Principles  [draft]
 
-| #   | Where       | Failure                                                                  | Proposed handling |
-|-----|-------------|--------------------------------------------------------------------------|-------------------|
-| E1  | sync        | The tree does not exist, or every tracked file is gone at once             | Before the first push (no git dir): nothing to sync. After it: **fail**, with a message (Q28). A missing tree needs an admin; an emptied one looks exactly like an unmounted disk, and committing "everything deleted" would wipe `deploy`. Deleting some files is an ordinary server change. |
-| E2  | sync        | The git dir is missing or corrupt, or not a valid clone (§2.4)           | Fail. Needs an admin. |
-| E3  | sync        | `deploy` is not checked out (other branch, detached HEAD), in the tree or a submodule | Fail. Someone ran git by hand on the server. |
-| E4  | sync        | A file is not readable by the file owner (fish tests 4 and 6: root-owned, mode 600) | Fail. gitofish cannot record it, so it cannot describe the server. |
-| E5  | sync        | A stale `index.lock` or another git lock                                 | **Removed, with a warning** (Q29), at the start of SYNC and DEPLOY, in the git dir and its submodules. Safe: only gitofish writes in the git dirs, only under the repo lock (§2.4), which this operation holds; so a git lock found then was left by a crashed run. |
-| E6  | sync        | A nested git repo appears in the tree (a directory with its own `.git` that is not a known submodule) | Fail, naming the directory (§6.2, done). `git add` would record only a gitlink, so its content would be invisible to the developer. This is a hiding technique. |
-| E7  | sync        | `git add` or `git commit` fails (disk full, quota, permissions on the git dir) | Fail. |
-| E8  | sync        | The push to the bare repo fails (sshd, key, gitolite rule, missing submodule repo in gitolite, corrupt bare repo) | Fail. If some submodules were pushed already, that is harmless: they now hold the true state. |
-| E9  | sync        | The lock cannot be taken                                                 | Q7. |
-| E10 | pre-receive | The push references a submodule commit that does not exist in that submodule's bare repo (the developer forgot to push the submodule) | Reject *before* acceptance. Done by construction: DEPLOY fetches the commit by hash before the ref moves (P8), the fetch fails, and so does the push. |
-| E11 | pre-receive | `.gitmodules` points a submodule URL outside this gitolite                | Reject (done: DEPLOY 2 refuses it, which fails the push). Q30. |
-| E12 | deploy      | Checkout fails: permissions, disk full                                   | §6.3. |
-| E13 | deploy      | The post-checkout or permissions script fails                            | §6.3? Q31. |
-| E14 | any         | `sudo` to the file owner fails (sudoers broken)                          | Fail. Needs an admin. |
+- **F1. Every failure ends in a known state.** Either nothing changed, or the change was undone, or
+  what is left is written down so that the next operation finishes or undoes it (§6.3). Never a tree
+  in a state nobody knows about.
+- **F2. Crashes are failures too.** Whatever must hold across a crash is written to disk before the
+  change it protects, and the next operation that takes the lock acts on it. P8 holds when the
+  process dies, not only when it returns an error.
+- **F3. The next operation heals what it can.** A failure that time or a retry fixes (a stale lock,
+  a stale git lock, a server commit not pushed yet, an interrupted deploy) is fixed by the next
+  operation, with a warning in the journal. A failure that needs an admin fails every operation with
+  the same message until it is fixed (P6), never drifting into something else.
+- **F4. Nothing waits forever** (§6.4): waiting for the lock has a limit, and so has every program
+  gitofish runs and every connection to gitolite.
+- **F5. Reporting never breaks the work.** A developer who pressed Ctrl-C, a full journal or a
+  failing notification command never stops a deploy or a restore halfway: writing a message can fail
+  without failing the step.
+- **F6. Who hears about it** depends on who can fix it (§6.5):
+  - **a refusal** is the developer's to fix: a push that isn't a fast-forward, a failed check or
+    validator, a broken `.gitofish.yml`, a submodule URL outside gitolite. The developer gets the
+    reason on stderr, and the journal the details, as now.
+  - **a failure that needs an admin**, or that may mean someone tampered with the server: the
+    developer and the journal as above, and the admin through the notification command (§9.3), when
+    one is configured.
+
+## 6.1 The fetch and push path  [draft]
+
+Every step of §2 in order, with what can fail there. "Refusal" and "admin" are the classes of F6.
+"Untouched" means the tree, its git dirs and the bare repo are as before. The E-numbers of the first
+catalogue are kept; E15 and up are new.
+
+### The PRE_GIT trigger and LOCK
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E14 | `sudo` to the file owner fails, the binary is missing or fails to start, the server configuration is unreadable or invalid | The trigger fails, so does the operation. No lock was taken, nothing changed. Every operation of the instance fails the same way until it is fixed. | admin |
+| E15 | The upgrade marker `/run/gitofish-maintenance` exists (§3.6) | Refused with "try again in a minute". Nothing changed. | (none) |
+| E9  | The lock is held by a live operation | Wait, up to the limit (§6.4); then fail, naming the holder and since when it holds the lock. Nothing changed. | admin, when the limit is reached |
+| E16 | The lock file can't be read or written (disk full, permissions on the git dirs) | Fail. Nothing changed. | admin |
+| E17 | `/proc` is mounted `hidepid`: the holder's process can't be seen | Fail (§2.4). | admin |
+| E18 | The lock holder died (gitolite-shell killed, a crash, Ctrl-C at the wrong time) | The lock is stale and is taken over (§2.4). Then the deploy record is looked at (§6.3) before anything else. | (healed) |
+
+### SYNC (in PRE_GIT, POST_GIT, the timer, apt and `gitofish commit`)
+
+SYNC never runs while a deploy record says that a deploy didn't land (§6.3): it would record a
+half-finished checkout as a server change. The record is dealt with first.
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E1  | The tree is missing, or every tracked file is gone at once (Q28) | Fail, nothing is committed. | admin |
+| E2  | The git dir is missing or corrupt, or not a tree gitofish made (§2.4) | Fail. | admin |
+| E3  | The deploy branch isn't checked out (another branch, a detached HEAD), in the tree or a submodule | Fail: someone ran git by hand on the server. | admin |
+| E4  | A file the file owner can't read | Fail, naming it: gitofish can't record it. | admin |
+| E5  | A stale `index.lock` or other git lock | Removed with a warning (Q29), at the start of SYNC and DEPLOY. | (healed) |
+| E6  | A git repo made in the tree (§6.2) | Fail, naming the directory: it would hide its contents. | admin |
+| E19 | The git dir's config, `info/exclude` or `info/attributes` holds what gitofish didn't write (§6.2) | Fail. | admin |
+| E7  | Committing fails (disk full, quota, permissions on the git dir) | Fail. A commit libgit2 didn't finish leaves at most a git lock (E5) and loose objects, which are harmless. | admin |
+| E8  | The push to the bare repo fails (the remote wrapper, gitolite, a corrupt bare repo, a submodule's repo missing in gitolite) | Fail. The commit stays in the tree, and the next SYNC pushes it (the tree is ahead). Submodules pushed already hold the true state. | admin |
+| E20 | A crash after the commit, before the push | The next SYNC pushes it. | (healed) |
+| E21 | SYNC fails in PRE_GIT | The operation stops, POST_GIT doesn't run: PRE_GIT releases the lock itself (done). | as the cause |
+
+### git serves the fetch or receives the push
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E22 | gitolite denies the access, or the push isn't a fast-forward (H5) | git's own message. POST_GIT runs, SYNC is a no-op, the lock is released. | refusal |
+| E23 | The developer disconnects or presses Ctrl-C | Unknown: does gitolite-shell, and with it POST_GIT, still run? To verify (§6.6, V1). If POST_GIT doesn't run, the lock goes stale when gitolite-shell exits (E18). | (healed) |
+
+### The deploy step (`reference-transaction`, state `prepared`)
+
+Before the deploy record is written, a failure leaves the tree untouched, and the push fails with
+the reason:
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E14 | `sudo` or the binary fails, as in PRE_GIT | The hook fails, git aborts the update. | admin |
+| E24 | The transaction doesn't hold the lock (it lost it as stale, E18) | Refused, untouched. | admin |
+| E25 | The hook's input is unexpected, or deletes the deploy branch | Refused, untouched (done). | refusal |
+| E26 | The repo is claimed for another place (Q65) | Refused, naming the place (done). | refusal |
+| E3  | The tree's deploy branch isn't at `old` | Refused (done): run a fetch to sync it first. | admin |
+| E27 | Files changed on the server since PRE_GIT's SYNC | Committed, and the push is refused (done): fetch, merge and push again. POST_GIT pushes the commit. | refusal |
+| E10 | Fetching `new` fails: a submodule commit the developer didn't push, the transport | Refused, untouched. | refusal |
+| E28 | `new` has submodules in a tree owned by root, or isn't a fast-forward of `old` | Refused, untouched (done). | refusal |
+
+From here on the tree changes. The deploy record is written first (§6.3). Then any error in the
+checkout (E12), the submodules (E10, E11, a claim), CREATE, `GTF_REMOVE_DOT_GIT`, FIX-PERMISSIONS
+(an invalid `.gitofish.yml`, a missing path, a mode it can't set), the validators (§7.7), the checks
+(§8.3), or the commit of step 5:
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E12 | Any of the above, after the first deploy | Restore `old` (done), remove the record, fail the push with the reason and "the tree is restored to `old`". | as the cause |
+| E29 | Any of the above, on the first push (no `old`) | The files are left as they are (done), but **the tree's deploy branch is removed**, so the tree counts as fresh again. Today it stays, and the next SYNC finds the tree ahead of the empty bare repo and pushes the failed commit: the push that failed lands after all. **To fix.** | as the cause |
+| E30 | The restore fails too | The record stays, and says so. The push fails with both reasons. Every following operation tries the restore again first (§6.3), and fails until one succeeds. | admin |
+| E31 | The hook is killed or the server crashes, at any point after the record | The next operation finishes it (§6.3). | (healed) |
+| E32 | The developer presses Ctrl-C during the deploy | To verify (§6.6, V1): if the hook goes on, nothing special. If it is killed, E31. Writing to the developer's stderr after that must not abort the deploy (F5): today a failed write to stderr makes Rust's `eprintln!` panic. **To fix.** | (healed) |
+
+### git updates the ref
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E33 | git fails to move the ref after the hook said yes (disk full, a ref lock), or aborts the transaction for another reason | git calls the hook again with `aborted`. The hook ignores that state today: the tree stays at `new` and the bare repo at `old`, and the next SYNC would push `new`. Instead, in `aborted`, a record of this transaction restores `old` (§6.3). POST_GIT and the next operation check it again. **To fix.** | as E12 |
+
+### The POST_GIT trigger
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E34 | The deploy record of this transaction is still there | First §6.3: the bare repo at `new`, the deploy landed; anything else, restore `old`. Then SYNC. | (healed) |
+| E35 | SYNC fails after a successful push | The push has succeeded already (git has told the client): the developer is told that the deploy is live but the sync failed. A server commit of DEPLOY step 5 stays in the tree; the next SYNC pushes it (E8). | admin |
+| E36 | An action fails | Reported, the others still run, the deploy stays (done, §8.3). | refusal |
+| E37 | POST_GIT never runs (E23), or crashes before the actions | The actions of that deploy never run. The next operation finds the record (§6.3) and reports it; it doesn't run them, as §8.3 never runs an action twice and an action should not run in someone else's session. | admin |
+| E38 | Releasing the lock fails | It goes stale once gitolite-shell exits, and is taken over (E18). | (healed) |
 
 ## 6.2 Hardening git in the tree  [done, Q67]
 
@@ -60,3 +156,100 @@ for the git command line; this is what it means with libgit2, measured in the L2
 `.gitignore` files in the tree are themselves tracked, so any change to them is a server
 change that the developer sees.
 
+
+## 6.3 The deploy record  [draft]
+
+A deploy changes the tree before git moves the ref (P8). Between the two, a crash or a failed ref
+update leaves the tree at `new` and the bare repo at `old`, and the next SYNC would push `new`: a
+push the developer saw fail would land, half checked out, as a `SECURITY` commit. The deploy record
+makes the deploy finish or undo across a crash (F2).
+
+**The file:** `<git_dirs>/<repo>.deploy`, next to the lock, private to the file owner. One line:
+`<transaction> <old> <new> <state>`, with `old` zero on the first push. It replaces
+`<lock>.actions` of §8.3: the actions are planned again from `old` and `new`. It is written to a
+new file that is synced and renamed over the old one, so a crash leaves either the old contents
+or the new.
+
+**Its states:**
+1. `deploying`: written by the deploy step before the first change to the tree, after the checks
+   that change nothing (§6.1). If it can't be written, the push fails, untouched.
+2. `deployed`: the deploy step succeeded. Written just before the hook exits 0; if this fails, the
+   deploy fails and is restored.
+3. `restore-failed`: the deploy failed and so did the restore (E30).
+
+The deploy step removes the record itself when it fails and the restore works.
+
+**RECOVER(repo)** runs under the lock, before anything else: right after LOCK in every operation
+(PRE_GIT, the apt hooks, `gitofish commit`, `gitofish watch`, the adoption), in POST_GIT before its
+SYNC, and in the deploy hook's `aborted` state. With no record, it does nothing. Otherwise it reads
+the bare repo's real deploy branch (as SYNC step 3) and compares it with the record:
+- **At `new`: the deploy landed.** In POST_GIT of the same transaction, the actions run as in §8.3,
+  then the record is removed. Anywhere else, POST_GIT didn't run: the record is removed and the
+  actions that never ran are reported to the admin, not run (E37).
+- **At `old`** (no branch, on a first push): **the deploy didn't land.** Restore `old` as a failed
+  deploy does. On a first push, remove the tree's deploy branch instead and leave the files (E29).
+  Then remove the record, with a warning in the journal.
+- **Anywhere else:** impossible under the lock: someone changed the bare repo by hand. Fail (admin),
+  and keep the record.
+- **The restore fails:** the state becomes `restore-failed` and the operation fails (E30, admin).
+  The next operation tries again.
+
+An admin who repairs a tree by hand removes the record, after which operations go on as usual (the
+book's errors page says how).
+
+## 6.4 Time limits  [draft]
+
+**Waiting for the lock** has a limit: `lock_timeout` in the server configuration, in seconds, set by
+the installer key of the same name; the default is 600 (10 minutes). Then the operation fails with
+the holder and since when it holds the lock: `gitofish: '<repo>' is busy: transaction <pid> holds it
+since <time>, giving up after 10 minutes`.
+- PRE_GIT fails the fetch or push.
+- The apt hooks give up and say so; apt goes on (§7.8), and the next SYNC records the changes.
+- `gitofish commit` (the installer's) fails, and with it the installer.
+- The timer doesn't wait at all (§9.2), but tells the admin about a lock held longer than the limit
+  (§6.5).
+
+**Each program gitofish runs** has a limit, through one function (`run_command`): the actions (60 s,
+done), the notification command (30 s, done), and, to fix, the validators `visudo --check` and
+`sshd -t` and `dpkg-query` in the apt hooks, which have none today: 60 s.
+
+**Each connection to gitolite** (fetch, push, and reading the bare repo's branch, through the remote
+wrapper) fails after 120 seconds without any data, and the wrapper is killed. A limit on silence, not
+on the whole transfer: a large first fetch may take long. None today: **to fix.**
+
+The deploy step itself has no limit: each of its steps has one.
+
+## 6.5 Telling the admin  [draft]
+
+As in §9.3, only `gitofish watch` sends notifications: an operation never waits on one.
+- **An operation that fails with an admin failure** (F6) writes it to `<git_dirs>/<repo>.failed`:
+  the time, the operation, the message. The next operation on the repo that succeeds removes it.
+- **`gitofish watch` notifies,** besides the `SECURITY` commits (§9.3):
+  - the failure in `.failed`, and its own (a SYNC that fails, a RECOVER that fails);
+  - the actions that never ran (E37);
+  - a lock held longer than `lock_timeout`: an operation that hangs.
+
+  Subject: `gitofish: <repo> on <host> needs an admin`; the message on stdin.
+- **Once per failure:** the watch remembers what it notified last, `<git_dirs>/<repo>.failure-notified`.
+  The same failure isn't notified again at every run (§9 does so today: **to fix**). When the
+  failure is gone, one notification says so: `gitofish: <repo> on <host> works again`.
+- **Without the timer,** failures go to the journal only: the admin opted out of notifications.
+
+## 6.6 To verify in the VM  [draft]
+
+- **V1. Ctrl-C and disconnects** (E23, E32): while waiting for the lock, during the deploy hook, and
+  during POST_GIT's actions. Which processes get which signal, does the hook go on, does POST_GIT
+  run?
+- **V2. A ref update that fails after `prepared`** (E33), for instance on a full file system: does
+  the hook get `aborted`, and is the tree restored?
+- **V3. A deploy killed** (`kill -9` of the binary) at several points, then a fetch: is `old`
+  restored, and a first push made fresh again?
+- **V4. stderr closed** under the binary during a deploy: it finishes, and the journal has the
+  messages.
+
+## Still to walk
+
+- The etc module (§7): the adoption, the apt hooks, owners and groups, the validators.
+- The periodic check (§9), with §6.5.
+- The installer (§3): the first run, a run that stops halfway, running it again, a push to
+  `gitolite-admin` (the POST_COMPILE trigger), the runtime group helper.

@@ -23,7 +23,8 @@ gitofish runs on the server as a static binary, so it doesn't depend on the serv
 cargo build --release --target x86_64-unknown-linux-musl
 ```
 
-The binary is `target/x86_64-unknown-linux-musl/release/gitofish`.
+The binary is `target/x86_64-unknown-linux-musl/release/gitofish` (under `$CARGO_TARGET_DIR` instead
+of `target`, if you set it).
 
 ## 2. Write the configuration
 

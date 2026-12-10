@@ -25,6 +25,7 @@ may run as `content`.
 | `/var/lib/gitofish/<repo>.lock` | `content` | the repo lock: who is working on the repo |
 | `/var/lib/gitofish/<repo>.deploy` | `content` | during a push: the deploy record, how far it got |
 | `/var/lib/gitofish/<repo>.failed` | `content` | the last failure that needs you, until an operation succeeds |
+| `/var/lib/gitofish/<repo>.ignored` | `content` | the [ignored files](../developers/permissions.md#ignored-files) the last operation found |
 | `/var/lib/gitofish/claims/<repo>` | `content` | where the repo is checked out (a site, or a submodule of one) |
 | `/srv/gitofish/<repo>` | `content`, group = runtime group | the tree |
 

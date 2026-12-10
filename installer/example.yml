@@ -1,4 +1,4 @@
-# Example configuration of the gitofish installer, phase 1 (spec §3.2).
+# Example configuration of the gitofish installer (spec §3.2).
 #
 #   installer/gitofish-install.fish installer/example.yml
 #
@@ -72,7 +72,7 @@ server:
 # lock_timeout: 600
 
 
-# The content module: websites and other projects (the only module of phase 1).
+# The content module: websites and other projects. Optional, like the etc module below.
 #
 content:
 

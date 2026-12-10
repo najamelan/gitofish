@@ -23,6 +23,9 @@ git push live main:deploy
 
 On the first push, gitofish creates the tree and checks your commit out. Your site is live.
 
+The first push also prints a warning from gitolite, `ref create/delete ignored for purposes of
+merge-check`: it only means that the branch is new. It doesn't come back.
+
 ## What the server needs from your repo
 
 Nothing, in the simplest case. Two things come up soon, though:
@@ -44,9 +47,13 @@ uploads/*
 # .gitofish.yml
 permissions:
   uploads: 2770
+
+ignored_quiet: [ "uploads/**" ]
 ```
 
-`uploads/.keep` is an empty file, committed so that the folder exists.
+`uploads/.keep` is an empty file, committed so that the folder exists. `ignored_quiet` stops gitofish
+from telling you about every upload: it reports other [ignored files](permissions.md#ignored-files)
+that appear in the tree. Better still, keep uploads outside the tree, and the code read-only.
 
 ## The tree must be new
 

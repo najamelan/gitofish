@@ -9,9 +9,10 @@ package install, come back to you as commits.
 
 ## Installing it
 
-Add an `etc` section to the [installer configuration](../reference/installer-configuration.md)
-**before you install**: the installer can't run a second time on the same server yet. It needs the
-gitofish binary (`binary:`). With the tutorial's `server.yml`, that is:
+Add an `etc` section to the [installer configuration](../reference/installer-configuration.md), at
+the first install or later: run the installer again and it adds the module
+([Running it again](installing.md#running-it-again)). It needs the gitofish binary (`binary:`). With
+the tutorial's `server.yml`, that is:
 
 ```yaml
 etc:

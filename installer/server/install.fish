@@ -770,8 +770,9 @@ function gitolite_conf
 
 	echo "# Initial configuration written by the gitofish installer. From now on, edit it in gitolite-admin."
 	echo "#"
-	echo "# For every repo gitofish deploys (and every repo used as one of its submodules), the rules of"
-	echo "# spec §3.4 must stay as they are: gitofish warns on a push to gitolite-admin that breaks them."
+	echo "# For every repo gitofish deploys (and every repo used as one of its submodules), keep the access"
+	echo "# rules as they are, apart from who the developers are: see the gitofish book, \"Repos and"
+	echo "# developers: gitolite-admin\". gitofish warns on a push to gitolite-admin that breaks them."
 	echo
 	echo "$admins = $gtf_admin_name"
 	echo
@@ -801,10 +802,10 @@ function gitolite_conf
 		if test $gtf_repo_deploy[$i] = true
 
 			echo
-			echo "    option  ENV.GTF_TREE          = $gtf_repo_tree[$i]"
-			echo "    option  ENV.GTF_GITDIR        = $gtf_repo_git_dir[$i]"
-			echo "    option  ENV.GTF_BRANCH        = $gtf_repo_branch[$i]"
-			echo "    option  ENV.GTF_RUNTIME_GROUP = $gtf_repo_runtime_group[$i]"
+			echo "    option  ENV.GTF_TREE           = $gtf_repo_tree[$i]"
+			echo "    option  ENV.GTF_GITDIR         = $gtf_repo_git_dir[$i]"
+			echo "    option  ENV.GTF_BRANCH         = $gtf_repo_branch[$i]"
+			echo "    option  ENV.GTF_RUNTIME_GROUP  = $gtf_repo_runtime_group[$i]"
 			echo "    option  ENV.GTF_REMOVE_DOT_GIT = $gtf_repo_remove_dot_git[$i]"
 
 		end

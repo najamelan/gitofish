@@ -29,8 +29,9 @@ This is what the installer writes for the [tutorial](../tutorial.md)'s configura
 ```text
 # Initial configuration written by the gitofish installer. From now on, edit it in gitolite-admin.
 #
-# For every repo gitofish deploys (and every repo used as one of its submodules), the rules of
-# spec §3.4 must stay as they are: gitofish warns on a push to gitolite-admin that breaks them.
+# For every repo gitofish deploys (and every repo used as one of its submodules), keep the access
+# rules as they are, apart from who the developers are: see the gitofish book, "Repos and
+# developers: gitolite-admin". gitofish warns on a push to gitolite-admin that breaks them.
 
 @gitofish-admins = alice
 
@@ -52,10 +53,10 @@ repo website
     #
     config  uploadpack.allowAnySHA1InWant = true
 
-    option  ENV.GTF_TREE          = /srv/gitofish/website
-    option  ENV.GTF_GITDIR        = /var/lib/gitofish/website.git
-    option  ENV.GTF_BRANCH        = deploy
-    option  ENV.GTF_RUNTIME_GROUP = www-data
+    option  ENV.GTF_TREE           = /srv/gitofish/website
+    option  ENV.GTF_GITDIR         = /var/lib/gitofish/website.git
+    option  ENV.GTF_BRANCH         = deploy
+    option  ENV.GTF_RUNTIME_GROUP  = www-data
     option  ENV.GTF_REMOVE_DOT_GIT = false
 ```
 
@@ -124,10 +125,10 @@ A second site, `blog`, run by its own PHP pool as group `web-blog`:
 
        config  uploadpack.allowAnySHA1InWant = true
 
-       option  ENV.GTF_TREE          = /srv/gitofish/blog
-       option  ENV.GTF_GITDIR        = /var/lib/gitofish/blog.git
-       option  ENV.GTF_BRANCH        = deploy
-       option  ENV.GTF_RUNTIME_GROUP = web-blog
+       option  ENV.GTF_TREE           = /srv/gitofish/blog
+       option  ENV.GTF_GITDIR         = /var/lib/gitofish/blog.git
+       option  ENV.GTF_BRANCH         = deploy
+       option  ENV.GTF_RUNTIME_GROUP  = web-blog
        option  ENV.GTF_REMOVE_DOT_GIT = false
    ```
 

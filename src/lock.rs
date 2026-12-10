@@ -355,6 +355,14 @@ pub fn release( path: &Path, holder: Holder ) -> Result<()>
 
 
 
+/// Whether `holder` holds the lock.
+//
+pub fn held_by( path: &Path, holder: Holder ) -> Result<bool>
+{
+	Ok( LockFile::open( path )?.holder()? == Some( holder ) )
+}
+
+
 /// Fail unless `holder` holds the lock: the deploy step only runs inside an operation that took it.
 //
 pub fn check( path: &Path, holder: Holder ) -> Result<()>

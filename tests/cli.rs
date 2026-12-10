@@ -35,6 +35,7 @@ fn parse( command: &[&str], extra: &[&str] ) -> CliArgs
 }
 
 
+
 fn repo_of( args: &CliArgs ) -> &RepoArgs
 {
 	match &args.command
@@ -43,6 +44,7 @@ fn repo_of( args: &CliArgs ) -> &RepoArgs
 		Command::Deploy    { repo, .. }  |
 		Command::Committed { repo, .. }  |
 		Command::Adopt     { repo     }  |
+		Command::Recover   { repo     }  |
 		Command::Apt       { repo, .. }  |
 		Command::Commit    { repo, .. }  |
 		Command::Watch     { repo     }  |
@@ -110,6 +112,19 @@ fn commit_as_the_installer_calls_it()
 
 
 	assert_eq!( message, "gitofish installer: v1" );
+}
+
+
+
+/// An admin at the console, after a crash (spec §6.7 E50).
+//
+#[ test ]
+//
+fn recover_as_the_book_says()
+{
+	let args = parse( &["recover"], &[] );
+
+	assert!( matches!(args.command, Command::Recover { .. }), "{:?}", args.command );
 }
 
 

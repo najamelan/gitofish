@@ -723,7 +723,8 @@ pub(crate) fn run_command
 		.process_group(0);
 
 
-	// The umask is the process's: set it for the child only.
+	// The umask is the process's: set it for the child only. gitofish runs one thing at a time, so nothing
+	// else is created meanwhile (the tests that look at a umask have a binary of their own).
 	//
 	let before = umask( Mode::from_bits_truncate(0o022) );
 	let child  = command.spawn();

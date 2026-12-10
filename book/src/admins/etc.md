@@ -102,6 +102,9 @@ If either fails, the push is rejected with the validator's message, and `/etc` i
 gitofish can't catch everything that locks people out: a wrong `authorized_keys`, a firewall rule, a
 broken PAM configuration. Push those with care, and keep a second session open.
 
+During the check, the new files are live for a moment. If the server crashes just then, the broken
+file can stay live: see [Locked out after a crash](troubleshooting.md#locked-out-after-a-crash-during-an-etc-deploy).
+
 ### Reloads, and your own checks
 
 After a push, gitofish reloads what the push changed, for the usual services:
@@ -168,7 +171,10 @@ A change made by hand before the apt run gets a `SECURITY` commit of its own fir
 mix. Fetch and merge them like any server commit.
 
 While apt runs, a push to `/etc` waits, and the other way round. If the hook fails, apt goes on: the
-changes are then recorded by the next fetch or push, as a `SECURITY` commit.
+changes are then recorded by the next fetch or push, as a `SECURITY` commit. So are those of an apt run
+that was killed, and of `dpkg -i`, which runs no apt hook. If only the hook before dpkg failed, the
+commit after it is a `SECURITY` commit too, with the package changes in its message: a change by hand
+may be in it.
 
 ## The files
 

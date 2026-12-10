@@ -91,6 +91,11 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 	}
 
 
+	// What FIX-PERMISSIONS would refuse that new alone shows (spec §6.7 E44): refused now, before the
+	// tree changes, rather than after the checkout and a restore.
+	//
+	check_rules( &root.repo, target, new )?;
+
 	// The submodules of old: those new no longer has are removed.
 	//
 	let before = submodule::list( &root.repo )?;
@@ -137,8 +142,8 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 	//
 	let undone = match fresh
 	{
-		true  => forget( &root.repo, target )  ,
-		false => restore( &root, target, old ) ,
+		true  => forget( &root.repo, target )       ,
+		false => restore( &root, target, old, new ) ,
 	};
 
 	match undone
@@ -258,7 +263,7 @@ fn apply
 	checkout( &root.repo, &target.branch, new, mode )?;
 	submodule::align( root, &target.name, &target.claims, &target.branch, mode, before )?;
 
-	let nodes = finish( target, new )?;
+	let nodes = finish( target, new, false )?;
 
 
 	// A root tree (spec §7.7): what would lock people out fails the deploy, and old is restored.
@@ -288,17 +293,12 @@ fn apply
 /// FIX-PERMISSIONS (CREATE step 4, DEPLOY step 4) with the rules of `commit`, the one now checked out.
 /// Returns the repos of the tree, as they are now.
 //
-fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
+fn finish( target: &Target, commit: Oid, restoring: bool ) -> Result< Vec<Node> >
 {
-	let nodes = submodule::walk( target.open()?, &target.name )?;
-	let repo  = target.open()?;
-	let rules = Rules::of_commit( &repo, commit )?;
-
-	let tracked = match target.owner
-	{
-		TreeOwner::Root { .. } => permissions::tracked( &repo, commit )? ,
-		TreeOwner::Content     => Default::default()                     ,
-	};
+	let nodes   = submodule::walk( target.open()?, &target.name )?;
+	let repo    = target.open()?;
+	let rules   = Rules::of_commit( &repo, commit )?;
+	let tracked = tracked( &repo, target, commit )?;
 
 
 	if target.remove_dot_git
@@ -307,20 +307,50 @@ fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
 	}
 
 
-	rules.apply( &target.tree, target.owner, &tracked )?;
+	match restoring
+	{
+		false => rules.apply( &target.tree, target.owner, &tracked )?           ,
+		true  => rules.apply_restoring( &target.tree, target.owner, &tracked )? ,
+	}
+
 
 	Ok( nodes )
 }
 
 
 
-/// Back to `old`, submodules included: those the failed deploy added are removed, those it removed come
-/// back from gitolite.
+/// The paths FIX-PERMISSIONS sets in a root tree: those `commit` tracks. None in a content tree.
 //
-pub(crate) fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
+fn tracked( repo: &Repository, target: &Target, commit: Oid ) -> Result< HashSet<String> >
+{
+	match target.owner
+	{
+		TreeOwner::Root { .. } => permissions::tracked( repo, commit ) ,
+		TreeOwner::Content     => Ok( Default::default() )             ,
+	}
+}
+
+
+/// The rules of `new`, checked against the server before the tree changes (spec §6.7 E44).
+//
+fn check_rules( repo: &Repository, target: &Target, new: Oid ) -> Result<()>
+{
+	Rules::of_commit( repo, new )?.check( target.owner, &tracked(repo, target, new)? )
+}
+
+
+
+/// Back to `old` from a deploy of `new`, submodules included: those the failed deploy added are removed,
+/// those it removed come back from gitolite.
+///
+/// The files `new` added are removed by name: the checkout may have stopped before git's index knew them
+/// (a crash), and nothing else untracked goes (spec §6.7 E58).
+//
+pub(crate) fn restore( root: &Node, target: &Target, old: Oid, new: Oid ) -> Result<()>
 {
 	let now = submodule::list( &root.repo ).unwrap_or_default();
 
+	remove_added( &root.repo, new, old )?;
 	checkout( &root.repo, &target.branch, old, Mode::Restore )?;
 
 	submodule::align
@@ -333,7 +363,107 @@ pub(crate) fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 		&now           ,
 	)?;
 
-	finish( target, old )?;
+	finish( target, old, true )?;
+
+	Ok(())
+}
+
+
+
+/// Remove from the work tree of `repo` the files `from` has and `to` doesn't, then the directories this
+/// empties that `to` doesn't have. Submodules are left to [`submodule::align`]. A path through a symlink
+/// is left alone: removing it could reach outside the tree.
+//
+fn remove_added( repo: &Repository, from: Oid, to: Oid ) -> Result<()>
+{
+	if from == to
+	{
+		return Ok(());
+	}
+
+
+	let Some( workdir ) = repo.workdir()
+
+	else
+	{
+		return Ok(());
+	};
+
+
+	let to_tree = repo.find_commit(to)?.tree()?;
+
+
+	// The record is written after `new` is fetched: missing, it was never checked out either.
+	//
+	let Ok( from_tree ) = repo.find_commit( from ).and_then( |c| c.tree() )
+
+	else
+	{
+		warn!( "{}: {from} is not in the git dir, nothing of it to remove", repo.path().display() );
+		return Ok(());
+	};
+
+
+	let diff = repo.diff_tree_to_tree( Some(&to_tree), Some(&from_tree), None )?;
+
+
+	for delta in diff.deltas().filter( |d| d.status() == git2::Delta::Added )
+	{
+		let file = delta.new_file();
+
+		if file.mode() == git2::FileMode::Commit { continue }
+
+
+		let Some( path ) = file.path()
+
+		else
+		{
+			continue;
+		};
+
+
+		if !path.components().all( |c| matches!( c, std::path::Component::Normal(_) ) )
+		{
+			continue;
+		}
+
+
+		let through_symlink = path
+
+			.ancestors()
+			.skip(1)
+			.filter( |a| !a.as_os_str().is_empty() )
+			.any( |a| fs::symlink_metadata( workdir.join(a) ).is_ok_and( |m| m.file_type().is_symlink() ) );
+
+
+		if through_symlink { continue }
+
+		let full = workdir.join( path );
+
+
+		match fs::symlink_metadata( &full )
+		{
+			Ok( meta ) if !meta.is_dir() =>
+			{
+				fs::remove_file( &full ).with_context( || format!( "removing {}", full.display() ) )?
+			}
+
+			_ => continue
+		}
+
+
+		// The directories the deploy created, as long as they are empty now.
+		//
+		for dir in path.ancestors().skip(1).filter( |a| !a.as_os_str().is_empty() )
+		{
+			if    to_tree.get_path(dir).is_ok()
+			   || fs::remove_dir( workdir.join(dir) ).is_err()
+			{
+				break;
+			}
+		}
+	}
+
 
 	Ok(())
 }
@@ -386,9 +516,18 @@ pub(crate) fn checkout( repo: &Repository, branch: &str, oid: Oid, mode: Mode ) 
 			builder.force();
 		}
 
+		// Not `remove_untracked`: in /etc, that removes every empty directory (`apt/preferences.d`), which
+		// git can't track (spec §6.7 E58). What the failed deploy added goes by name.
+		//
 		Mode::Restore =>
 		{
-			builder.force().remove_untracked( true );
+			if let Some( from ) = repo.head().ok().and_then( |h| h.target() )
+			{
+				remove_added( repo, from, oid )?;
+			}
+
+
+			builder.force();
 		}
 	}
 

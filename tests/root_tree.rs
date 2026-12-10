@@ -10,12 +10,12 @@ mod common;
 
 use
 {
-	common            :: { identity, Fixture                } ,
-	git2              :: Oid                                  ,
-	libgitofish       :: { deploy, permissions::TreeOwner   } ,
-	nix::unistd       :: { getgid, getuid, Group, User      } ,
-	pretty_assertions :: assert_eq                            ,
-	std               :: { fs, os::unix::fs::PermissionsExt } ,
+	common            :: { identity, Fixture                                 } ,
+	git2              :: Oid                                                   ,
+	libgitofish       :: { deploy, permissions::{ Rules, TreeOwner }, record } ,
+	nix::unistd       :: { getgid, getuid, Group, User                       } ,
+	pretty_assertions :: assert_eq                                             ,
+	std               :: { fs, os::unix::fs::PermissionsExt                  } ,
 };
 
 
@@ -197,6 +197,112 @@ fn literal_must_be_tracked()
 
 
 
+/// What the rules alone show is refused before the tree changes (spec §6.7 E44): the deploy record is
+/// never written, the tree stays at old, nothing is restored.
+//
+#[ test ]
+//
+fn rules_checked_before_the_tree_changes()
+{
+	for yml in [
+		"permissions:\n  a: 0640 nosuchuser-gitofish\n",
+		"permissions:\n  missing: 0644\n",
+		"permissions: [\n",
+	]
+	{
+		let f  = root_fixture();
+		let w1 = deploy_first( &f, &[("a", "1")] ).expect( "first deploy" );
+		let w2 = f.dev_commit( &[w1], &[(".gitofish.yml", yml), ("a", "2"), ("b", "new")] );
+
+		let e = format!( "{:#}", deploy(&f.target, &identity(), w1, w2).expect_err("refused") );
+
+		assert!( !e.contains("restored"), "{yml}: refused before the checkout: {e}" );
+		assert_eq!( f.read("a")    , Some("1".into()), "{yml}" );
+		assert_eq!( f.read("b")    , None            , "{yml}" );
+		assert_eq!( f.tree_deploy(), w1              , "{yml}" );
+		assert_eq!( record::read(&f.target).expect("read"), None, "{yml}" );
+	}
+}
+
+
+
+/// Restoring old whose rules name a user or group the server no longer has (spec §6.7 E45): the paths
+/// of that rule keep their owner, everything else is set, and the restore succeeds.
+//
+#[ test ]
+//
+fn restore_keeps_the_owner_of_a_deleted_user()
+{
+	let f = root_fixture();
+
+	f.write( "a", "a" );
+	f.write( "b", "b" );
+
+
+	let rules = Rules::parse( "permissions:\n  a: 0640 nosuchuser-gitofish\n  b: 0604 :nosuchgroup-gitofish\n" )
+
+		.expect( "parse" );
+
+
+	let tracked = ["a", "b"].into_iter().map( String::from ).collect();
+
+	let e = format!( "{:#}", rules.apply(&f.target.tree, f.target.owner, &tracked).expect_err("a deploy fails") );
+
+	assert!( e.contains("no user 'nosuchuser-gitofish'"), "{e}" );
+
+	rules.apply_restoring( &f.target.tree, f.target.owner, &tracked ).expect( "a restore doesn't" );
+
+	assert_eq!( f.mode("a"), 0o640 );
+	assert_eq!( f.mode("b"), 0o604 );
+}
+
+
+
+/// A recorded rule goes at the end of the `permissions:` block, not of the file: `on_deploy:` may follow
+/// (spec §6.7 E59). Appended to its end, the rule was an entry of `on_deploy`, and the next one a
+/// duplicate key.
+//
+#[ test ]
+//
+fn recorded_under_permissions()
+{
+	let f   = root_fixture();
+	let yml = "permissions:\n  \"**\": 0600\n\n# Reloads.\non_deploy:\n  mine: { when: [ a.conf ], run: [ sh, -c, \"true\" ] }\n";
+
+	deploy_first( &f, &[(".gitofish.yml", yml), ("a.conf", "a")] ).expect( "deploy" );
+	chmod( &f, "a.conf", 0o644 );
+
+	assert_eq!
+	(
+		rules_after_sync(&f),
+		"permissions:\n  \"**\": 0600\n\n  # Recorded by gitofish: changed on the server.\n  \"a.conf\": 0644\n\n# Reloads.\non_deploy:\n  mine: { when: [ a.conf ], run: [ sh, -c, \"true\" ] }\n",
+	);
+
+	assert!( nothing_to_sync(&f), "recorded once" );
+}
+
+
+
+/// `permissions: {}`, as the adoption writes for a tree with only the defaults, takes rules too.
+//
+#[ test ]
+//
+fn recorded_in_an_empty_block()
+{
+	let f = root_fixture();
+
+	deploy_first( &f, &[( ".gitofish.yml", "# Mine.\npermissions: {}\n" ), ("a.conf", "a")] ).expect( "deploy" );
+	chmod( &f, "a.conf", 0o644 );
+
+	assert_eq!
+	(
+		rules_after_sync(&f),
+		"# Mine.\npermissions:\n\n  # Recorded by gitofish: changed on the server.\n  \"a.conf\": 0644\n",
+	);
+}
+
+
+
 /// Submodules are refused in a root tree.
 //
 #[ test ]
@@ -217,30 +323,6 @@ fn no_submodules()
 
 	assert!(  e.contains("a tree that belongs to root can't have them"), "{e}" );
 	assert!( !f.path("css/style.css").exists()                                 );
-}
-
-
-
-/// A new file is never created more open than 0600 (the umask): seen in the tree as the checkout left
-/// it, when the rules fail (an unknown owner) before FIX-PERMISSIONS sets any mode.
-//
-#[ test ]
-//
-fn umask()
-{
-	let f = root_fixture();
-
-	let e = err( deploy_first
-	(
-		&f,
-		&[
-			( ".gitofish.yml", "permissions:\n  secret: 0644 nosuchuser-gitofish\n" ) ,
-			( "secret"       , "s"                                                  ) ,
-		],
-	));
-
-	assert!( e.contains("on this server"), "{e}" );
-	assert_eq!( f.mode("secret"), 0o600 );
 }
 
 

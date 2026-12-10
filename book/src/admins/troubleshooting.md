@@ -26,6 +26,27 @@ deploy branch, then delete the record.
 If the branch moved but the deploy's checks and reloads never ran, the log says so, and so does a
 notification when the periodic check is on: run them by hand if they are still needed.
 
+## Locked out after a crash during an `/etc` deploy
+
+A push to `/etc` makes its files live before the checks run, and before a rejected push is undone. If
+the server crashes in that moment, a broken `sshd_config` or `sudoers` can stay live: sshd won't start
+at boot, and nobody can log in to push or fetch. From the server's console, as root:
+
+```sh
+/usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml recover \
+	--repo etc --tree /etc --git-dir /var/lib/gitofish-etc/etc.git --branch deploy
+```
+
+It finishes or undoes the deploy, as the next push or fetch would (use your deploy branch's name), and
+does nothing else. Then start sshd: `systemctl start ssh`.
+
+## A user that no longer exists
+
+When a push to `/etc` is rejected and the previous version is put back, a rule of that version may name
+a user or group that has been deleted since. Its files keep their owner, with a warning in the log,
+and the rest is put back. The next push must fix the rule: a push whose rules name a user the server
+doesn't have is refused.
+
 ## "failed to update ref", and every push after it fails
 
 git can leave its lock `refs/heads/<branch>.lock` in the bare repo when it fails to move a branch.

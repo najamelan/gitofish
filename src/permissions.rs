@@ -300,6 +300,62 @@ impl Rules
 	//
 	pub fn apply( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
 	{
+		self.apply_with( tree, owner, tracked, Names::Strict )
+	}
+
+
+	/// [`Self::apply`] for a restore: a user or group the server no longer has leaves the owner or group
+	/// of its paths as it is, with a warning (spec §6.7 E45). A restore must not fail on what was so before
+	/// the push.
+	//
+	pub fn apply_restoring( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
+	{
+		self.apply_with( tree, owner, tracked, Names::Lenient )
+	}
+
+
+
+	/// What [`Self::apply`] would refuse that the commit alone shows: owners in a content tree, a user
+	/// or group the server doesn't have, a literal rule for a path a root tree doesn't track. Checked
+	/// before a deploy changes the tree (spec §6.7 E44).
+	//
+	pub fn check( &self, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
+	{
+		let TreeOwner::Root { uid, gid } = owner
+
+		else
+		{
+			if let Some( rule ) = self.rules.iter().find( |r| r.owner.is_some() || r.group.is_some() )
+			{
+				bail!( "'{}' in {FILE}: owners can only be set in a tree that belongs to root", rule.key );
+			}
+
+
+			return Ok(());
+		};
+
+
+		Ids::resolve( self, uid, gid )?;
+
+		let paths: Vec< Vec<String> > = tracked.iter().map( |p| p.split('/').map( String::from ).collect() ).collect();
+
+
+		for rule in self.rules.iter().filter( |r| r.literal )
+		{
+			if !paths.iter().any( |p| matches( &rule.pattern, p ) )
+			{
+				bail!( "'{}' in {FILE} is not a tracked path", rule.key );
+			}
+		}
+
+
+		Ok(())
+	}
+
+
+
+	fn apply_with( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String>, names: Names ) -> Result<()>
+	{
 		let root = fs::File::open( tree ).with_context( || format!( "opening {}", tree.display() ) )?;
 
 
@@ -316,7 +372,7 @@ impl Rules
 				None
 			}
 
-			TreeOwner::Root { uid, gid } => Some( Ids::resolve(self, uid, gid)? )
+			TreeOwner::Root { uid, gid } => Some( Ids::resolve_with(self, uid, gid, names)? )
 		};
 
 
@@ -564,10 +620,11 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 //
 pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Result<()>
 {
-	let file = tree.join( FILE );
+	let file      = tree.join( FILE );
+	let generated = !file.exists();
 
 
-	if !file.exists()
+	if generated
 	{
 		// No pattern: each path that differs from the defaults gets its own rule, so that a file added
 		// later gets the defaults (0600, 0700 when executable in git, root:root).
@@ -635,13 +692,27 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 
 	if let Some( path ) = changes.iter().map( |(p, _)| p ).chain( inexpressible.iter().map(|(p, _)| p) ).next()
 	{
+		// A file generated here goes again, so that the next run generates it anew: kept, it would count
+		// as the admin's own, and fail this check again (spec §6.7 E42).
+		//
+		if generated
+		{
+			fs::remove_file( &file ).with_context( || format!( "removing {}", file.display() ) )?;
+		}
+
+
+		let advice = match generated
+		{
+			true  => "It was generated, and is removed again: please report this as a bug of gitofish" ,
+			false => "Fix it, or remove it to have it generated"                                       ,
+		};
+
 		bail!
 		(
-			"{} doesn't describe {}: '{path}' differs from its rule (and {} more). Fix it, or remove it to \
-			 have it generated",
-			file.display(),
-			tree.display(),
-			changes.len() + inexpressible.len() - 1,
+			"{} doesn't describe {}: '{path}' differs from its rule (and {} more). {advice}",
+			file.display()                          ,
+			tree.display()                          ,
+			changes.len() + inexpressible.len() - 1 ,
 		);
 	}
 
@@ -698,8 +769,8 @@ fn differences( tree: &Path, rules: &Rules, ids: &Ids, paths: Vec<String> ) -> R
 
 
 		if    declared == actual
-		   && want_uid == meta.uid()
-		   && want_gid == meta.gid()
+		   && want_uid == Some( meta.uid() )
+		   && want_gid == Some( meta.gid() )
 		{
 			continue;
 		}
@@ -871,24 +942,39 @@ fn rule_text( mode: u32, uid: u32, gid: u32, default_uid: u32, default_gid: u32 
 
 
 /// `text` with the recorded rules appended under `permissions:`, as exact, double-quoted paths: they come
-/// last, so they win. The rest of the file stays as the developer wrote it.
+/// last in that block, so they win. The rest of the file stays as the developer wrote it.
+///
+/// At the end of the block, not of the file: `on_deploy:` may follow (spec §6.7 E59).
 //
 fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
 {
-	let mut out = text.to_string();
+	let code = |l: &str| l.split('#').next().unwrap_or_default().trim_end().to_string();
 
-	let header = out.lines().position( |l| l.split('#').next().unwrap_or_default().trim_end() == "permissions:" );
+	let mut lines: Vec<String> = text.lines().map( String::from ).collect();
+
+
+	// The block written empty (`permissions: {}`, as the adoption does for a tree that has only defaults).
+	//
+	if let Some( empty ) = lines.iter().position( |l| code(l).replace( ' ', "" ) == "permissions:{}" )
+	{
+		lines[empty] = "permissions:".to_string();
+	}
+
+
+	let header = lines.iter().position( |l| code(l) == "permissions:" );
 
 
 	let Some( header ) = header
 
 	else
 	{
-		if out.lines().any( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
+		if lines.iter().any( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
 		{
 			bail!( "{FILE} has no 'permissions:' block to add the rules to" );
 		}
 
+
+		let mut out = text.to_string();
 
 		if !out.is_empty() && !out.ends_with( '\n' ) { out.push( '\n' ) }
 
@@ -897,12 +983,32 @@ fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
 	};
 
 
+	// The rules: the indented lines after the header, up to the next key of the top level.
+	//
+	let rules = |l: &String|
+	{
+		   l.trim().is_empty()
+		|| l.starts_with( [' ', '\t'] )
+		|| l.starts_with('#')
+	};
+
+	let next = lines.iter().skip( header + 1 ).position( |l| !rules(l) ).map_or( lines.len(), |i| header + 1 + i );
+
+
+	// After the last rule: blank lines and comments of the top level before the next key are its own.
+	//
+	let end = lines[header + 1..next]
+
+		.iter()
+		.rposition( |l| l.starts_with( [' ', '\t'] ) && !code(l).trim().is_empty() )
+		.map_or( header + 1, |i| header + 2 + i );
+
+
 	// The indentation of the existing rules, or two spaces.
 	//
-	let indent = out
+	let indent = lines[header + 1..next]
 
-		.lines()
-		.skip( header + 1 )
+		.iter()
 		.find( |l| !l.trim().is_empty() && !l.trim_start().starts_with('#') )
 		.map_or( "  ", |l| &l[..l.len() - l.trim_start().len()] )
 		.to_string();
@@ -910,9 +1016,10 @@ fn append_rules( text: &str, changes: &[(String, String)] ) -> Result<String>
 
 	if indent.is_empty() { bail!( "{FILE}: the 'permissions:' block is not a list of indented rules" ) }
 
-	if !out.ends_with( '\n' ) { out.push( '\n' ) }
+	let before = lines[..end].iter().map( |l| format!( "{l}\n" ) ).collect::<String>();
+	let after  = lines[end..].iter().map( |l| format!( "{l}\n" ) ).collect::<String>();
 
-	Ok( push_rules(out, &indent, true, changes) )
+	Ok( push_rules( before, &indent, true, changes ) + &after )
 }
 
 
@@ -1002,10 +1109,34 @@ struct Ids
 }
 
 
+/// What to do with a user or group the server doesn't have.
+//
+#[ derive( Debug, Clone, Copy, PartialEq, Eq ) ]
+//
+enum Names
+{
+	/// Fail: a deploy, a SYNC, the adoption.
+	//
+	Strict,
+
+	/// Leave the owner or group of the rule's paths as it is, with a warning: a restore, which must not
+	/// fail on a user deleted since `old` was deployed (spec §6.7 E45).
+	//
+	Lenient,
+}
+
+
 
 impl Ids
 {
 	fn resolve( rules: &Rules, uid: u32, gid: u32 ) -> Result<Self>
+	{
+		Self::resolve_with( rules, uid, gid, Names::Strict )
+	}
+
+
+
+	fn resolve_with( rules: &Rules, uid: u32, gid: u32, names: Names ) -> Result<Self>
 	{
 		let mut ids = Self
 		{
@@ -1023,18 +1154,28 @@ impl Ids
 			{
 				let uid = match User::from_name( name )?
 				{
-					Some( user ) => user.uid.as_raw(),
+					Some( user ) => Some( user.uid.as_raw() ),
 
 					// A numeric id: recorded for an owner that has no name (§7.5).
 					//
-					None =>
-					{
-						name.parse().map_err( |_| anyhow!( "'{}' in {FILE}: no user '{name}' on this server", rule.key ) )?
-					}
+					None => name.parse().ok()
 				};
 
 
-				ids.users.insert( name.clone(), uid );
+				match (uid, names)
+				{
+					( Some(uid), _ ) =>
+					{
+						ids.users.insert( name.clone(), uid );
+					}
+
+					( None, Names::Strict ) => bail!( "'{}' in {FILE}: no user '{name}' on this server", rule.key ),
+
+					( None, Names::Lenient ) =>
+					{
+						warn!( "'{}' in {FILE}: no user '{name}' on this server, its paths keep their owner", rule.key );
+					}
+				}
 			}
 
 
@@ -1043,16 +1184,24 @@ impl Ids
 			{
 				let gid = match Group::from_name( name )?
 				{
-					Some( group ) => group.gid.as_raw(),
-
-					None =>
-					{
-						name.parse().map_err( |_| anyhow!( "'{}' in {FILE}: no group '{name}' on this server", rule.key ) )?
-					}
+					Some( group ) => Some( group.gid.as_raw() ) ,
+					None          => name.parse().ok()          ,
 				};
 
+				match (gid, names)
+				{
+					( Some(gid), _ ) =>
+					{
+						ids.groups.insert( name.clone(), gid );
+					}
 
-				ids.groups.insert( name.clone(), gid );
+					( None, Names::Strict ) => bail!( "'{}' in {FILE}: no group '{name}' on this server", rule.key ),
+
+					( None, Names::Lenient ) =>
+					{
+						warn!( "'{}' in {FILE}: no group '{name}' on this server, its paths keep their group", rule.key );
+					}
+				}
 			}
 		}
 
@@ -1063,11 +1212,12 @@ impl Ids
 
 
 	/// The owner and group a path gets: its rule's, or the default.
+	/// `None` for a name that didn't resolve ([`Names::Lenient`]): leave it as it is.
 	//
-	fn of( &self, rule: Option<&Rule> ) -> (u32, u32)
+	fn of( &self, rule: Option<&Rule> ) -> (Option<u32>, Option<u32>)
 	{
-		let uid = rule.and_then( |r| r.owner.as_ref() ).map_or( self.uid, |n| self.users[n] );
-		let gid = rule.and_then( |r| r.group.as_ref() ).map_or( self.gid, |n| self.groups[n] );
+		let uid = rule.and_then( |r| r.owner.as_ref() ).map_or( Some(self.uid), |n| self.users.get(n).copied() );
+		let gid = rule.and_then( |r| r.group.as_ref() ).map_or( Some(self.gid), |n| self.groups.get(n).copied() );
 
 		(uid, gid)
 	}
@@ -1278,12 +1428,12 @@ impl Walk<'_>
 				Some(_) => mode.map_or( ROOT_DIR   , root_dir_mode ) ,
 			};
 
-			let stat = self.set_owner( &fd, rule )?;
+			let stat = self.set_owner( &fd, rule, true, |_| want )?;
 
 
 			if stat.st_mode & 0o7777 != want
 			{
-				fchmod( &fd, Mode::from_bits_truncate(want) )?;
+				set_mode( &fd, true, want )?;
 			}
 
 
@@ -1291,8 +1441,7 @@ impl Walk<'_>
 		}
 
 
-		// A file may not be readable by its owner: open it as a path only, and change its mode through
-		// /proc, which acts on the opened file itself (fchmod can't use such a handle).
+		// A file may not be readable by its owner: opened as a path only (see `set_mode`).
 		//
 		let fd = openat
 		(
@@ -1302,20 +1451,29 @@ impl Walk<'_>
 			Mode::empty()                                        ,
 		)?;
 
-		let stat = self.set_owner( &fd, rule )?;
-		let exec = stat.st_mode & 0o100 != 0;
+		let root = self.ids.is_some();
 
-		let want = match ( self.ids.is_some(), mode )
+
+		let want = |stat: &FileStat|
 		{
-			( _    , Some(m) ) => m & 0o775                                   ,
-			( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 } ,
-			( true , None    ) => ROOT_FILE    | if exec { 0o100 } else { 0 } ,
+			let exec = stat.st_mode & 0o100 != 0;
+
+			match (root, mode)
+			{
+				( _    , Some(m) ) => m & 0o775                                   ,
+				( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 } ,
+				( true , None    ) => ROOT_FILE    | if exec { 0o100 } else { 0 } ,
+			}
 		};
+
+
+		let stat = self.set_owner( &fd, rule, false, want )?;
+		let want = want( &stat );
 
 
 		if stat.st_mode & 0o7777 != want
 		{
-			fs::set_permissions( format!("/proc/self/fd/{}", fd.as_raw_fd()), fs::Permissions::from_mode(want) )?;
+			set_mode( &fd, false, want )?;
 		}
 
 
@@ -1326,8 +1484,14 @@ impl Walk<'_>
 
 	/// In a root tree, give the opened path its owner and group, and return its state after. In a content
 	/// tree, check that it is still the file owner's.
+	///
+	/// `want` gives the mode the path will get. Before the owner changes, the bits that mode doesn't give
+	/// are removed: the new owner or group never has the old mode's rights, not even for a moment, nor
+	/// after a crash in between (spec §6.7 E46).
 	//
-	fn set_owner( &self, fd: &OwnedFd, rule: Option<&Rule> ) -> Result<FileStat>
+	fn set_owner( &self, fd: &OwnedFd, rule: Option<&Rule>, dir: bool, want: impl Fn(&FileStat) -> u32 )
+
+		-> Result<FileStat>
 	{
 		let stat = fstat(fd)?;
 
@@ -1341,11 +1505,23 @@ impl Walk<'_>
 
 
 		let (uid, gid) = ids.of( rule );
+		let uid        = uid.unwrap_or( stat.st_uid );
+		let gid        = gid.unwrap_or( stat.st_gid );
 
 
 		if stat.st_uid == uid && stat.st_gid == gid
 		{
 			return Ok( stat );
+		}
+
+
+		let now    = stat.st_mode & 0o7777;
+		let narrow = now & want( &stat );
+
+
+		if narrow != now
+		{
+			set_mode( fd, dir, narrow )?;
 		}
 
 
@@ -1364,6 +1540,23 @@ impl Walk<'_>
 	}
 }
 
+
+
+/// Set the mode of an opened path: a directory through its handle, a file opened as a path only (it may
+/// not be readable by its owner) through /proc, which acts on the opened file itself (fchmod can't use
+/// such a handle).
+//
+fn set_mode( fd: &OwnedFd, dir: bool, mode: u32 ) -> Result<()>
+{
+	match dir
+	{
+		true  => fchmod( fd, Mode::from_bits_truncate(mode) )?                                                         ,
+		false => fs::set_permissions( format!("/proc/self/fd/{}", fd.as_raw_fd()), fs::Permissions::from_mode(mode) )? ,
+	}
+
+
+	Ok(())
+}
 
 
 /// A rule's mode on a directory: read bits give search too (like chmod's `X`), the owner always has rwx

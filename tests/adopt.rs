@@ -283,6 +283,73 @@ fn existing_history_kept()
 
 
 
+/// An adoption that stops after the git dir was taken over (here: the push fails) and runs again
+/// (spec §6.7 E41, E43): the configuration set aside the first time stays, and the second run pushes the
+/// commit the first made, without a second one.
+//
+#[ test ]
+//
+fn adoption_run_again()
+{
+	let mut f = root_fixture();
+
+	populate( &f );
+
+	let old = Repository::init( &f.target.tree ).expect( "git init in the tree" );
+
+	old.config().expect( "config" ).set_str( "user.name", "etckeeper" ).expect( "user.name" );
+
+	let mut index = old.index().expect( "index" );
+	index.add_path( std::path::Path::new("hostname") ).expect( "add" );
+	index.write().expect( "write index" );
+
+	let tree      = old.find_tree( index.write_tree().expect("tree") ).expect( "tree" );
+	let signature = git2::Signature::now( "etckeeper", "root@test" ).expect( "sig" );
+
+
+	let first =
+
+		old.commit
+		(
+			Some("refs/heads/master") ,
+			&signature                ,
+			&signature                ,
+			"daily autocommit"        ,
+			&tree                     ,
+			&[]                       ,
+
+		).expect( "commit" );
+
+
+	drop( tree );
+	drop( old  );
+	fs::rename( f.path(".git"), &f.target.git_dir ).expect( "move the git dir, as the installer does" );
+
+	let url = f.target.remote_url.clone();
+
+	f.target.remote_url = libgitofish::transport::url( "nosuchrepo" );
+
+	adopt( &f.target, &identity() ).expect_err( "the push fails" );
+	assert_eq!( f.bare_deploy(), None );
+
+	f.target.remote_url = url;
+
+	let commit = adopt( &f.target, &identity() ).expect( "adopt again" ).root().map( |r| r.committed );
+
+	assert_eq!( commit, Some(None), "no second adoption commit" );
+
+	let pushed = f.bare_deploy().expect( "pushed" );
+	let parent = f.bare.find_commit( pushed ).expect( "commit" ).parent_id(0).expect( "parent" );
+
+	assert_eq!( parent, first, "the adoption commit of the first run, on the kept history" );
+
+	let aside = fs::read_to_string( f.target.git_dir.join("config.before-gitofish") ).expect( "set aside" );
+
+	assert!( aside.contains("etckeeper"), "the configuration from before gitofish: {aside}" );
+}
+
+
+
 /// `/etc/.git` still a directory: the installer must move it first.
 //
 #[ test ]

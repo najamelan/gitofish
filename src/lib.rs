@@ -125,9 +125,9 @@ mod import
 {
 	pub(crate) use
 	{
-		anyhow :: { anyhow, bail, Context as _, Result } ,
-		serde  :: Deserialize                            ,
-		std    :: { fs, io, path::{ Path, PathBuf }    } ,
+		anyhow :: { anyhow, bail, Context as _, Result                    } ,
+		serde  :: Deserialize                                               ,
+		std    :: { collections::HashSet, fs, io, path::{ Path, PathBuf } } ,
 
 		git2 :: { build::CheckoutBuilder, BranchType, ConfigLevel, Direction, Index, IndexAddOption, IndexEntry  } ,
 		git2 :: { Oid, PushOptions, RemoteCallbacks, Repository, RepositoryInitOptions, Signature, StatusOptions } ,

@@ -120,10 +120,14 @@ fn init( target: &Target ) -> Result<Repository>
 /// An existing git dir, moved here by the installer: its history is kept. Its configuration is set
 /// aside (`config.before-gitofish`), because gitofish accepts only the keys it writes (spec §6.2), and
 /// its current branch becomes the deploy branch (etckeeper uses `master`).
+///
+/// Or the git dir of an adoption that stopped, run again (spec §6.7 E41): its configuration is
+/// gitofish's already, and the one set aside the first time stays.
 //
 fn take_over( target: &Target ) -> Result<Repository>
 {
-	let config = target.git_dir.join( "config" );
+	let config = target.git_dir.join( "config"                 );
+	let aside  = target.git_dir.join( "config.before-gitofish" );
 	let before = Repository::open_bare( &target.git_dir )?.config()?.open_level( ConfigLevel::Local )?;
 
 
@@ -133,12 +137,20 @@ fn take_over( target: &Target ) -> Result<Repository>
 	}
 
 
+	let ours = before.get_string( &format!("remote.{REMOTE}.url") ).is_ok_and( |url| url == target.remote_url );
+
 	drop( before );
 
-	fs::rename( &config, target.git_dir.join("config.before-gitofish") )?;
 
-
+	if ours || aside.exists()
 	{
+		info!( "{}: an adoption run again, its configuration is gitofish's already", target.git_dir.display() );
+	}
+
+	else
+	{
+		fs::rename( &config, &aside )?;
+
 		let mut fresh = git2::Config::open( &config )?;
 
 		fresh.set_i32( "core.repositoryformatversion", 0 )?;

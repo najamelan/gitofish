@@ -132,6 +132,19 @@ pub enum Command
 		repo: RepoArgs,
 	},
 
+	/// RECOVER, under the repo lock (spec §6.3): finish or undo a deploy that didn't end, and nothing
+	/// else. For an admin at the server's console, when a crash left a broken file live that keeps
+	/// anyone from logging in (spec §6.7 E50).
+	//
+	Recover
+	{
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+	},
+
 	/// apt's hooks in a tree that belongs to root (spec §7.8): `pre` before dpkg runs, `post` after.
 	/// Never fails: errors are reported, and the next SYNC records the changes.
 	//

@@ -86,10 +86,11 @@ Look for the `gitofish:` line above them.
 
 **`'…' in .gitofish.yml: no user '…' on this server`**, **`… no group '…' on this server`**
 : A rule names a user or group the server doesn't have. Create it first (with the package that needs
-  it), or fix the name.
+  it), or fix the name. Checked before anything changes: `/etc` is left as it was.
 
 **`'…' in .gitofish.yml is not a tracked path`**
-: In `/etc`, a path without wildcards must be a file or folder in the commit. Check for typos.
+: In `/etc`, a path without wildcards must be a file or folder in the commit. Check for typos. Checked
+  before anything changes, as is an owner in a website's `.gitofish.yml`.
 
 **`… has submodules: a tree that belongs to root can't have them`**
 : The `/etc` repo can't have submodules.

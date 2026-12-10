@@ -122,6 +122,78 @@ fn crash_during_deploy_restores_old()
 
 
 
+/// A crash in the middle of the checkout: the new files are there, git's index doesn't know them yet.
+/// RECOVER removes what the deploy added, and the directories it created, by name; an empty directory
+/// that was there before (git can't track it, as `/etc/apt/preferences.d`) stays (spec §6.7 E58).
+//
+#[ test ]
+//
+fn restore_removes_only_what_the_deploy_added()
+{
+	let f  = Fixture::new();
+	let c1 = first_push( &f, &[("a.txt", "1"), ("dir/keep", "k")] );
+
+	let c2 = f.dev_commit
+	(
+		&[c1],
+		&[
+			( "a.txt"        , "2" ) ,
+			( "dir/keep"     , "k" ) ,
+			( "dir/added"    , "n" ) ,
+			( "new/deep/file", "n" ) ,
+		],
+	);
+
+	// The deploy fetched c2 before it wrote the record.
+	//
+	let tree = git2::Repository::open( &f.target.git_dir ).expect( "git dir" );
+	let odb  = tree.odb().expect( "odb" );
+	let from = f.bare.odb().expect( "odb" );
+
+
+	from
+
+		.foreach( |oid|
+		{
+			let object = from.read( *oid ).expect( "read" );
+
+			odb.write( object.kind(), object.data() ).expect( "write" );
+			true
+		})
+		.expect( "copy the objects" );
+
+
+	fs::create_dir( f.path("empty") ).expect( "an empty directory" );
+	f.write( "a.txt"        , "2" );
+	f.write( "dir/added"    , "n" );
+	f.write( "new/deep/file", "n" );
+
+
+	record::write
+	(
+		&f.target,
+		Record
+		{
+			old  : c1               ,
+			new  : c2               ,
+			state: State::Deploying ,
+		},
+
+	).expect( "write" );
+
+
+	record::recover( &f.target ).expect( "recover" );
+
+	assert_eq!( f.tree_deploy(), c1 );
+	assert_eq!( f.read("a.txt").as_deref(), Some("1") );
+	assert!( f.path("empty").is_dir(), "the empty directory stays" );
+	assert!( f.path("dir/keep").exists(), "old's files stay" );
+	assert!( !f.path("dir/added").exists(), "the added file goes" );
+	assert!( !f.path("new").exists(), "and the directories it was in" );
+}
+
+
+
 /// The deploy landed, but the `committed` state never ran (a crash, E37): RECOVER removes the record and
 /// leaves the deploy.
 //

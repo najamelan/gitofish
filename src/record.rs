@@ -123,30 +123,35 @@ pub fn read( target: &Target ) -> Result< Option<Record> >
 
 
 
-/// Write the record: to a new file that is synced and renamed over the old one, so that a crash leaves
-/// either the old contents or the new.
+/// Write the record, so that a crash leaves either the old contents or the new ([`write_atomic`]).
 //
 pub fn write( target: &Target, record: Record ) -> Result<()>
 {
 	let file = path( target );
-	let new  = file.with_extension( "deploy-new" );
+	let text = format!( "{} {} {}\n", record.old, record.new, record.state.as_str() );
+
+	write_atomic( &file, &text ).with_context( || format!( "writing the deploy record {}", file.display() ) )
+}
 
 
-	let written = ||
-	{
-		let mut out = fs::File::create( &new )?;
 
-		writeln!( out, "{} {} {}", record.old, record.new, record.state.as_str() )?;
-		out.sync_all()?;
-		fs::rename( &new, &file )?;
+/// Write `text` to `file` through a new file that is synced and renamed over it: a crash leaves either
+/// the old contents or the new, never a part.
+//
+pub(crate) fn write_atomic( file: &Path, text: &str ) -> io::Result<()>
+{
+	let name = file.file_name().unwrap_or_default().to_string_lossy();
+	let new  = file.with_file_name( format!("{name}-new") );
 
-		// The rename itself must reach the disk too.
-		//
-		fs::File::open( file.parent().unwrap_or(Path::new("/")) )?.sync_all()
-	};
+	let mut out = fs::File::create( &new )?;
 
+	out.write_all( text.as_bytes() )?;
+	out.sync_all()?;
+	fs::rename( &new, file )?;
 
-	written().with_context( || format!( "writing the deploy record {}", file.display() ) )
+	// The rename itself must reach the disk too.
+	//
+	fs::File::open( file.parent().unwrap_or(Path::new("/")) )?.sync_all()
 }
 
 
@@ -195,6 +200,18 @@ pub fn lock_and_recover( target: &Target, holder: lock::Holder ) -> Result<()>
 
 
 	Ok(())
+}
+
+
+
+/// RECOVER under the repo lock, held by this process: `gitofish recover` (spec §6.7 E50).
+//
+pub fn recover_locked( target: &Target ) -> Result<()>
+{
+	let holder = lock::Holder::of_transaction( &std::process::id().to_string() )?;
+
+	lock_and_recover( target, holder )?;
+	lock::release( &target.lock, holder )
 }
 
 
@@ -280,8 +297,8 @@ pub fn recover( target: &Target ) -> Result<()>
 	//
 	let undone = match record.old.is_zero()
 	{
-		true  => deploy::forget( &root.repo, target )         ,
-		false => deploy::restore( &root, target, record.old ) ,
+		true  => deploy::forget( &root.repo, target )                     ,
+		false => deploy::restore( &root, target, record.old, record.new ) ,
 	};
 
 	match undone

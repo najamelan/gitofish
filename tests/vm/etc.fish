@@ -343,6 +343,36 @@ nok   "no deploy record left"         root test -e /var/lib/gitofish-etc/etc.dep
 eq    "the previous version is back"  ( root cat /etc/gitofish-slow.conf ) slow
 ok    "drop the commit"               dev -C $clone reset --quiet --hard live/deploy
 
+# The same, with its gitolite-shell killed too, so that no POST_GIT recovers it: a crash. An admin at the
+# console runs `gitofish recover` (spec §6.7 E50, V6).
+#
+echo "console" > $clone/gitofish-slow.conf
+ok    "commit a change"               dev -C $clone commit --quiet --all --message "a crash during its check"
+setsid -f env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_SSH_COMMAND="ssh -F $work/ssh_config" \
+	git -C $clone push live deploy > $work/crash.out 2>&1
+sleep 2
+eq    "the deploy is half way"        ( root cat /var/lib/gitofish-etc/etc.deploy | string split ' ' )[3] deploying
+ok    "kill -9 its gitolite-shell"    root pkill -9 -u gitetc -f gitolite-shell
+ok    "kill -9 the deploy"            root pkill -9 -f "'^/usr/local/lib/gitofish/gitofish --config .* deploy'"
+sleep 3
+eq    "the record stays"              ( root cat /var/lib/gitofish-etc/etc.deploy | string split ' ' )[3] deploying
+eq    "the new version is live"       ( root cat /etc/gitofish-slow.conf ) console
+set --local out ( root /usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml recover \
+	--repo etc --tree /etc --git-dir /var/lib/gitofish-etc/etc.git --branch deploy 2>&1 )
+has   "gitofish recover says so"      "$out" "is finished or undone"
+nok   "no deploy record left"         root test -e /var/lib/gitofish-etc/etc.deploy
+eq    "the previous version is back"  ( root cat /etc/gitofish-slow.conf ) slow
+eq    "the lock is free"              ( root cat /var/lib/gitofish-etc/etc.lock | string collect --allow-empty ) ""
+set out ( root /usr/local/lib/gitofish/gitofish --config /etc/gitofish/etc.yml recover \
+	--repo etc --tree /etc --git-dir /var/lib/gitofish-etc/etc.git --branch deploy 2>&1 )
+has   "run again, nothing to do"      "$out" "has no deploy that didn't end"
+ok    "drop the commit"               dev -C $clone reset --quiet --hard live/deploy
+
+# Every restore so far (validators, checks, kills) left the empty directories of /etc alone: git can't
+# track them, and a checkout that removes untracked files removed them all (spec §6.7 E58).
+#
+ok    "empty directories survive"     root test -d /etc/apt/preferences.d
+
 # A changed unit file is picked up: the built-in daemon-reload.
 #
 mkdir -p $clone/systemd/system

@@ -49,23 +49,60 @@ pub fn pre( target: &Target, identity: &Identity ) -> Result<()>
 
 
 /// apt's hook after dpkg ran.
+///
+/// The lock still held by the apt process says that `pre` succeeded: the changes made before apt are
+/// committed already, and the rest is apt's. Otherwise (spec §6.7 E51, E56) `pre` failed, and changes by
+/// hand may be among them: they are committed with the `SECURITY` message, the package changes in the
+/// body. Such a `post` doesn't wait for the lock: busy, it leaves the changes to the next SYNC.
 //
 pub fn post( target: &Target, identity: &Identity ) -> Result<()>
 {
-	let holder = apt_process()?;
+	let holder    = apt_process()?;
+	let after_pre = lock::held_by( &target.lock, holder )?;
 
-	take_lock( target, holder )?;
+
+	if !after_pre
+	{
+		if !lock::try_acquire( &target.lock, holder )?
+		{
+			say!( "gitofish: '{}' is busy, the changes of this apt run are left to the next sync", target.name );
+			return Ok(());
+		}
+
+
+		if let Err( error ) = record::recover( target )
+		{
+			lock::release( &target.lock, holder )?;
+			return Err( error );
+		}
+	}
 
 
 	let result = (|| -> Result<()>
 	{
 		let after = installed( target )?;
 
-		let message = match saved( target )?
+		let packages = match saved( target )?
 		{
 			Some( before ) => message( &before, &after )                                            ,
 			None           => "apt: dpkg ran (the package list from before is missing)".to_string() ,
 		};
+
+
+		let message = match after_pre
+		{
+			true => packages,
+
+			false =>
+			{
+				format!
+				(
+					"{}\n\nThe apt hook before dpkg failed: changes made before apt may be among these.\n\n{packages}\n",
+					sync::MESSAGE,
+				)
+			}
+		};
+
 
 		sync::sync_with( target, identity, &message )?;
 		save( target, &after )
@@ -225,7 +262,11 @@ fn save( target: &Target, packages: &Packages ) -> Result<()>
 {
 	let text: String = packages.iter().map( |(n, v)| format!( "installed\t{n}\t{v}\n" ) ).collect();
 
-	fs::write( list_path(target), text ).with_context( || format!( "writing {}", list_path(target).display() ) )
+	// A cut list would make the next `post` claim hundreds of installs (spec §6.7 E55).
+	//
+	record::write_atomic( &list_path(target), &text )
+
+		.with_context( || format!( "writing {}", list_path(target).display() ) )
 }
 
 
@@ -247,37 +288,74 @@ fn take_lock( target: &Target, holder: Holder ) -> Result<()>
 
 
 
-/// The apt process: the first ancestor that isn't a shell. apt runs its hooks through `sh -c`.
+/// The apt process: the first ancestor that isn't a shell, and above it, the processes of the same
+/// program. apt runs each hook in a child of its own (`apt-get` under `apt-get`), through `sh -c`: the
+/// child is gone after the hook, and a lock it held would be stale while dpkg runs (seen in the VM).
 //
 fn apt_process() -> Result<Holder>
 {
 	let mut pid = nix::unistd::getppid().as_raw() as u32;
+	let mut app = None;
 
 
-	for _ in 0..8
+	for _ in 0..16
 	{
-		let stat =
+		let (name, ppid) = process(pid)?;
 
-			fs::read_to_string( format!("/proc/{pid}/stat") ).with_context( || format!( "reading /proc/{pid}/stat" ) )?;
-
-
-		let (head, rest) = stat.rsplit_once(')').ok_or_else( || anyhow!( "unexpected /proc/{pid}/stat" ) )?;
-		let name         = head.split_once('(').map( |(_, n)| n ).unwrap_or_default();
+		if ppid <= 1 { break }
 
 
-		let ppid: u32 = rest
+		match &app
+		{
+			None if matches!( name.as_str(), "sh" | "dash" | "bash" ) => {}
 
-			.split_whitespace()
-			.nth(1)
-			.and_then( |p| p.parse().ok() )
-			.ok_or_else( || anyhow!( "unexpected /proc/{pid}/stat" ) )?;
+			None =>
+			{
+				let (parent, _) = process( ppid )?;
 
+				if parent != name { break }
 
-		if !matches!( name, "sh" | "dash" | "bash" ) || ppid <= 1 { break }
+				app = Some( name );
+			}
+
+			Some(app) =>
+			{
+				let (parent, _) = process( ppid )?;
+
+				if parent != *app { break }
+			}
+		}
+
 
 		pid = ppid;
 	}
 
 
 	Holder::of_transaction( &pid.to_string() )
+}
+
+
+
+/// The command name and the parent of process `pid`, from `/proc/<pid>/stat`.
+//
+fn process( pid: u32 ) -> Result<(String, u32)>
+{
+	let stat =
+
+		fs::read_to_string( format!("/proc/{pid}/stat") ).with_context( || format!( "reading /proc/{pid}/stat" ) )?;
+
+
+	let (head, rest) = stat.rsplit_once(')').ok_or_else( || anyhow!( "unexpected /proc/{pid}/stat" ) )?;
+	let name         = head.split_once('(').map( |(_, n)| n ).unwrap_or_default();
+
+
+	let ppid: u32 = rest
+
+		.split_whitespace()
+		.nth(1)
+		.and_then( |p| p.parse().ok() )
+		.ok_or_else( || anyhow!( "unexpected /proc/{pid}/stat" ) )?;
+
+
+	Ok( ( name.to_string(), ppid ) )
 }

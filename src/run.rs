@@ -96,6 +96,24 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			adopt( &target, &config.identity ).map( |_| () )
 		}
 
+		Command::Recover { repo } =>
+		{
+			let target = Target::from_args( &repo, config )?;
+			let before = record::read( &target )?;
+
+			record::recover_locked( &target )?;
+
+
+			match before
+			{
+				None           => say!( "gitofish: '{}' has no deploy that didn't end"                   , target.name                         ) ,
+				Some( record ) => say!( "gitofish: '{}': the deploy of {} (was {}) is finished or undone", target.name, record.new, record.old ) ,
+			}
+
+
+			Ok(())
+		}
+
 		Command::Apt { step, repo } =>
 		{
 			// The installer upgrades the server (spec §3.6): the binary may be replaced under this run, and

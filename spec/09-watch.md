@@ -1,4 +1,4 @@
-# 9. The periodic check  [draft]
+# 9. The periodic check  [agreed]
 
 Q10. gitofish records a server change (P2) when a git operation runs: a fetch or push SYNCs first.
 On a server nobody pushes to for weeks, a file dropped into a website or a changed `/etc/sudoers`
@@ -9,20 +9,26 @@ stays unrecorded, and nobody hears of it, for weeks. The periodic check closes t
 - gitofish tells someone about every `SECURITY` commit, through a command the admin configures
   (§9.3). gitofish itself sends no mail and talks to no service.
 
+Both are **opt in** (§9.4): without `watch:` in the installer's configuration there is no timer, and
+without `watch.notify` no command runs.
+
 ## 9.1 The timer
 
-One systemd timer per gitolite instance, installed and enabled by the installer:
+One systemd timer per gitolite instance, installed and enabled by the installer when the
+configuration has `watch:`:
 `gitofish-watch-content.timer`, `gitofish-watch-etc.timer`. A timer rather than a cron job: it logs
 to the journal like everything else of gitofish, a run never starts while the previous one still
 runs, and systemd is on every server the installer supports.
 
-- `OnBootSec=5min`, `OnUnitInactiveSec=<interval>` (default 15 minutes), `RandomizedDelaySec=1min`.
+- `OnActiveSec=5min` (after boot, or after the installer starts it), `OnUnitInactiveSec=<interval>`
+  (default 15 minutes), `RandomizedDelaySec=1min`.
 - The service runs as the instance's **hosting user**, not root: `<gitofish_dir>/<LOCAL_CODE>/watch`,
   a fish script next to the triggers.
 - The script asks gitolite which repos have a tree (`gitolite list-phy-repos`, then `gitolite
   git-config <repo> gitolite-options.ENV.GTF_TREE`, as the post-compile trigger does), and for each
   runs `gitofish watch` through the same sudo rule as the triggers, as the file owner (root for the
-  etc instance), with the same arguments.
+  etc instance), with the same arguments. The script is installed with the triggers, whether the
+  timer is or not. A repo that fails doesn't stop the others; the service then fails, naming them.
 
 No new privilege: the hosting user may already run the binary as the file owner (§5.4).
 
@@ -30,6 +36,7 @@ No new privilege: the hosting user may already run the binary as the file owner 
 
 For one repo:
 
+0. During an upgrade (`/run/gitofish-maintenance`, §3.6), do nothing.
 1. Take the repo lock **without waiting**, held by the watch process itself. If an operation holds
    it, skip this repo: that operation SYNCs anyway.
 2. SYNC (§2.2), with the usual message: a change found by the timer is a `SECURITY` commit like any
@@ -52,8 +59,12 @@ made during a fetch is notified at the next timer run, at most one interval late
 
 **Which commits are new:** `<git_dirs>/<repo>.notified` holds the last deploy commit the watch
 looked at. Each run notifies the `SECURITY` commits between it and the deploy branch, then moves it.
-Without the file (the first run), it is written without notifying: history from before the watch is
-not news. When the notification fails, the file isn't moved: the next run tries again.
+Without the file (the first run), it is written with the deploy commit as it is **before** that run's
+SYNC: history from before the watch is not news, but what the first run finds is. When the
+notification fails, the file isn't moved: the next run tries again. If the commit in the file is gone
+from the history, nothing is notified and the file starts again from the deploy commit (a warning in
+the journal). Only the repo itself is looked at, not its submodules: a submodule's `SECURITY` commit
+comes with one in the superproject that records it.
 
 **The command** is configured in the server configuration (`gitofish.yml`, `etc.yml`):
 
@@ -90,16 +101,18 @@ server configuration (§5.4).
 ## 9.4 The installer
 
 ```yaml
-watch:
-  interval: 15min      # systemd time span; false: no timer
-  notify:
-    run: [ … ]
-    timeout: 30
+watch:                 # opt in: without it, no timer
+  interval: 15min      # a systemd time span, default 15min
+  notify:              # opt in: without it, the journal only
+    run: [ … ]         # the program as an absolute path, its arguments
+    timeout: 30        # seconds, default 30
 ```
 
 At the top level of the installer's configuration: both instances use it. The installer writes
-`notify` into each server configuration, installs the timer and service units, and enables the
-timers. `watch` is changeable when running the installer again (§3.6).
+`notify` into each server configuration, installs the timer and service units
+(`/etc/systemd/system/gitofish-watch-<instance>.{service,timer}`, in the install record) and enables
+and restarts the timers. `watch` is changeable when running the installer again (§3.6): removed from
+the configuration, the timers are disabled and their units removed.
 
 ## 9.5 Tests
 
@@ -107,6 +120,10 @@ timers. `watch` is changeable when running the installer again (§3.6).
   `.notified` file (first run silent, a fetch's `SECURITY` commit notified by the next watch, apt and
   developer commits not notified, a failing command retried); argument placeholders; a SYNC error
   notified.
-- L3: the timers are enabled for both instances; a file dropped into a website and `/etc` becomes a
-  commit without any git operation (the service started by hand, `systemctl start`); the notify
-  command (a script that writes stdin to a file) receives the commit and the file names.
+- L1: `lock::try_acquire` takes a free or stale lock, never waits for a live holder.
+- L3 (`tests/vm/reinstall.fish`): no timer without `watch:`; added by running the installer again,
+  the timers of both instances are enabled and active and `notify` is in the server configuration; a
+  file dropped into a website and into `/etc` becomes a `SECURITY` commit without any git operation
+  (the services started by hand, `systemctl start`), and the notify command (a script that writes its
+  subject and stdin to a file) receives it with the file names; a second run sends nothing; `watch:`
+  removed, the timers are gone.

@@ -124,7 +124,7 @@ that puts them there.
   content instance. No snapshot is taken.
 - **Running the installer again:** `ci/vm.fish test-reinstall` builds the static binary and runs
   `tests/vm/reinstall.fish` from `provisioned`: the scenarios of §3.6 Tests, one installation run
-  again and again. No snapshot is taken.
+  again and again, then the periodic check (§9.5) turned on and off again. No snapshot is taken.
 - `vm/.state/` (not in git) holds the ssh config for the VM (`default`: the vagrant user,
   `git`: the developer `admin` talking to gitolite) and the admin key of the current
   `installed` snapshot. The key is generated when that snapshot is built, never committed.

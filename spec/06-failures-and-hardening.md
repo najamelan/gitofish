@@ -78,7 +78,7 @@ half-finished checkout as a server change. The record is dealt with first.
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
 | E22 | gitolite denies the access, or the push isn't a fast-forward (H5) | git's own message. POST_GIT runs, SYNC is a no-op, the lock is released. | refusal |
-| E23 | The developer disconnects or presses Ctrl-C | Unknown: does gitolite-shell, and with it POST_GIT, still run? To verify (§6.6, V1). If POST_GIT doesn't run, the lock goes stale when gitolite-shell exits (E18). | (healed) |
+| E23 | The developer disconnects or presses Ctrl-C | Verified (V1, §91.4): no signal reaches gitofish, whatever runs goes on to the end, only its writes to stderr fail. A PRE_GIT that waits for the lock keeps waiting, then SYNCs. Then git fails, and gitolite-shell exits **without running POST_GIT** (it does so whenever git exits non-zero): the lock goes stale (E18). | (healed) |
 
 ### The deploy step (`reference-transaction`, state `prepared`)
 
@@ -107,22 +107,32 @@ checkout (E12), the submodules (E10, E11, a claim), CREATE, `GTF_REMOVE_DOT_GIT`
 | E29 | Any of the above, on the first push (no `old`) | The files are left as they are (done), but **the tree's deploy branch is removed**, so the tree counts as fresh again. Today it stays, and the next SYNC finds the tree ahead of the empty bare repo and pushes the failed commit: the push that failed lands after all. **To fix.** | as the cause |
 | E30 | The restore fails too | The record stays, and says so. The push fails with both reasons. Every following operation tries the restore again first (§6.3), and fails until one succeeds. | admin |
 | E31 | The hook is killed or the server crashes, at any point after the record | The next operation finishes it (§6.3). | (healed) |
-| E32 | The developer presses Ctrl-C during the deploy | To verify (§6.6, V1): if the hook goes on, nothing special. If it is killed, E31. Writing to the developer's stderr after that must not abort the deploy (F5): today a failed write to stderr makes Rust's `eprintln!` panic. **To fix.** | (healed) |
+| E32 | The developer presses Ctrl-C during the deploy | Verified (V1): the deploy goes on and **the push lands**, though the developer never sees it succeed; their next fetch shows it. POST_GIT doesn't run (E23), which is why the actions move to the `committed` state (E40). Whatever writes to stderr after the disconnect (the actions' output, the waiting message) must ignore a failed write (F5): today Rust's `eprintln!` panics on it. **To fix.** | (healed) |
 
 ### git updates the ref
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| E33 | git fails to move the ref after the hook said yes (disk full, a ref lock), or aborts the transaction for another reason | git calls the hook again with `aborted`. The hook ignores that state today: the tree stays at `new` and the bare repo at `old`, and the next SYNC would push `new`. Instead, in `aborted`, a record of this transaction restores `old` (§6.3). POST_GIT and the next operation check it again. **To fix.** | as E12 |
+| E33 | git fails to move the ref after the hook said yes (disk full, a ref lock) | Verified (V2): the push fails with `failed to update ref`, and git does **not** run the hook with `aborted`. The tree stays at `new`, the bare repo at `old`, and today POST_GIT's SYNC (POST_GIT does run here), or the next one, pushes `new`: **the push that failed lands.** Fixed by RECOVER (§6.3) at the start of POST_GIT and of every later operation. **To fix.** | as E12 |
+| E39 | git leaves a stale `refs/heads/<branch>.lock` in the bare repo (seen in V2) | Every push of SYNC to that repo fails (E8) until an admin removes it: it is the hosting user's file, which the file owner can't touch. The message names the file. | admin |
+
+### The hook's `committed` state
+
+The ref has moved: the deploy is final. Unlike POST_GIT, git runs this state even when the client is
+gone (V1), still under the lock.
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E40 | (none: where the actions run) | The actions of §8.3 run here, not in POST_GIT, which a Ctrl-C skips (E23). Then the deploy record is removed. | |
+| E36 | An action fails | Reported, the others still run, the deploy stays (done, §8.3). | refusal |
+| E37 | This state never runs or doesn't finish (a crash) | The next operation finds the record `deployed` with the bare repo at `new` (§6.3): it reports the actions that never ran, and doesn't run them, as §8.3 never runs an action twice and an action should not run in someone else's session. | admin |
 
 ### The POST_GIT trigger
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| E34 | The deploy record of this transaction is still there | First §6.3: the bare repo at `new`, the deploy landed; anything else, restore `old`. Then SYNC. | (healed) |
+| E34 | The deploy record is still there: the ref update failed (E33) | RECOVER first (§6.3): the bare repo is at `old`, so `old` is restored. Then SYNC. | (healed) |
 | E35 | SYNC fails after a successful push | The push has succeeded already (git has told the client): the developer is told that the deploy is live but the sync failed. A server commit of DEPLOY step 5 stays in the tree; the next SYNC pushes it (E8). | admin |
-| E36 | An action fails | Reported, the others still run, the deploy stays (done, §8.3). | refusal |
-| E37 | POST_GIT never runs (E23), or crashes before the actions | The actions of that deploy never run. The next operation finds the record (§6.3) and reports it; it doesn't run them, as §8.3 never runs an action twice and an action should not run in someone else's session. | admin |
 | E38 | Releasing the lock fails | It goes stale once gitolite-shell exits, and is taken over (E18). | (healed) |
 
 ## 6.2 Hardening git in the tree  [done, Q67]
@@ -173,19 +183,20 @@ or the new.
 **Its states:**
 1. `deploying`: written by the deploy step before the first change to the tree, after the checks
    that change nothing (§6.1). If it can't be written, the push fails, untouched.
-2. `deployed`: the deploy step succeeded. Written just before the hook exits 0; if this fails, the
-   deploy fails and is restored.
+2. `deployed`: the deploy step succeeded. Written just before the hook's `prepared` state exits 0;
+   if this fails, the deploy fails and is restored. The `committed` state runs the actions (§8.3),
+   then removes the record.
 3. `restore-failed`: the deploy failed and so did the restore (E30).
 
 The deploy step removes the record itself when it fails and the restore works.
 
 **RECOVER(repo)** runs under the lock, before anything else: right after LOCK in every operation
-(PRE_GIT, the apt hooks, `gitofish commit`, `gitofish watch`, the adoption), in POST_GIT before its
-SYNC, and in the deploy hook's `aborted` state. With no record, it does nothing. Otherwise it reads
-the bare repo's real deploy branch (as SYNC step 3) and compares it with the record:
-- **At `new`: the deploy landed.** In POST_GIT of the same transaction, the actions run as in §8.3,
-  then the record is removed. Anywhere else, POST_GIT didn't run: the record is removed and the
-  actions that never ran are reported to the admin, not run (E37).
+(PRE_GIT, the apt hooks, `gitofish commit`, `gitofish watch`, the adoption), and in POST_GIT before its
+SYNC. Not in the hook's `aborted` state: git doesn't run it when the ref update fails (V2). With no
+record, it does nothing. Otherwise it reads the bare repo's real deploy branch (as SYNC step 3) and
+compares it with the record:
+- **At `new`: the deploy landed,** but the `committed` state didn't run or didn't finish. The record is
+  removed, and the actions that never ran are reported to the admin, not run (E37).
 - **At `old`** (no branch, on a first push): **the deploy didn't land.** Restore `old` as a failed
   deploy does. On a first push, remove the tree's deploy branch instead and leave the files (E29).
   Then remove the record, with a warning in the journal.
@@ -237,15 +248,16 @@ As in §9.3, only `gitofish watch` sends notifications: an operation never waits
 
 ## 6.6 To verify in the VM  [draft]
 
-- **V1. Ctrl-C and disconnects** (E23, E32): while waiting for the lock, during the deploy hook, and
-  during POST_GIT's actions. Which processes get which signal, does the hook go on, does POST_GIT
-  run?
-- **V2. A ref update that fails after `prepared`** (E33), for instance on a full file system: does
-  the hook get `aborted`, and is the tree restored?
+- **V1. Ctrl-C and disconnects** (E23, E32): done, §91.4. No signal reaches gitofish; POST_GIT is
+  skipped when git fails, which it does once the client is gone.
+- **V2. A ref update that fails after `prepared`** (E33): done, §91.4. No `aborted`; the push that
+  failed lands at the next SYNC.
 - **V3. A deploy killed** (`kill -9` of the binary) at several points, then a fetch: is `old`
   restored, and a first push made fresh again?
 - **V4. stderr closed** under the binary during a deploy: it finishes, and the journal has the
   messages.
+- **V5. The actions in the `committed` state:** their output reaches the developer (as `remote:`
+  lines), and they run after a Ctrl-C.
 
 ## Still to walk
 

@@ -169,3 +169,42 @@ it as root; its commits need `/etc/.git` to be a directory and run outside gitof
 modes go into `.gitofish.yml`, package installs are recorded by gitofish's own apt hooks, the checkout
 runs under umask `0077` (etckeeper's README warns about the window in which a new `shadow` is world
 readable). Q68 (secrets) follows from the findings.
+
+## 91.4 2026-12-10: Ctrl-C, disconnects, and a ref update that fails (§6.6 V1, V2)
+
+**Question:** what happens to gitofish when the developer presses Ctrl-C during a push, and when git
+fails to move the ref after the deploy hook said yes?
+
+**Setup:** the VM after `ci/vm.fish test-push` (git 2.47.3, gitolite v3.6.15, the real binary). The
+binary was replaced by a fish wrapper that logs the signals it gets (HUP, INT, TERM, PIPE, QUIT) and the
+process tree, can wait a few seconds before running the real binary, writing a line to stderr each
+second; the `reference-transaction` hook by a copy that logs every state. Ctrl-C was a `SIGINT` to the
+process group of `git push` on the host, as a terminal sends it. The scripts were throwaway.
+
+### Findings
+
+- **No signal reaches gitofish** when the developer presses Ctrl-C, at any point: not while PRE_GIT
+  waits for the lock, not during the deploy hook, not during POST_GIT. The session has no terminal, and
+  sshd only closes the connection. From then on, every write to stderr fails (`EPIPE`).
+- **During the deploy:** the deploy finished, git ran the hook's `committed` state and moved the ref:
+  **the push landed**, though the developer never saw it succeed. **POST_GIT did not run.**
+- **Why:** gitolite-shell runs git with `_system`, which **exits as soon as git exits non-zero**,
+  without POST_GIT; and `git receive-pack` fails when it can't send its report to the client. So
+  POST_GIT is skipped whenever git itself fails, not only when PRE_GIT fails. The lock stays with the
+  dead gitolite-shell and is taken over as stale by the next operation.
+- **While waiting for the lock:** PRE_GIT went on waiting, took the lock, and ran SYNC; then git failed
+  (the client was gone), POST_GIT didn't run, and the lock was left as above. Harmless, but the work is
+  wasted.
+- **During POST_GIT:** it ran to the end; only its writes to stderr failed.
+- **A ref update that fails after `prepared`** (the hook made `refs/heads` of the bare repo read-only
+  after the deploy): git reported `failed to update ref`, and the developer's push failed. **git did
+  not run the hook with `aborted`.** The tree stayed at `new`, the bare repo at `old`. POST_GIT did run
+  (the push fails per ref; receive-pack exits 0) and its SYNC found the tree ahead and pushed `new`, which
+  failed only because git had **left a stale `refs/heads/deploy.lock`** in the bare repo. Once that was
+  removed by hand, the next fetch pushed `new`: **the push that failed landed.**
+
+### What changed in the spec
+
+§6.1 E23, E32, E33, E37 and the new E39; §6.3: RECOVER doesn't rely on `aborted`, and the actions move
+from POST_GIT to the hook's `committed` state (§8.3), which runs even after the client is gone. §2.4's
+"POST_GIT runs after every git operation" is corrected when §6 is agreed.

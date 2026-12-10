@@ -18,6 +18,7 @@ configuration file.
 | `groups.gitolite` | `gitolite` | may run gitolite |
 | `groups.gitofish` | `gitofish` | may run gitofish |
 | `runtime_groups` | `[www-data, web-*]` | groups the file owner may join: names or globs. Groups with root rights are always refused. |
+| `lock_timeout` | `600` | seconds a push, fetch or apt run waits for another operation on the same repo before it gives up |
 | `content.hosting_user` | `gitcontent` | runs gitolite; developers ssh in as this user |
 | `content.hosting_home` | `/home/gitcontent` | its home, with the bare repos |
 | `content.file_owner` | `content` | owns the trees and git dirs |

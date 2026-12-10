@@ -69,8 +69,20 @@ pub struct ServerConfig
 	#[ serde( default ) ]
 	//
 	pub notify: Option<Notify>,
+
+	/// Seconds an operation waits for the repo lock before it gives up (spec §6.4). Default: 600.
+	//
+	#[ serde( default = "default_lock_timeout" ) ]
+	//
+	pub lock_timeout: u64,
 }
 
+
+
+fn default_lock_timeout() -> u64
+{
+	600
+}
 
 
 /// The notify command of the periodic check (spec §9.3).

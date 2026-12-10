@@ -9,12 +9,12 @@ mod common;
 
 use
 {
-	common            :: { identity, Fixture                                          } ,
-	git2              :: Oid                                                            ,
-	libgitofish       :: { actions::{ self, BuiltIn }, deploy, permissions::TreeOwner } ,
-	nix::unistd       :: { getgid, getuid                                             } ,
-	pretty_assertions :: assert_eq                                                      ,
-	std               :: { fs, path::PathBuf, time::Instant                           } ,
+	common            :: { identity, Fixture                                                           } ,
+	git2              :: Oid                                                                             ,
+	libgitofish       :: { actions::{ self, BuiltIn }, deploy, failure, permissions::TreeOwner, record } ,
+	nix::unistd       :: { getgid, getuid                                                              } ,
+	pretty_assertions :: assert_eq                                                                       ,
+	std               :: { fs, path::PathBuf, time::Instant                                            } ,
 };
 
 
@@ -205,12 +205,11 @@ fn time_limit()
 
 
 
-/// The actions run in POST_GIT, from what the deploy scheduled: in the tree, with the cleared
-/// environment. Only for the transaction that deployed, and only once.
+/// The actions run in the tree, with the cleared environment and the commits of the deploy.
 //
 #[ test ]
 //
-fn actions_run_once_for_their_transaction()
+fn actions_run_in_the_tree()
 {
 	let f   = root_fixture();
 	let o   = out( &f );
@@ -219,14 +218,7 @@ fn actions_run_once_for_their_transaction()
 	let w1 = f.dev_commit( &[], &[( ".gitofish.yml", yml.as_str() )] );
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
-
-	actions::schedule( &f.target, "1234", Oid::ZERO_SHA1, w1 ).expect( "schedule" );
-	actions::run_pending( &f.target, "999", TABLE ).expect( "another transaction" );
-
-	assert!( !o.exists(), "not run for another transaction" );
-
-	actions::schedule( &f.target, "1234", Oid::ZERO_SHA1, w1 ).expect( "schedule" );
-	actions::run_pending( &f.target, "1234", TABLE ).expect( "run" );
+	actions::run( &f.target, Oid::ZERO_SHA1, w1, TABLE ).expect( "run" );
 
 	let text  = fs::read_to_string( &o ).expect( "the action ran" );
 	let lines = text.lines().collect::<Vec<_>>();
@@ -238,16 +230,11 @@ fn actions_run_once_for_their_transaction()
 	assert!( lines.contains(&format!("GITOFISH_REPO={}", f.target.name).as_str()), "{text}" );
 	assert!( lines.contains(&"PATH=/usr/sbin:/usr/bin:/sbin:/bin"               ), "{text}" );
 	assert!( !lines.iter().any(|l| l.starts_with( "HOME=" )), "cleared: {text}" );
-
-	fs::remove_file( &o ).expect( "remove" );
-	actions::run_pending( &f.target, "1234", TABLE ).expect( "nothing left" );
-
-	assert!( !o.exists(), "only once" );
 }
 
 
 
-/// A failed action doesn't fail POST_GIT: the deploy is final, the others still run.
+/// A failed action fails nothing: the deploy is final, the others still run.
 //
 #[ test ]
 //
@@ -265,8 +252,7 @@ fn failed_action_reported_others_run()
 	let w1 = f.dev_commit( &[], &[( ".gitofish.yml", yml.as_str() )] );
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
-	actions::schedule( &f.target, "1", Oid::ZERO_SHA1, w1 ).expect( "schedule" );
-	actions::run_pending( &f.target, "1", TABLE ).expect( "a failed action is no error" );
+	actions::run( &f.target, Oid::ZERO_SHA1, w1, TABLE ).expect( "a failed action is no error" );
 
 	assert!( o.exists(), "the next action ran" );
 }
@@ -300,4 +286,30 @@ fn refused_in_a_content_tree()
 	let e = format!( "{:#}", deploy(&f.target, &identity(), Oid::ZERO_SHA1, w1).expect_err("refused") );
 
 	assert!( e.contains("only in the etc module"), "{e}" );
+}
+
+
+
+/// A deploy that landed, but whose `committed` state never ran (spec §6.1 E37): RECOVER doesn't run its
+/// actions, it writes them down for the admin.
+//
+#[ test ]
+//
+fn actions_that_never_ran_reported()
+{
+	let f   = root_fixture();
+	let o   = out( &f );
+	let yml = format!( "on_deploy:\n  reload: {{ run: [ touch, {} ] }}\n", o.display() );
+	let w1  = f.dev_commit( &[], &[( ".gitofish.yml", yml.as_str() )] );
+
+	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
+	f.bare.reference( "refs/heads/deploy", w1, true, "test: the ref moved" ).expect( "move" );
+
+	record::recover( &f.target ).expect( "recover" );
+
+	assert!( !o.exists(), "not run" );
+
+	let text = failure::unrun_pending( &f.target ).expect( "written down" );
+
+	assert!( text.contains("its actions never ran: reload"), "{text}" );
 }

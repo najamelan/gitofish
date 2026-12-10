@@ -39,13 +39,14 @@ fn repo_of( args: &CliArgs ) -> &RepoArgs
 {
 	match &args.command
 	{
-		Command::PreGit  { repo, .. }  |
-		Command::Deploy  { repo, .. }  |
-		Command::Adopt   { repo     }  |
-		Command::Apt     { repo, .. }  |
-		Command::Commit  { repo, .. }  |
-		Command::Watch   { repo     }  |
-		Command::PostGit { repo, .. } => repo
+		Command::PreGit    { repo, .. }  |
+		Command::Deploy    { repo, .. }  |
+		Command::Committed { repo, .. }  |
+		Command::Adopt     { repo     }  |
+		Command::Apt       { repo, .. }  |
+		Command::Commit    { repo, .. }  |
+		Command::Watch     { repo     }  |
+		Command::PostGit   { repo, .. } => repo
 	}
 }
 

@@ -724,6 +724,10 @@ function step_server_config
 		"  name:  \"$gtf_identity_name\"" \
 		"  email: \"$gtf_identity_email\"" \
 		"" \
+		"# Seconds an operation waits for a repo's lock before it gives up (spec §6.4)." \
+		"#" \
+		"lock_timeout: $gtf_lock_timeout" \
+		"" \
 		"# The notify command of the periodic check (spec §9.3), when configured." \
 		"#" \
 		$gtf_notify_yaml > $tmp
@@ -876,6 +880,10 @@ function step_etc_gitofish
 		"identity:" \
 		"  name:  \"$gtf_etc_identity_name\"" \
 		"  email: \"$gtf_etc_identity_email\"" \
+		"" \
+		"# Seconds an operation waits for a repo's lock before it gives up (spec §6.4)." \
+		"#" \
+		"lock_timeout: $gtf_lock_timeout" \
 		"" \
 		"# The notify command of the periodic check (spec §9.3), when configured." \
 		"#" \

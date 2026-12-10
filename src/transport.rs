@@ -20,6 +20,14 @@
 use crate::import :: * ;
 use git2          :: { transport::{ Service, SmartSubtransport, SmartSubtransportStream, Transport }, Error } ;
 use std           :: { io::{ Read, Write }, process::{ Child, Command, Stdio }, sync::OnceLock              } ;
+use std           :: { os::fd::{ AsFd, BorrowedFd }, time::Duration                                         } ;
+use nix::poll     :: { poll, PollFd, PollFlags, PollTimeout                                                 } ;
+
+
+/// A connection that sends nothing for this long, in either direction, fails (spec §6.4): the wrapper
+/// is killed. A limit on silence, not on the whole transfer: a large first fetch may take long.
+//
+pub const SILENCE: Duration = Duration::from_secs(120);
 
 
 /// The URL scheme of the transport.
@@ -151,20 +159,75 @@ struct Connection
 }
 
 
+
+/// Wait until `fd` is ready, at most [`SILENCE`]: `false` when it isn't.
+//
+fn ready( fd: BorrowedFd<'_>, flags: PollFlags ) -> io::Result<bool>
+{
+	let mut fds = [PollFd::new( fd, flags )];
+	let timeout = PollTimeout::try_from( SILENCE ).unwrap_or( PollTimeout::MAX );
+
+	loop
+	{
+		match poll( &mut fds, timeout )
+		{
+			Ok(0) => return Ok( false )                 ,
+			Ok(_) => return Ok( true  )                 ,
+			Err( nix::errno::Errno::EINTR ) => continue ,
+			Err(e) => return Err( e.into() )            ,
+		}
+	}
+}
+
+
+
+impl Connection
+{
+	/// Gitolite was silent too long: kill the wrapper, and fail.
+	//
+	fn silent( &mut self ) -> io::Error
+	{
+		let _ = self.child.kill();
+
+		io::Error::new( io::ErrorKind::TimedOut, format!("gitolite sent nothing for {} seconds", SILENCE.as_secs()) )
+	}
+}
+
+
+
 impl Read for Connection
 {
 	fn read( &mut self, buf: &mut [u8] ) -> io::Result<usize>
 	{
-		self.child.stdout.as_mut().ok_or_else( || io::Error::other( "stdout closed" ) )?.read(buf)
+		let stdout = self.child.stdout.as_mut().ok_or_else( || io::Error::other( "stdout closed" ) )?;
+
+
+		if ready( stdout.as_fd(), PollFlags::POLLIN )?
+		{
+			return stdout.read(buf);
+		}
+
+
+		Err( self.silent() )
 	}
 }
+
 
 
 impl Write for Connection
 {
 	fn write( &mut self, buf: &[u8] ) -> io::Result<usize>
 	{
-		self.child.stdin.as_mut().ok_or_else( || io::Error::other( "stdin closed" ) )?.write(buf)
+		let stdin = self.child.stdin.as_mut().ok_or_else( || io::Error::other( "stdin closed" ) )?;
+
+
+		if ready( stdin.as_fd(), PollFlags::POLLOUT )?
+		{
+			return stdin.write(buf);
+		}
+
+
+		Err( self.silent() )
 	}
 
 
@@ -173,6 +236,7 @@ impl Write for Connection
 		self.child.stdin.as_mut().ok_or_else( || io::Error::other( "stdin closed" ) )?.flush()
 	}
 }
+
 
 
 /// Close stdin, so the server side sees the end of the conversation, and reap the process.

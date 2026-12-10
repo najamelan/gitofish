@@ -102,6 +102,24 @@ pub enum Command
 		user: String,
 	},
 
+	/// The `reference-transaction` hook, `committed` state: the deploy branch moved, the deploy is final.
+	/// Runs its actions (spec §8.3) and removes the deploy record (§6.3). Reads the same lines on stdin.
+	//
+	Committed
+	{
+		/// The repo.
+		//
+		#[ command( flatten ) ]
+		//
+		repo: RepoArgs,
+
+		/// The gitolite transaction (`GL_TID`).
+		//
+		#[ arg( long ) ]
+		//
+		transaction: String,
+	},
+
 	/// Adopt a tree that exists, as root: `/etc` (spec §7.6). Run by the installer, after it moved an
 	/// existing git dir out of the tree.
 	//

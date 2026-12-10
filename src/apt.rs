@@ -10,8 +10,8 @@
 //! the apt process: a lock left by an apt that died is taken over as stale. A hook never stops apt: the
 //! caller reports errors and exits 0 (and apt.conf adds `|| true`).
 //
-use crate :: { import::*, lock::{ self, Holder }, sync, Identity, Target } ;
-use std   :: { collections::BTreeMap, process::Command                   } ;
+use crate :: { import::*, actions, lock::{ self, Holder }, record, sync, Identity, Target } ;
+use std   :: { collections::BTreeMap, time::Duration                                      } ;
 
 
 /// Where `dpkg-query` is. A fixed path, not `PATH`.
@@ -34,7 +34,7 @@ pub fn pre( target: &Target, identity: &Identity ) -> Result<()>
 
 	// From here, an error must not leave the lock to an apt run that goes on for minutes.
 	//
-	let result = sync::sync_with( target, identity, sync::MESSAGE ).and_then( |_| save( target, &installed()? ) );
+	let result = sync::sync_with( target, identity, sync::MESSAGE ).and_then( |_| save( target, &installed(target)? ) );
 
 
 	if result.is_err()
@@ -59,7 +59,7 @@ pub fn post( target: &Target, identity: &Identity ) -> Result<()>
 
 	let result = (|| -> Result<()>
 	{
-		let after = installed()?;
+		let after = installed( target )?;
 
 		let message = match saved( target )?
 		{
@@ -180,21 +180,35 @@ pub fn parse_packages( text: &str ) -> Packages
 
 
 
-fn installed() -> Result<Packages>
+/// The installed packages, from `dpkg-query`, which gets 60 seconds (spec §6.4).
+//
+fn installed( target: &Target ) -> Result<Packages>
 {
-	let output = Command::new( DPKG_QUERY )
+	let args =
+	[
+		"--show".to_string(),
+		"--showformat=${db:Status-Status}\t${binary:Package}\t${Version}\n".to_string(),
+	];
 
-		.args( [
-			"--show",
-			"--showformat=${db:Status-Status}\t${binary:Package}\t${Version}\n",
-		])
-		.output()
-		.with_context( || format!( "running {DPKG_QUERY}" ) )?;
+	let output = target.lock.with_extension( "dpkg-output" );
 
 
-	if !output.status.success() { bail!( "{DPKG_QUERY} failed: {}", String::from_utf8_lossy(&output.stderr).trim() ); }
+	let (ok, text) = actions::run_command
+	(
+		Path::new(DPKG_QUERY)   ,
+		&args                   ,
+		Path::new("/")          ,
+		&[]                     ,
+		None                    ,
+		Duration::from_secs(60) ,
+		&output                 ,
 
-	Ok( parse_packages(&String::from_utf8_lossy(&output.stdout)) )
+	).with_context( || format!( "running {DPKG_QUERY}" ) )?;
+
+
+	if !ok { bail!( "{DPKG_QUERY} failed: {}", text.trim() ); }
+
+	Ok( parse_packages(&text) )
 }
 
 
@@ -228,10 +242,7 @@ fn saved( target: &Target ) -> Result< Option<Packages> >
 
 fn take_lock( target: &Target, holder: Holder ) -> Result<()>
 {
-	lock::acquire( &target.lock, holder, |other|
-	{
-		eprintln!( "gitofish: waiting for an operation on '{}' to finish (transaction {})", target.name, other.pid )
-	})
+	record::lock_and_recover( target, holder )
 }
 
 

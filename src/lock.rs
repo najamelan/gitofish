@@ -10,7 +10,8 @@
 //!   that a new process that happens to get the same pid isn't taken for the holder.
 //! - **Atomic changes:** reading and changing the lock file happens under `flock` on that file, so two
 //!   waiters can't both find it free or stale and both take it.
-//! - **Waiting:** no timeout for now (spec §6). The developer is told once that the operation waits.
+//! - **Waiting** has a limit (spec §6.4): then the operation fails, naming the holder and how long it has
+//!   held the lock. The developer is told once that the operation waits.
 //! - **`/proc` must show other users' processes:** the holder is the hosting user's gitolite-shell. With
 //!   `hidepid`, every holder would look dead and the lock would exclude nobody. This fails closed: an
 //!   operation starts by looking up its own transaction ([`Holder::of_transaction`]), which then fails
@@ -19,8 +20,9 @@
 //!   triggers skip them (loop avoidance), and they run inside an operation that holds it.
 //
 use crate::import :: * ;
-use nix::fcntl    :: { Flock, FlockArg                                                                                            } ;
-use std           :: { io::{ Read as _, Seek as _, Write as _ }, os::unix::fs::OpenOptionsExt as _, thread::sleep, time::Duration } ;
+use nix::fcntl    :: { Flock, FlockArg                                                                            } ;
+use std           :: { io::{ Read as _, Seek as _, Write as _ }, os::unix::fs::OpenOptionsExt as _, thread::sleep } ;
+use std::time     :: { Duration, Instant, SystemTime                                                              } ;
 
 
 /// How often a waiter looks at the lock again.
@@ -175,6 +177,21 @@ impl LockFile
 	}
 
 
+	/// How long the current holder has held the lock: since the file was last written.
+	//
+	fn held_for( &self ) -> Duration
+	{
+		self
+
+			.file
+			.metadata()
+			.and_then( |m| m.modified() )
+			.ok()
+			.and_then( |t| SystemTime::now().duration_since(t).ok() )
+			.unwrap_or_default()
+	}
+
+
 
 	fn set( &mut self, holder: Option<Holder> ) -> Result<()>
 	{
@@ -196,14 +213,15 @@ impl LockFile
 
 
 
-/// Take the lock for `holder`, waiting while another live transaction holds it.
+/// Take the lock for `holder`, waiting while another live transaction holds it, at most `limit`.
 ///
 /// `waiting` is called once, with the holder, if the lock is busy: to tell the developer.
 /// Taking a lock the same transaction holds already succeeds.
 //
-pub fn acquire( path: &Path, holder: Holder, mut waiting: impl FnMut(Holder) ) -> Result<()>
+pub fn acquire( path: &Path, holder: Holder, limit: Duration, mut waiting: impl FnMut(Holder) ) -> Result<()>
 {
 	let mut told = false;
+	let start    = Instant::now();
 
 	loop
 	{
@@ -214,6 +232,19 @@ pub fn acquire( path: &Path, holder: Holder, mut waiting: impl FnMut(Holder) ) -
 		{
 			Some( other ) if other != holder && other.is_alive() =>
 			{
+				if start.elapsed() >= limit
+				{
+					bail!
+					(
+						"{} is busy: transaction {} has held it for {}, giving up after {}" ,
+						path.display()                                                      ,
+						other.pid                                                           ,
+						minutes( lock.held_for() )                                          ,
+						minutes( limit           )                                          ,
+					);
+				}
+
+
 				if !told
 				{
 					waiting( other );
@@ -270,6 +301,30 @@ pub fn try_acquire( path: &Path, holder: Holder ) -> Result<bool>
 
 			Ok( true )
 		}
+	}
+}
+
+
+
+/// The live holder of the lock and how long it has held it, if it has held it longer than `limit`: an
+/// operation that hangs (spec §6.5).
+//
+pub fn held_longer( path: &Path, limit: Duration ) -> Result< Option<(Holder, Duration)> >
+{
+	let mut lock = LockFile::open( path )?;
+
+	Ok( lock.holder()?.filter(Holder::is_alive).map(|h| ( h, lock.held_for() )).filter(|(_, d)| *d > limit) )
+}
+
+
+/// A duration for messages, in whole minutes or seconds.
+//
+pub fn minutes( duration: Duration ) -> String
+{
+	match duration.as_secs()
+	{
+		s if s >= 120 => format!( "{} minutes" , s / 60 ) ,
+		s             => format!( "{s} seconds"         ) ,
 	}
 }
 

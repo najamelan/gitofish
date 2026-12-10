@@ -39,6 +39,20 @@ Look for the `gitofish:` line above them.
   previous version. A typical reason: `could not open '…' for writing: Permission denied`, a file
   or folder on the server that gitofish may not change (see your administrator).
 
+**`deploying … to a new tree (its files are left as they are): …`**
+: The first push of a repo failed. The files it got as far as writing stay, but nothing counts as
+  deployed: fix the reason and push again, which overwrites them.
+
+**`deploying …, and restoring the tree to … failed too: …`**
+: The deploy failed, and putting the previous version back failed as well. The tree is in between,
+  and every operation on the repo fails until your administrator has fixed the cause: gitofish
+  tries the restore again each time. See
+  [Troubleshooting](../admins/troubleshooting.md#a-deploy-that-didnt-end).
+
+**You pressed Ctrl-C during a push**
+: The push goes on without you: gitofish never stops a deploy halfway. Run `git fetch` to see
+  whether it landed.
+
 ## Submodules
 
 **`the submodule URL '…' doesn't lead to a gitolite repo (use a relative URL like ../repo)`**
@@ -127,6 +141,15 @@ server is not in the state gitofish expects, and it refuses to guess.
 
 **`gitofish: waiting for another operation on '…' to finish (transaction …)`**
 : Not an error. Someone else's push or fetch is running; yours continues when it is done.
+
+**`….lock is busy: transaction … has held it for …, giving up after …`**
+: Another operation has run longer than yours waits (10 minutes, unless your administrator changed
+  it). It may hang: see your administrator.
+
+**`'…' has the record of a deploy that didn't end`**, **`restoring … after a deploy of … that didn't end`**
+: A push was interrupted (the server crashed, or git failed to move the branch after the deploy), and
+  gitofish couldn't undo it. Your administrator has to look: see
+  [Troubleshooting](../admins/troubleshooting.md#a-deploy-that-didnt-end).
 
 **`gitofish is being upgraded on this server, try again in a minute`**
 : Your administrator is running the installer to upgrade gitofish. Nothing was done: run the same

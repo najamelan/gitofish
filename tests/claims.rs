@@ -27,6 +27,7 @@ fn tree_of( f: &Fixture, served: &Served ) -> Target
 		remove_dot_git: false                                           ,
 		remote_url    : transport::url( &name )                         ,
 		lock          : f.dir.path().join( format!("git/{name}.lock") ) ,
+		lock_timeout  : std::time::Duration::from_secs(600)             ,
 		claims        : f.target.claims.clone()                         ,
 		owner         : libgitofish::permissions::TreeOwner::Content    ,
 		name                                                            ,

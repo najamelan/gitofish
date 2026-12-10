@@ -534,54 +534,35 @@ pub fn check( target: &Target, entries: &[Entry], old: Oid, new: Oid ) -> Result
 
 
 
-/// After a deploy that succeeded: what POST_GIT needs to run its actions, next to the repo lock.
+/// The names of the actions a deploy from `old` to `new` runs: what RECOVER reports when they never ran
+/// (spec §6.3). Only a tree owned by root has them (§8.4).
 //
-pub fn schedule( target: &Target, transaction: &str, old: Oid, new: Oid ) -> Result<()>
+pub fn names( target: &Target, old: Oid, new: Oid ) -> Result< Vec<String> >
 {
-	let file = pending_file( target );
+	if let TreeOwner::Content = target.owner
+	{
+		return Ok( Vec::new() );
+	}
 
-	fs::write( &file, format!("{transaction} {old} {new}\n") ).with_context( || format!( "writing {}", file.display() ) )
+
+	let repo = target.open()?;
+
+	Ok( plan(&repo, target.owner, old, new, BUILT_IN)?
+		.into_iter()
+		.filter(|e| e.run.is_some())
+		.map(|e| e.name)
+		.collect())
 }
 
 
 
-/// In POST_GIT: run the actions of the deploy this transaction made, if any. Each one's output goes to
-/// the developer, line by line, after its name. A failed action is reported, and the others still run:
-/// the deploy is final.
+/// In the hook's `committed` state (spec §8.3, §6.1 E40): run the actions of the deploy from `old` to
+/// `new`, which is final now. Each one's output goes to the developer, line by line, after its name. A
+/// failed action is reported, and the others still run.
 //
-pub fn run_pending( target: &Target, transaction: &str, built_in: &[BuiltIn] ) -> Result<()>
+pub fn run( target: &Target, old: Oid, new: Oid, built_in: &[BuiltIn] ) -> Result<()>
 {
-	let file = pending_file( target );
-
-	let text = match fs::read_to_string( &file )
-	{
-		Ok( text ) => text                                                                 ,
-		Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(())                     ,
-		Err(e) => return Err(e).with_context( || format!( "reading {}", file.display() ) ) ,
-	};
-
-	// Removed first: a crash while the actions run must not run them again at the next operation.
-	//
-	fs::remove_file( &file ).with_context( || format!( "removing {}", file.display() ) )?;
-
-
-	let [id, old, new] = text.split_whitespace().collect::<Vec<_>>()[..]
-
-	else
-	{
-		bail!( "{}: unexpected contents '{}'", file.display(), text.trim() );
-	};
-
-
-	if id != transaction
-	{
-		warn!( "{}: actions of transaction {id} found in {}, not run", target.name, file.display() );
-		return Ok(());
-	}
-
-
-	let (old, new) = ( Oid::from_str(old)?, Oid::from_str(new)? );
-	let repo       = target.open()?;
+	let repo = target.open()?;
 
 
 	for e in plan( &repo, target.owner, old, new, built_in )?
@@ -600,7 +581,7 @@ pub fn run_pending( target: &Target, transaction: &str, built_in: &[BuiltIn] ) -
 			{
 				for line in output.lines()
 				{
-					eprintln!( "gitofish: {}: {line}", e.name );
+					say!( "gitofish: {}: {line}", e.name );
 				}
 
 
@@ -626,7 +607,7 @@ pub fn run_pending( target: &Target, transaction: &str, built_in: &[BuiltIn] ) -
 						output.trim()                     ,
 					);
 
-					eprintln!
+					say!
 					(
 						"gitofish: {}: failed ({}). The deploy stays: fix it on the server, or push a fix",
 						e.name         ,
@@ -638,7 +619,7 @@ pub fn run_pending( target: &Target, transaction: &str, built_in: &[BuiltIn] ) -
 			Err( error ) =>
 			{
 				warn!( "{}: on_deploy {}: {error:#}", target.name, e.name );
-				eprintln!( "gitofish: {}: {error:#}. The deploy stays", e.name );
+				say!( "gitofish: {}: {error:#}. The deploy stays", e.name );
 			}
 		}
 	}
@@ -647,12 +628,6 @@ pub fn run_pending( target: &Target, transaction: &str, built_in: &[BuiltIn] ) -
 	Ok(())
 }
 
-
-
-fn pending_file( target: &Target ) -> PathBuf
-{
-	target.lock.with_extension( "actions" )
-}
 
 
 /// A program, as an absolute path or found on [`PATH`].

@@ -155,6 +155,16 @@ def convert( path ):
 	out.update( convert_watch( get( cfg, "watch", None, dict, "config" ) ) )
 
 
+	# How long an operation waits for a repo's lock before it gives up (spec §6.4), in seconds.
+	#
+	lock_timeout = get( cfg, "lock_timeout", 600, int, "config" )
+
+	if isinstance( lock_timeout, bool ) or lock_timeout < 1:
+		fail( "lock_timeout: seconds, at least 1" )
+
+	out["lock_timeout"] = str( lock_timeout )
+
+
 	# The content module (the only module of phase 1). Absent means: not installed.
 	#
 	content = get( cfg, "content", None, dict, "config" )
@@ -406,7 +416,7 @@ NOT_RECORDED = { "ssh_host", "ssh_config", "binary", "admin_key", "etc_admin_key
 # Kinds of keys (spec §3.6). Everything else is fixed: changing it means moving data.
 #
 CHANGEABLE = { "host_name", "runtime_groups", "identity_name", "identity_email", "etc_identity_name", "etc_identity_email",
-               "watch", "watch_interval", "notify_yaml" }
+               "watch", "watch_interval", "notify_yaml", "lock_timeout" }
 ADMINS     = { "admin_name", "etc_admin_name" }   # and repo_*: gitolite-admin's after the install
 
 # The configuration's names of the keys, for messages.
@@ -417,6 +427,7 @@ NAMES = {
 	"watch"               : "watch"                   ,
 	"watch_interval"      : "watch.interval"          ,
 	"notify_yaml"         : "watch.notify"            ,
+	"lock_timeout"        : "lock_timeout"            ,
 	"hosting_user"        : "content.hosting_user"    ,
 	"hosting_home"        : "content.hosting_home"    ,
 	"file_owner"          : "content.file_owner"      ,
@@ -449,7 +460,7 @@ def name_of( key ):
 def module_of( key ):
 	"""content, etc, or None for keys both modules share."""
 
-	if key in ( "content", "etc" ) or key.startswith( ( "path_", "group_" ) ) or key in ( "runtime_groups", "host_name", "watch", "watch_interval", "notify_yaml" ):
+	if key in ( "content", "etc" ) or key.startswith( ( "path_", "group_" ) ) or key in ( "runtime_groups", "host_name", "watch", "watch_interval", "notify_yaml", "lock_timeout" ):
 		return None
 
 	return "etc" if key.startswith( "etc_" ) else "content"

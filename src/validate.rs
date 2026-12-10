@@ -5,8 +5,13 @@
 //! because both programs read their includes by absolute path, and only when its program is installed
 //! and its file is in the tree.
 //
-use crate::import :: *                  ;
-use std::process  :: { Command, Stdio } ;
+use crate     :: { import::*, actions } ;
+use std::time :: Duration               ;
+
+
+/// How long a validator may run (spec §6.4).
+//
+pub const TIMEOUT: Duration = Duration::from_secs(60);
 
 
 /// A built-in validator.
@@ -56,8 +61,9 @@ pub const ROOT_TREE: &[Validator] = &[
 
 
 /// Run every validator that applies to `tree`. The first that fails fails the deploy, with its output.
+/// `output` is a scratch file for the validator's output.
 //
-pub fn validate( tree: &Path, validators: &[Validator] ) -> Result<()>
+pub fn validate( tree: &Path, validators: &[Validator], output: &Path ) -> Result<()>
 {
 	for v in validators
 	{
@@ -75,27 +81,25 @@ pub fn validate( tree: &Path, validators: &[Validator] ) -> Result<()>
 		};
 
 
-		let output = Command::new( program )
+		let mut args = v.args.iter().map( |a| a.to_string() ).collect::<Vec<_>>();
 
-			.args        (  v.args        )
-			.arg         ( &file          )
-			.stdin       (  Stdio::null() )
-			.output      ()
+		args.push( file.display().to_string() );
+
+
+		let (ok, text) = actions::run_command( program, &args, Path::new("/"), &[], None, TIMEOUT, output )
+
 			.with_context( || format!( "running the {} validator {}", v.name, program.display() ) )?;
 
 
-		if !output.status.success()
+		if !ok
 		{
-			let text = format!( "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr) );
-
 			bail!
 			(
-				"the {} validator rejected {} ({} {}): {}" ,
-				v.name                                     ,
-				file.display()                             ,
-				program.display()                          ,
-				output.status                              ,
-				text.trim()                                ,
+				"the {} validator rejected {} ({}): {}" ,
+				v.name                                  ,
+				file.display()                          ,
+				program.display()                       ,
+				text.trim()                             ,
 			);
 		}
 

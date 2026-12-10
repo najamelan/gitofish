@@ -2,8 +2,8 @@
 //
 use
 {
-	crate :: { import::*, actions, adopt, apt, cli::AptStep, config, deploy, lock::{ self, Holder } } ,
-	crate :: { permissions, sync, sync_locked, watch, CliArgs, Command, ServerConfig, Target        } ,
+	crate :: { import::*, adopt, apt, cli::AptStep, config, deploy, failure, lock::{ self, Holder } } ,
+	crate :: { record, sync, sync_locked, watch, CliArgs, Command, ServerConfig, Target             } ,
 };
 
 
@@ -21,27 +21,19 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 			info!( "{}: pre-git, {user} {access} {verb} (transaction {transaction})", target.name );
 
-			lock::acquire( &target.lock, holder, |other|
-			{
-				eprintln!
-				(
-					"gitofish: waiting for another operation on '{}' to finish (transaction {})",
-					target.name, other.pid
-				)
-			})?;
-
-
-			// If SYNC fails, the operation stops here and POST_GIT never runs: release now. (A lock left
-			// behind would only be taken over as stale once gitolite exits.)
+			// LOCK and RECOVER, then SYNC. If anything fails, the operation stops here and POST_GIT never
+			// runs: release now. (A lock left behind would only be taken over as stale once gitolite exits.)
 			//
-			if let Err( error ) = sync( &target, &config.identity )
+			let synced = record::lock_and_recover( &target, holder ).and_then( |()|
 			{
-				lock::release( &target.lock, holder )?;
-				return Err( error );
-			}
+				sync( &target, &config.identity ).map( |_| () ).or_else( |error|
+				{
+					lock::release( &target.lock, holder )?;
+					Err( error )
+				})
+			});
 
-
-			Ok(())
+			reported( &target, synced )
 		}
 
 		Command::Deploy { repo, transaction, user } =>
@@ -63,18 +55,38 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			//
 			lock::check( &target.lock, Holder::of_transaction(&transaction)? )?;
 
-			deploy( &target, &config.identity, old, new )?;
+			let deployed = deploy( &target, &config.identity, old, new );
 
 
-			// The actions run in POST_GIT, once the ref has moved (spec §8.3).
+			// A deploy that failed is the developer's to fix (a refusal, spec §6 F6), unless its restore
+			// failed too: then the record says so, and the tree needs an admin.
 			//
-			if let permissions::TreeOwner::Root { .. } = target.owner
+			if    deployed.is_err()
+			   && matches!( record::read(&target), Ok( Some(r) ) if r.state == record::State::RestoreFailed )
 			{
-				actions::schedule( &target, &transaction, old, new )?;
+				return reported( &target, deployed );
 			}
 
 
-			Ok(())
+			deployed
+		}
+
+		Command::Committed { repo, transaction } =>
+		{
+			let target = Target::from_args( &repo, config )?;
+
+
+			let Some( (_, new) ) = deploy_branch_update( &target, io::stdin().lock() )?
+
+			else
+			{
+				return Ok(());
+			};
+
+
+			info!( "{}: committed {new} (transaction {transaction})", target.name );
+
+			deploy::committed( &target, new )
 		}
 
 		Command::Adopt { repo } =>
@@ -91,16 +103,24 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			//
 			if Path::new( config::MAINTENANCE ).exists()
 			{
-				eprintln!( "gitofish: the server is being upgraded, apt {step:?} records nothing" );
+				say!( "gitofish: the server is being upgraded, apt {step:?} records nothing" );
 
 				return Ok(());
 			}
 
 
-			let result = Target::from_args( &repo, config ).and_then( |target| match step
+			let target = Target::from_args( &repo, config );
+
+
+			let result = target.as_ref().map_err( |e| anyhow!( "{e:#}" ) ).and_then( |target|
 			{
-				AptStep::Pre  => apt::pre( &target, &config.identity )  ,
-				AptStep::Post => apt::post( &target, &config.identity ) ,
+				let done = match step
+				{
+					AptStep::Pre  => apt::pre( target, &config.identity )  ,
+					AptStep::Post => apt::post( target, &config.identity ) ,
+				};
+
+				reported( target, done )
 			});
 
 
@@ -110,7 +130,7 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 			{
 				tracing::error!( "apt {step:?}: {error:#}" );
 
-				eprintln!
+				say!
 				(
 					"gitofish: the apt hook failed: {error:#}
 					 gitofish: apt goes on; the next fetch or push records the changes as a SECURITY commit"
@@ -124,8 +144,9 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 		Command::Commit { message, repo } =>
 		{
 			let target = Target::from_args( &repo, config )?;
+			let done   = sync_locked( &target, &config.identity, &message ).map( |_| () );
 
-			sync_locked( &target, &config.identity, &message ).map( |_| () )
+			reported( &target, done )
 		}
 
 		Command::Watch { repo } =>
@@ -156,19 +177,34 @@ pub fn run( args: CliArgs, config: &ServerConfig ) -> Result<()>
 
 			info!( "{}: post-git (transaction {transaction})", target.name );
 
-			// SYNC also pushes what DEPLOY committed: the hook can't, as the transaction locks the ref.
-			// Release the lock whatever SYNC does: the operation is over.
+			// RECOVER first: a ref update that failed after the deploy hook said yes leaves the tree at the
+			// pushed commit, and git doesn't tell the hook (spec §6.1 E33, §91.4). Then SYNC, which also
+			// pushes what DEPLOY committed: the hook can't, as the transaction locks the ref. Release the
+			// lock whatever happens: the operation is over.
 			//
-			let synced = sync( &target, &config.identity );
-
-			// The actions of a deploy (spec §8.3): still under the lock, so that two never overlap.
-			//
-			let acted    = actions::run_pending( &target, &transaction, actions::BUILT_IN );
+			let synced   = record::recover( &target ).and_then( |()| sync( &target, &config.identity ).map( |_| () ) );
 			let released = lock::release( &target.lock, holder );
 
-			synced.map( |_| () ).and( acted ).and( released )
+			reported( &target, synced ).and( released )
 		}
 	}
+}
+
+
+
+/// Failures of SYNC and RECOVER need an admin (spec §6 F6): write them down for the periodic check to
+/// notify (§6.5). Success clears what an earlier operation wrote down.
+//
+fn reported( target: &Target, result: Result<()> ) -> Result<()>
+{
+	match &result
+	{
+		Ok(())   => failure::clear( target )       ,
+		Err(err) => failure::record( target, err ) ,
+	}
+
+
+	result
 }
 
 

@@ -8,7 +8,7 @@
 //! The notification is a command the admin configures (`notify` in the server configuration). Without
 //! one, each new commit is a warning in the journal.
 //
-use crate     :: { import::*, actions, config::Notify, lock::{ self, Holder }, sync, Identity, Target } ;
+use crate     :: { import::*, actions, config::Notify, failure, lock::{ self, Holder }, record, sync, Identity, Target } ;
 use std::time :: Duration ;
 
 
@@ -17,7 +17,7 @@ use std::time :: Duration ;
 pub const MAX_FILES: usize = 50;
 
 
-/// The periodic check of one repo (spec §9.2).
+/// The periodic check of one repo (spec §9.2), and what needs an admin (§6.5).
 //
 pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, host: &str ) -> Result<()>
 {
@@ -26,35 +26,173 @@ pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, hos
 
 	if !lock::try_acquire( &target.lock, holder )?
 	{
-		info!( "{}: watch: an operation holds the lock, skipping", target.name );
+		// An operation that holds the lock longer than operations wait for it hangs (spec §6.5). Otherwise
+		// it SYNCs anyway: skip.
+		//
+		match lock::held_longer( &target.lock, target.lock_timeout )?
+		{
+			Some( (other, _) ) =>
+			{
+				let failure = format!
+				(
+					"an operation (transaction {}) has held the lock of '{}' for more than {}: it may hang",
+					other.pid                          ,
+					target.name                        ,
+					lock::minutes(target.lock_timeout) ,
+				);
+
+				tell( target, notify, host, Some(&failure), None )?;
+			}
+
+			None => info!( "{}: watch: an operation holds the lock, skipping", target.name )
+		}
+
 
 		return Ok(());
 	}
 
 
-	// The first run starts from what is there before it SYNCs: what it finds itself is news.
+	// What an operation wrote down before this run: notified even if this run finds it fixed.
 	//
-	let started = start_notified( target );
-	let synced  = started.and_then( |()| sync( target, identity ) );
-	let release = lock::release( &target.lock, holder );
+	let earlier = failure::recorded( target );
 
 
-	if let Err( error ) = synced.map( |_| () ).and( release )
+	// RECOVER first, like every operation. The first run starts from what is there before it SYNCs: what
+	// it finds itself is news.
+	//
+	let synced = record::recover( target )
+
+		.and_then( |()| start_notified( target ) )
+		.and_then( |()| sync( target, identity ).map( |_| () ) );
+
+
+	let result = synced.and( lock::release(&target.lock, holder) );
+
+
+	let current = match &result
 	{
-		let subject = format!( "gitofish: the check of {} on {host} failed", target.name );
-
-
-		if let Err(e) = send( target, notify, host, &subject, &format!("{error:#}\n"), &[] )
+		Ok(()) =>
 		{
-			tracing::error!( "{}: watch: notifying the failure: {e:#}", target.name );
+			failure::clear( target );
+			None
 		}
 
+		Err( error ) =>
+		{
+			failure::record( target, error );
+			Some( format!("{error:#}") )
+		}
+	};
 
-		return Err( error );
+
+	let told = tell( target, notify, host, current.as_deref(), earlier.as_deref() )
+
+		.and_then( |()| tell_unrun( target, notify, host ) );
+
+
+	if let Err(e) = &told { tracing::error!( "{}: watch: notifying: {e:#}", target.name ); }
+
+	result?;
+	notify_new( target, notify, host ).and( told )
+}
+
+
+
+/// Notify a failure that needs an admin once, and once more when it is gone (spec §6.5). `current` is the
+/// failure now; `passing` one that an operation wrote down before this run, which may be gone now.
+//
+fn tell( target: &Target, notify: Option<&Notify>, host: &str, current: Option<&str>, passing: Option<&str> )
+
+	-> Result<()>
+{
+	let last = failure::notified( target );
+	let name = &target.name;
+
+	match current
+	{
+		Some( failure ) if last.as_deref() != Some( failure ) =>
+		{
+			warn!( "{name}: needs an admin: {failure}" );
+
+			send
+			(
+				target                                                  ,
+				notify                                                  ,
+				host                                                    ,
+				&format!( "gitofish: {name} on {host} needs an admin" ) ,
+				&format!( "{failure}\n"                               ) ,
+				&[]                                                     ,
+			)?;
+
+			failure::set_notified( target, Some(failure) )
+		}
+
+		Some(_) => Ok(()),
+
+		None => match passing
+		{
+			Some( failure ) if last.as_deref() != Some( failure ) =>
+			{
+				send
+				(
+					target                                                           ,
+					notify                                                           ,
+					host                                                             ,
+					&format!( "gitofish: {name} on {host} failed, and works again" ) ,
+					&format!( "{failure}\n"                                        ) ,
+					&[]                                                              ,
+				)?;
+
+				failure::set_notified( target, None )
+			}
+
+			_ if last.is_some() =>
+			{
+				info!( "{name}: works again" );
+
+				send
+				(
+					target                                             ,
+					notify                                             ,
+					host                                               ,
+					&format!("gitofish: {name} on {host} works again") ,
+					""                                                 ,
+					&[]                                                ,
+				)?;
+
+				failure::set_notified( target, None )
+			}
+
+			_ => Ok(())
+		}
 	}
+}
 
 
-	notify_new( target, notify, host )
+
+/// Notify the actions of deploys that landed but never ran them (spec §6.1 E37).
+//
+fn tell_unrun( target: &Target, notify: Option<&Notify>, host: &str ) -> Result<()>
+{
+	let Some( text ) = failure::unrun_pending( target )
+
+	else
+	{
+		return Ok(());
+	};
+
+
+	send
+	(
+		target                                                               ,
+		notify                                                               ,
+		host                                                                 ,
+		&format!("gitofish: actions of {} on {host} never ran", target.name) ,
+		&text ,
+		&[]   ,
+	)?;
+
+	failure::unrun_notified( target )
 }
 
 

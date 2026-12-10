@@ -24,8 +24,9 @@ fn target() -> Target
 		runtime_group : None                                         ,
 		remove_dot_git: false                                        ,
 		remote_url    : transport::url( "website" )                  ,
-		lock          : "/var/lib/gitofish/website.lock" .into()     ,
-		claims        : "/var/lib/gitofish/claims"       .into()     ,
+		lock          : "/var/lib/gitofish/website.lock".into()      ,
+		lock_timeout  : std::time::Duration::from_secs(600)          ,
+		claims        : "/var/lib/gitofish/claims".into()            ,
 		owner         : libgitofish::permissions::TreeOwner::Content ,
 	}
 }

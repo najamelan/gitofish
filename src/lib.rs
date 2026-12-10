@@ -32,6 +32,21 @@
 	variant_size_differences      ,
 )]
 
+/// Tell the developer, on stderr: in a gitolite operation it reaches their terminal. A write that fails
+/// is ignored (spec §6 F5): once the developer pressed Ctrl-C, every write fails, and the work must go on
+/// to the end (§91.4). `eprintln!` would panic.
+//
+macro_rules! say
+{
+	( $($arg:tt)* ) =>
+	{{
+		use std::io::Write as _;
+
+		let _ = writeln!( std::io::stderr(), $($arg)* );
+	}};
+}
+
+
 pub mod actions     ;
 pub mod adopt       ;
 pub mod apt         ;
@@ -39,9 +54,11 @@ pub mod claim       ;
 pub mod cli         ;
 pub mod config      ;
 pub mod deploy      ;
+pub mod failure     ;
 pub mod hardening   ;
 pub mod lock        ;
 pub mod permissions ;
+pub mod record      ;
 pub mod run         ;
 pub mod submodule   ;
 pub mod sync        ;

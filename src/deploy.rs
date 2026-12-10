@@ -6,8 +6,8 @@
 //
 use
 {
-	crate :: { import::*, actions, claim, hardening, permissions::{ self, Rules, TreeOwner } } ,
-	crate :: { submodule::{ self, Node }, sync, validate, Identity, Target, REMOTE           } ,
+	crate :: { import::*, actions, claim, hardening, permissions::{ self, Rules, TreeOwner }                        } ,
+	crate :: { record::{ self, Record, State }, submodule::{ self, Node }, sync, validate, Identity, Target, REMOTE } ,
 };
 
 
@@ -95,28 +95,117 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 	//
 	let before = submodule::list( &root.repo )?;
 
-
-	// From the first change to the tree on, any error restores old (§91 X-15).
+	// From the first change to the tree on, any error restores old (§91 X-15). Before it, the deploy
+	// record (spec §6.3): a crash from here on is finished or undone by the next operation. On a fresh
+	// tree, old is zero in the record: undoing means forgetting the branch, whatever the bare repo has.
 	//
-	let Err( error ) = apply( &root, target, identity, old, new, fresh, &before )
+	let mut record = Record
+	{
+		old  : if fresh { Oid::ZERO_SHA1 } else { old } ,
+		new                                             ,
+		state: State::Deploying                         ,
+	};
+
+	record::write( target, record )?;
+
+
+	let error = match apply( &root, target, identity, old, new, fresh, &before )
+	{
+		// The `committed` state of the hook runs the actions and removes the record. If writing this
+		// fails, the deploy fails and is undone below.
+		//
+		Ok(()) =>
+		{
+			match record::write( target, Record { state: State::Deployed, ..record } )
+			{
+				Ok(()) =>
+				{
+					info!( "{}: deployed {new}", target.name );
+					return Ok(());
+				}
+
+				Err( error ) => error
+			}
+		}
+
+		Err( error ) => error
+	};
+
+
+	// A first push leaves its files, but the tree counts as fresh again: otherwise the next SYNC would
+	// find it ahead of the empty bare repo and push the commit whose push failed (spec §6.1 E29).
+	//
+	let undone = match fresh
+	{
+		true  => forget( &root.repo, target )  ,
+		false => restore( &root, target, old ) ,
+	};
+
+	match undone
+	{
+		Ok(()) =>
+		{
+			record::remove( target )?;
+
+			match fresh
+			{
+				true  => Err( error.context(format!("deploying {new} to a new tree (its files are left as they are)")) ) ,
+				false => Err( error.context(format!("deploying {new}, the tree is restored to {old}"                )) ) ,
+			}
+		}
+
+		// The record stays, and says so: every operation tries the restore again first (spec §6.3).
+		//
+		Err( undo ) =>
+		{
+			record.state = State::RestoreFailed;
+
+			if let Err(e) = record::write( target, record ) { warn!( "{}: {e:#}", target.name ); }
+
+			Err( error.context(format!("deploying {new}, and restoring the tree to {old} failed too: {undo:#}")) )
+		}
+	}
+}
+
+
+
+/// The hook's `committed` state (spec §6.1 E40): the bare repo's deploy branch moved to `new`, the deploy
+/// is final. Run its actions (§8.3), then remove the deploy record. Here, not in POST_GIT, which gitolite
+/// skips when the developer is gone (§91.4). The record goes only afterwards: a crash during the actions
+/// is reported by the next RECOVER.
+//
+pub fn committed( target: &Target, new: Oid ) -> Result<()>
+{
+	let Some( done ) = record::read( target )?.filter( |r| r.new == new && r.state == State::Deployed )
 
 	else
 	{
-		info!( "{}: deployed {new}", target.name );
+		warn!( "{}: committed {new} without the record of its deploy", target.name );
 		return Ok(());
 	};
 
 
-	if fresh
+	if let TreeOwner::Root { .. } = target.owner
 	{
-		return Err( error.context(format!("deploying {new} to a new tree (left as it is)")) );
+		actions::run( target, done.old, done.new, actions::BUILT_IN )?;
 	}
 
 
-	match restore( &root, target, old )
+	record::remove( target )
+}
+
+
+
+/// Undo a first deploy that failed: the tree's deploy branch is removed, so that the tree counts as fresh
+/// again (spec §6.1 E29). Its files stay: they are what the failed deploy left, and the next first push
+/// overwrites them.
+//
+pub(crate) fn forget( repo: &Repository, target: &Target ) -> Result<()>
+{
+	match repo.find_reference( &target.branch_ref() )
 	{
-		Ok ( ()   ) => Err( error.context(format!("deploying {new}, the tree is restored to {old}"                       )) ) ,
-		Err( undo ) => Err( error.context(format!("deploying {new}, and restoring the tree to {old} failed too: {undo:#}")) ) ,
+		Ok ( mut branch ) => branch.delete().with_context( || format!( "removing the deploy branch of {}", target.name ) ),
+		Err( _          ) => Ok(())
 	}
 }
 
@@ -176,7 +265,7 @@ fn apply
 	//
 	if let TreeOwner::Root { .. } = target.owner
 	{
-		validate::validate( &target.tree, validate::ROOT_TREE )?;
+		validate::validate( &target.tree, validate::ROOT_TREE, &target.lock.with_extension("validate-output") )?;
 	}
 
 
@@ -228,7 +317,7 @@ fn finish( target: &Target, commit: Oid ) -> Result< Vec<Node> >
 /// Back to `old`, submodules included: those the failed deploy added are removed, those it removed come
 /// back from gitolite.
 //
-fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
+pub(crate) fn restore( root: &Node, target: &Target, old: Oid ) -> Result<()>
 {
 	let now = submodule::list( &root.repo ).unwrap_or_default();
 

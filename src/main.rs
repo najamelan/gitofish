@@ -8,7 +8,7 @@ use
 	clap           :: Parser  as _                                   ,
 	libgitofish    :: { run::run, transport, CliArgs, ServerConfig } ,
 	nix::sys::stat :: { umask, Mode                                } ,
-	std::process   :: ExitCode                                       ,
+	std            :: { io::Write as _, process::ExitCode          } ,
 };
 
 
@@ -34,7 +34,9 @@ fn main() -> ExitCode
 		Err(e) =>
 		{
 			tracing::error!( "{e:#}" );
-			eprintln!( "gitofish: {e:#}" );
+			// A failed write is ignored: the developer may be gone (spec §6 F5).
+			//
+			let _ = writeln!( std::io::stderr(), "gitofish: {e:#}" );
 
 			ExitCode::FAILURE
 		}

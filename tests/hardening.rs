@@ -211,6 +211,7 @@ fn foreign_config_in_submodule_refused()
 	let w1  = f.dev_commit_with( &[], &[( ".gitmodules", &gitmodules( &[("css", &css.name)] ) )], &[("css", c1)] );
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "deploy" );
+	f.move_bare(w1);
 
 
 	Repository::open_bare( f.target.git_dir.join("modules/css") )

@@ -5,12 +5,17 @@ mod common;
 
 use
 {
-	common            :: { identity, Fixture                                                     } ,
-	git2              :: Oid                                                                       ,
-	libgitofish       :: { config::Notify, deploy, lock::{ self, Holder }, sync, watch::{ self } } ,
-	pretty_assertions :: assert_eq                                                                 ,
-	std               :: { fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command     } ,
+	common            :: { identity, Fixture                                                              } ,
+	git2              :: Oid                                                                                ,
+	libgitofish       :: { config::Notify, deploy, failure, lock::{ self, Holder }, sync, watch::{ self } } ,
+	pretty_assertions :: assert_eq                                                                          ,
+	std               :: { fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command              } ,
 };
+
+
+/// How long the tests wait for a lock at most.
+//
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 
 /// Deploy a first commit and complete the push. Returns the commit.
@@ -214,7 +219,7 @@ fn held_lock_skipped()
 	let mut child = Command::new( "sleep" ).arg( "60" ).spawn().expect( "spawn sleep" );
 	let holder    = Holder::of_transaction( &child.id().to_string() ).expect( "holder" );
 
-	lock::acquire( &f.target.lock, holder, |_| {} ).expect( "acquire" );
+	lock::acquire( &f.target.lock, holder, LIMIT, |_| {} ).expect( "acquire" );
 
 	f.write( "index.html", "hacked" );
 	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
@@ -229,25 +234,93 @@ fn held_lock_skipped()
 
 
 
-/// A failed SYNC is notified, and is an error.
+/// A failed SYNC is notified, and is an error (spec §6.5): once, and once more when it works again.
 //
 #[ test ]
 //
-fn failed_sync_notified()
+fn failed_sync_notified_once()
+{
+	let f             = Fixture::new();
+	let (notify, out) = notifier( &f, false );
+	let away          = f.dir.path().join( "away" );
+	let name          = &f.target.name;
+
+	first_push( &f, &[("index.html", "v1")] );
+
+	fs::rename( &f.target.tree, &away ).expect( "move the tree away" );
+
+	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err() );
+	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err() );
+
+	let text = read( &out );
+
+	assert_eq!( text.matches(&format!("arg gitofish: {name} on h needs an admin\n")).count(), 1, "{text}" );
+	assert!( text.contains("missing"), "{text}" );
+
+	fs::rename( &away, &f.target.tree ).expect( "move it back" );
+
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "works again" );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "still works" );
+
+	let text = read( &out );
+
+	assert_eq!( text.matches(&format!("arg gitofish: {name} on h works again\n")).count(), 1, "{text}" );
+}
+
+
+
+/// A failure an operation wrote down is notified, even when the watch finds it fixed.
+//
+#[ test ]
+//
+fn failure_of_an_operation_notified()
 {
 	let f             = Fixture::new();
 	let (notify, out) = notifier( &f, false );
 
 	first_push( &f, &[("index.html", "v1")] );
 
-	fs::remove_dir_all( &f.target.tree ).expect( "rm tree" );
-
-	assert!( watch::watch(&f.target, &identity(), Some(&notify), "h").is_err() );
+	failure::record( &f.target, &anyhow::anyhow!("the disk is full") );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch" );
 
 	let text = read( &out );
 
-	assert!( text.contains(&format!("arg gitofish: the check of {} on h failed\n", f.target.name)), "{text}" );
-	assert!( text.contains("missing"), "{text}" );
+	assert!( text.contains(&format!("arg gitofish: {} on h failed, and works again\n", f.target.name)), "{text}" );
+	assert!( text.contains("the disk is full"), "{text}" );
+	assert_eq!( failure::recorded(&f.target), None, "cleared" );
+}
+
+
+
+/// An operation that holds the lock longer than operations wait for it may hang: notified, once.
+//
+#[ test ]
+//
+fn hanging_operation_notified()
+{
+	let mut f         = Fixture::new();
+	let (notify, out) = notifier( &f, false );
+
+	first_push( &f, &[("index.html", "v1")] );
+
+	let mut child = Command::new( "sleep" ).arg( "60" ).spawn().expect( "spawn sleep" );
+	let holder    = Holder::of_transaction( &child.id().to_string() ).expect( "holder" );
+
+	lock::acquire( &f.target.lock, holder, LIMIT, |_| {} ).expect( "acquire" );
+	std::thread::sleep( std::time::Duration::from_millis(1100) );
+
+	f.target.lock_timeout = std::time::Duration::from_secs(1);
+
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch"       );
+	watch::watch( &f.target, &identity(), Some(&notify), "h" ).expect( "watch again" );
+
+	let text = read( &out );
+
+	assert_eq!( text.matches("needs an admin").count(), 1, "{text}" );
+	assert!( text.contains(&format!("(transaction {}) has held the lock", child.id())), "{text}" );
+
+	let _ = child.kill();
+	let _ = child.wait();
 }
 
 

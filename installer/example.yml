@@ -55,14 +55,21 @@ server:
 
 # The periodic check (spec §9). Opt in: without `watch`, changes on the server are recorded at the next
 # fetch or push only. With it, a timer records them every `interval`. Without `notify`, they are
-# reported in the journal only; with it, the command runs for every change nobody pushed. No shell:
-# `{subject}`, `{repo}` and `{host}` are filled in, the text comes on stdin.
+# reported in the journal only; with it, the command runs for every change nobody pushed, and for every
+# failure that needs an admin, once, and once more when it is fixed (spec §6.5). No shell: `{subject}`,
+# `{repo}` and `{host}` are filled in, the text comes on stdin.
 #
 # watch:
 #   interval: 15min                                       # default
 #   notify:
 #     run: [ /usr/bin/curl, -fsS, -H, "Title: {subject}", --data-binary, "@-", "https://ntfy.sh/<topic>" ]
 #     timeout: 30                                         # seconds, default
+
+
+# How long a fetch, push or apt run waits for another operation on the same repo before it gives up, in
+# seconds (spec §6.4). Default: 600.
+#
+# lock_timeout: 600
 
 
 # The content module: websites and other projects (the only module of phase 1).

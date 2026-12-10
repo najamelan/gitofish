@@ -7,8 +7,8 @@
 //
 use
 {
-	crate :: { import::*, claim, lock::{ self, Holder }                         } ,
-	crate :: { permissions::{ self, TreeOwner }, sync, Identity, Target, REMOTE } ,
+	crate :: { import::*, claim, lock::{ self, Holder }                                 } ,
+	crate :: { permissions::{ self, TreeOwner }, record, sync, Identity, Target, REMOTE } ,
 };
 
 
@@ -51,10 +51,7 @@ pub fn adopt( target: &Target, identity: &Identity ) -> Result<sync::SyncOutcome
 
 	let holder = Holder::of_transaction( &std::process::id().to_string() )?;
 
-	lock::acquire( &target.lock, holder, |other|
-	{
-		eprintln!( "gitofish: waiting for another operation on '{}' to finish (process {})", target.name, other.pid )
-	})?;
+	record::lock_and_recover( target, holder )?;
 
 	let adopted  = adopt_locked( target, identity, uid, gid );
 	let released = lock::release( &target.lock, holder );
@@ -92,7 +89,7 @@ fn adopt_locked( target: &Target, identity: &Identity, uid: u32, gid: u32 ) -> R
 
 	info!( "{}: adopting {}", target.name, target.tree.display() );
 
-	sync::sync_with( target, identity, MESSAGE )
+	sync::sync_first( target, identity, MESSAGE )
 }
 
 

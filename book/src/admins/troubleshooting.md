@@ -5,9 +5,36 @@ the message says what and why, and nothing was changed.
 
 ## A push hangs
 
-Another operation on the same repo holds the lock, and the push waits for it. The lock file
-`/var/lib/gitofish/<repo>.lock` names the holder. A lock held by a process that is gone is free
-again: there is nothing to clean up.
+Another operation on the same repo holds the lock, and the push waits for it, for 10 minutes at most
+(`lock_timeout` in the installer's configuration). The lock file `/var/lib/gitofish/<repo>.lock` names
+the holder: the pid of its `gitolite-shell`. A lock held by a process that is gone is free again:
+there is nothing to clean up. With the periodic check on, you are told about an operation that holds
+the lock longer than that.
+
+## A deploy that didn't end
+
+A push changes the tree before git moves the branch. If the server crashes in between, or git can't
+move the branch (a full disk), gitofish finds the deploy record `/var/lib/gitofish/<repo>.deploy` at
+the next operation: if the branch moved, the deploy stays; if not, the previous version is put back.
+You only see warnings in the log.
+
+If putting it back fails, every operation on the repo fails, with the reason, and tries again: fix the
+reason (often a full disk or a file gitofish may not change), and the next push or fetch finishes the
+job. If you would rather repair the tree by hand: make the tree and its git dir match the bare repo's
+deploy branch, then delete the record.
+
+If the branch moved but the deploy's checks and reloads never ran, the log says so, and so does a
+notification when the periodic check is on: run them by hand if they are still needed.
+
+## "failed to update ref", and every push after it fails
+
+git can leave its lock `refs/heads/<branch>.lock` in the bare repo when it fails to move a branch.
+gitofish can't remove it: it belongs to the hosting user. Check that nothing is running on the repo,
+then delete it:
+
+```sh
+sudo rm /home/gitcontent/repositories/<repo>.git/refs/heads/deploy.lock
+```
 
 ## Stale git locks
 

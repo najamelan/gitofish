@@ -9,7 +9,7 @@
 use
 {
 	crate :: { import::*, hardening, lock::{ self, Holder }, permissions::{ self, TreeOwner } } ,
-	crate :: { submodule::{ self, Node }, Identity, Target, REMOTE                            } ,
+	crate :: { record, submodule::{ self, Node }, Identity, Target, REMOTE                    } ,
 };
 
 
@@ -130,11 +130,25 @@ pub fn sync( target: &Target, identity: &Identity ) -> Result<SyncOutcome>
 }
 
 
-
 /// SYNC, with `message` for the server commits: those of a package install or an adoption say what
 /// they are (spec §7.6, §7.8).
 //
 pub fn sync_with( target: &Target, identity: &Identity, message: &str ) -> Result<SyncOutcome>
+{
+	sync_inner( target, identity, message, false )
+}
+
+
+/// SYNC for the adoption (spec §7.6): its git dir has no commit yet, and the first SYNC makes it.
+//
+pub(crate) fn sync_first( target: &Target, identity: &Identity, message: &str ) -> Result<SyncOutcome>
+{
+	sync_inner( target, identity, message, true )
+}
+
+
+
+fn sync_inner( target: &Target, identity: &Identity, message: &str, first: bool ) -> Result<SyncOutcome>
 {
 	if !target.git_dir.exists()
 	{
@@ -144,10 +158,34 @@ pub fn sync_with( target: &Target, identity: &Identity, message: &str ) -> Resul
 	}
 
 
+	// RECOVER deals with the record of a deploy first (spec §6.3): this would record a half-finished
+	// checkout as a server change.
+	//
+	if record::read( target )?.is_some()
+	{
+		bail!( "'{}' has the record of a deploy that didn't end: it must be recovered before SYNC", target.name );
+	}
+
+
+	let root = target.open()?;
+
+
+	// A tree whose first deploy failed (spec §6.1 E29): its files aren't anything deployed, and there is
+	// nothing to compare them with. The next first push overwrites them.
+	//
+	if    !first
+	   &&  root.find_reference( &target.branch_ref() ).is_err()
+	{
+		debug!( "sync {}: the deploy branch has no commit yet, nothing to sync", target.name );
+
+		return Ok( SyncOutcome::default() );
+	}
+
+
 	hardening::remove_stale_git_locks( &target.git_dir )?;
 	record_owner_changes( target )?;
 
-	let nodes     = submodule::walk( target.open()?, &target.name )?;
+	let nodes     = submodule::walk( root, &target.name )?;
 	let committed = commit_all( &nodes, &target.branch, identity, message )?;
 	let mut repos = Vec::with_capacity( nodes.len() );
 
@@ -178,10 +216,7 @@ pub fn sync_locked( target: &Target, identity: &Identity, message: &str ) -> Res
 {
 	let holder = Holder::of_transaction( &std::process::id().to_string() )?;
 
-	lock::acquire( &target.lock, holder, |other|
-	{
-		eprintln!( "gitofish: waiting for an operation on '{}' to finish (transaction {})", target.name, other.pid )
-	})?;
+	record::lock_and_recover( target, holder )?;
 
 	let synced   = sync_with( target, identity, message );
 	let released = lock::release( &target.lock, holder );
@@ -392,7 +427,7 @@ fn push_if_needed( node: &Node, branch: &str ) -> Result<Relation>
 
 /// The commit the bare repo's deploy branch points to, if it has one.
 //
-fn remote_branch( node: &Node, branch_ref: &str ) -> Result< Option<Oid> >
+pub(crate) fn remote_branch( node: &Node, branch_ref: &str ) -> Result< Option<Oid> >
 {
 	let mut remote = node.repo.find_remote( REMOTE )?;
 
@@ -499,7 +534,20 @@ fn push( node: &Node, refspec: &str ) -> Result<()>
 	}
 
 
-	if let Some( reason ) = rejected.into_inner() { bail!( "gitolite refused the push of {}: {reason}", node.label ); }
+	if let Some( reason ) = rejected.into_inner()
+	{
+		// git may leave its ref lock behind when it fails to update a ref (spec §6.1 E39, §91.4). It is the
+		// hosting user's file: the file owner can't remove it.
+		//
+		let hint = match reason.contains( "failed to update ref" )
+		{
+			true  => ". If the bare repo has a stale `<ref>.lock` under refs/, an admin must remove it",
+			false => ""
+		};
+
+		bail!( "gitolite refused the push of {}: {reason}{hint}", node.label );
+	}
+
 
 	info!( "{}: pushed {refspec}", node.label );
 

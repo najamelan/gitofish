@@ -300,7 +300,48 @@ has   "the action's output is shown"  "$out" "gitofish: hello: hello from the se
 has   "the failed one too"            "$out" "gitofish: fails: oops"
 has   "and that the deploy stays"     "$out" "The deploy stays"
 ok    "the file is live"              root test -f /etc/gitofish-hello.conf
-nok   "no actions left pending"       root test -e /var/lib/gitofish-etc/etc.actions
+nok   "no deploy record left"         root test -e /var/lib/gitofish-etc/etc.deploy
+
+# Ctrl-C during the deploy (spec §6.1 E32, E40, §91.4): the push lands, and its actions still run in the
+# hook's committed state, though gitolite skips POST_GIT once the developer is gone. The first action's
+# output reaches nobody: that doesn't stop the next one (F5).
+#
+printf '%s\n' \
+	"  slow  : { when: [ gitofish-slow.conf ], check: [ sleep, \"4\" ] }" \
+	"  talk  : { when: [ gitofish-slow.conf ], run: [ sh, -c, \"echo one; echo two\" ] }" \
+	"  marker: { when: [ gitofish-slow.conf ], run: [ touch, /run/gitofish-ctrl-c ] }" >> $clone/.gitofish.yml
+echo "slow" > $clone/gitofish-slow.conf
+ok    "add a slow check"              dev -C $clone add --all
+ok    "commit it"                     dev -C $clone commit --quiet --message "a slow check"
+set --local new ( dev -C $clone rev-parse HEAD )
+setsid -f env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_SSH_COMMAND="ssh -F $work/ssh_config" \
+	git -C $clone push live deploy > $work/ctrl-c.out 2>&1
+sleep 2
+set --local pusher ( pgrep -n -f "git -C $clone push live deploy" )
+ok    "Ctrl-C during the deploy"      kill -INT -- -( ps -o pgid= -p $pusher | string trim )
+sleep 8
+eq    "the push landed"               ( dev -C $clone ls-remote live refs/heads/deploy | string split \t )[1] $new
+ok    "its actions ran"               root test -e /run/gitofish-ctrl-c
+nok   "no deploy record left"         root test -e /var/lib/gitofish-etc/etc.deploy
+eq    "the file is live"              ( root cat /etc/gitofish-slow.conf ) slow
+root rm -f /run/gitofish-ctrl-c
+ok    "fetch"                         dev -C $clone fetch --quiet live
+
+# A deploy killed during its slow check, after the checkout, before git moves the branch (spec §6.3, V3):
+# the push fails, and the next operation's RECOVER puts the previous version back.
+#
+echo "killed" > $clone/gitofish-slow.conf
+ok    "commit a change"               dev -C $clone commit --quiet --all --message "killed during its check"
+setsid -f env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_SSH_COMMAND="ssh -F $work/ssh_config" \
+	git -C $clone push live deploy > $work/kill.out 2>&1
+sleep 2
+eq    "the deploy is half way"        ( root cat /var/lib/gitofish-etc/etc.deploy | string split ' ' )[3] deploying
+ok    "kill -9 the deploy"            root pkill -9 -f "'^/usr/local/lib/gitofish/gitofish --config .* deploy'"
+sleep 3
+eq    "the push didn't land"          ( dev -C $clone ls-remote live refs/heads/deploy | string split \t )[1] $new
+nok   "no deploy record left"         root test -e /var/lib/gitofish-etc/etc.deploy
+eq    "the previous version is back"  ( root cat /etc/gitofish-slow.conf ) slow
+ok    "drop the commit"               dev -C $clone reset --quiet --hard live/deploy
 
 # A changed unit file is picked up: the built-in daemon-reload.
 #

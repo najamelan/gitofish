@@ -3,23 +3,37 @@
 # git reference-transaction hook: the deploy step (spec P8, §2.4).
 #
 # gitolite links every file of LOCAL_CODE/hooks/common into every repo, so this runs for all of them,
-# as the hosting user, inside git-receive-pack. Only the `prepared` state matters: gitolite's update
-# hook has accepted the push, the refs are locked but not moved yet, and a non-zero exit here aborts
-# the update so that the developer's push fails when the deploy fails.
+# as the hosting user, inside git-receive-pack. Two states matter:
+#
+# - `prepared`: gitolite's update hook has accepted the push, the refs are locked but not moved yet, and a
+#   non-zero exit here aborts the update so that the developer's push fails when the deploy fails.
+# - `committed`: the ref has moved, the deploy is final. The binary runs its actions (spec §8.3) and
+#   removes the deploy record (§6.3). git runs this state even when the developer pressed Ctrl-C, unlike
+#   gitolite's POST_GIT (§91.4).
+#
+# `aborted` is not used: git doesn't run it when the ref update fails after `prepared` (§91.4); the deploy
+# record covers that case.
 #
 # stdin: `<old> <new> <ref>` lines, passed on to the binary unchanged; it picks the deploy branch.
 #
 # Installed by the gitofish installer. Placeholders: @GITOFISH_DIR@, @FILE_OWNER@, @CONFIG@ (the server configuration of the instance).
 
-test "$argv[1]" = prepared; or exit 0
+switch "$argv[1]"
+	case prepared
+		set step deploy --user $GL_USER
+	case committed
+		set step committed
+	case '*'
+		exit 0
+end
+
 set --query GL_OPTION_GTF_TREE; or exit 0
 test "$GL_USER" = @FILE_OWNER@; and exit 0
 
 cd /
 
-exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ deploy \
+exec sudo --non-interactive --user=@FILE_OWNER@ @GITOFISH_DIR@/gitofish --config @CONFIG@ $step \
 	--repo          $GL_REPO                          \
-	--user          $GL_USER                          \
 	--transaction   $GL_TID                           \
 	--tree          $GL_OPTION_GTF_TREE               \
 	--git-dir       "$GL_OPTION_GTF_GITDIR"           \

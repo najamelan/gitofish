@@ -312,6 +312,7 @@ impl Fixture
 			remove_dot_git: false                                         ,
 			remote_url    : transport::url( &name )                       ,
 			lock          : dir.path().join( format!("git/{name}.lock") ) ,
+			lock_timeout  : std::time::Duration::from_secs(600)           ,
 			claims        : dir.path().join( "git/claims" )               ,
 			owner         : libgitofish::permissions::TreeOwner::Content  ,
 			name                                                          ,
@@ -351,6 +352,10 @@ impl Fixture
 	pub fn move_bare( &self, to: Oid )
 	{
 		self.bare.reference( "refs/heads/deploy", to, true, "test: push" ).expect( "move bare deploy" );
+
+		// What git runs next: the hook's `committed` state.
+		//
+		libgitofish::deploy::committed( &self.target, to ).expect( "committed" );
 	}
 
 

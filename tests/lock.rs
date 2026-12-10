@@ -12,6 +12,11 @@ use
 };
 
 
+/// How long the tests wait for a lock at most.
+//
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+
 /// A live process to stand for a transaction. Killed on drop.
 //
 struct Transaction
@@ -79,7 +84,7 @@ fn acquire_and_release()
 	let (_dir, path) = lock_file();
 	let t            = Transaction::start();
 
-	lock::acquire( &path, t.holder(), never_waits ).expect( "acquire" );
+	lock::acquire( &path, t.holder(), LIMIT, never_waits ).expect( "acquire" );
 
 	assert_eq!( fs::read_to_string(&path).expect("read"), format!("{} {}\n", t.holder().pid, t.holder().start) );
 	lock::check( &path, t.holder() ).expect( "held" );
@@ -101,8 +106,8 @@ fn acquire_twice()
 	let (_dir, path) = lock_file();
 	let t            = Transaction::start();
 
-	lock::acquire( &path, t.holder(), never_waits ).expect( "acquire"       );
-	lock::acquire( &path, t.holder(), never_waits ).expect( "acquire again" );
+	lock::acquire( &path, t.holder(), LIMIT, never_waits ).expect( "acquire"       );
+	lock::acquire( &path, t.holder(), LIMIT, never_waits ).expect( "acquire again" );
 }
 
 
@@ -117,7 +122,7 @@ fn second_transaction_waits()
 	let first        = Transaction::start();
 	let second       = Transaction::start();
 
-	lock::acquire( &path, first.holder(), never_waits ).expect( "first" );
+	lock::acquire( &path, first.holder(), LIMIT, never_waits ).expect( "first" );
 
 	let (tx, rx) = mpsc::channel();
 	let waiter   = second.holder();
@@ -128,7 +133,7 @@ fn second_transaction_waits()
 	{
 		let mut told = Vec::new();
 
-		lock::acquire( &path2, waiter, |h| told.push(h) ).expect( "second" );
+		lock::acquire( &path2, waiter, LIMIT, |h| told.push(h) ).expect( "second" );
 		tx.send( told ).expect( "send" );
 	});
 
@@ -159,10 +164,10 @@ fn stale_lock_is_taken_over()
 	let gone         = Transaction::start();
 	let next         = Transaction::start();
 
-	lock::acquire( &path, gone.holder(), never_waits ).expect( "first" );
+	lock::acquire( &path, gone.holder(), LIMIT, never_waits ).expect( "first" );
 	gone.end();
 
-	lock::acquire( &path, next.holder(), never_waits ).expect( "take over" );
+	lock::acquire( &path, next.holder(), LIMIT, never_waits ).expect( "take over" );
 	lock::check( &path, next.holder() ).expect( "held" );
 }
 
@@ -186,7 +191,7 @@ fn reused_pid_is_stale()
 
 	let next = Transaction::start();
 
-	lock::acquire( &path, next.holder(), never_waits ).expect( "take over" );
+	lock::acquire( &path, next.holder(), LIMIT, never_waits ).expect( "take over" );
 }
 
 
@@ -201,7 +206,7 @@ fn release_by_another_leaves_the_lock()
 	let holder       = Transaction::start();
 	let other        = Transaction::start();
 
-	lock::acquire( &path, holder.holder(), never_waits ).expect( "acquire" );
+	lock::acquire( &path, holder.holder(), LIMIT, never_waits ).expect( "acquire" );
 	lock::release( &path, other.holder() ).expect( "release by another" );
 
 	lock::check( &path, holder.holder() ).expect( "still held" );
@@ -220,7 +225,7 @@ fn lock_file_mode()
 	let (_dir, path) = lock_file();
 	let t            = Transaction::start();
 
-	lock::acquire( &path, t.holder(), never_waits ).expect( "acquire" );
+	lock::acquire( &path, t.holder(), LIMIT, never_waits ).expect( "acquire" );
 
 	assert_eq!( fs::metadata( &path ).expect( "metadata" ).permissions().mode() & 0o777, 0o600 );
 }
@@ -286,4 +291,25 @@ fn try_acquire_never_waits()
 
 	assert!( lock::try_acquire(&path, b.holder()).expect("stale") );
 	lock::check( &path, b.holder() ).expect( "b's now" );
+}
+
+
+
+/// Waiting has a limit (spec §6.4): then the operation fails, naming the holder.
+//
+#[ test ]
+//
+fn waiting_has_a_limit()
+{
+	let (_dir, path) = lock_file();
+	let first        = Transaction::start();
+	let second       = Transaction::start();
+
+	lock::acquire( &path, first.holder(), LIMIT, never_waits ).expect( "first" );
+
+	let start = std::time::Instant::now();
+	let e     = lock::acquire( &path, second.holder(), Duration::from_millis(500), |_| {} ).expect_err( "gives up" );
+
+	assert!( start.elapsed() >= Duration::from_millis(500)                                                  );
+	assert!( format!("{e:#}").contains(&format!("transaction {} has held it", first.holder().pid)), "{e:#}" );
 }

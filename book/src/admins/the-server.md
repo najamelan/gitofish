@@ -23,6 +23,8 @@ may run as `content`.
 | `/home/gitcontent/repositories/` | `gitcontent` | the bare repos |
 | `/var/lib/gitofish/<repo>.git` | `content` | the git dir of each tree: its history. Private. |
 | `/var/lib/gitofish/<repo>.lock` | `content` | the repo lock: who is working on the repo |
+| `/var/lib/gitofish/<repo>.deploy` | `content` | during a push: the deploy record, how far it got |
+| `/var/lib/gitofish/<repo>.failed` | `content` | the last failure that needs you, until an operation succeeds |
 | `/var/lib/gitofish/claims/<repo>` | `content` | where the repo is checked out (a site, or a submodule of one) |
 | `/srv/gitofish/<repo>` | `content`, group = runtime group | the tree |
 
@@ -75,8 +77,10 @@ Run the installer again to apply it ([Running it again](installing.md#running-it
 
 You get a notification for every `SECURITY` commit: a change nobody pushed, found by the timer or by
 someone's fetch, with the files it changed. Not for pushes, package installs or the installer's own
-commits. If the check itself fails (a disk not mounted, a git dir changed by hand), you hear about
-that too.
+commits. If something needs you (a disk not mounted, a git dir changed by hand, a push that hangs,
+a deploy that couldn't be undone), you hear about that too, whether the check or someone's push ran
+into it: once, and once more when it works again. Reloads of a deploy that never ran are notified
+as well.
 
 `notify` runs a program, with no shell: `{subject}`, `{repo}` and `{host}` in its arguments are
 filled in, and the text comes on its standard input. gitofish doesn't send mail or talk to any service

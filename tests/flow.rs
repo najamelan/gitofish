@@ -12,6 +12,11 @@ use
 };
 
 
+/// How long the tests wait for a lock at most.
+//
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+
 /// Deploy a first commit and complete the push, as H1. Returns the commit.
 //
 fn first_push( f: &Fixture, files: &[(&str, &str)] ) -> Oid
@@ -441,7 +446,7 @@ fn sync_locked_waits_for_the_lock()
 	let mut child = Command::new( "sleep" ).arg( "60" ).spawn().expect( "spawn sleep" );
 	let holder    = Holder::of_transaction( &child.id().to_string() ).expect( "holder" );
 
-	lock::acquire( &f.target.lock, holder, |_| {} ).expect( "acquire" );
+	lock::acquire( &f.target.lock, holder, LIMIT, |_| {} ).expect( "acquire" );
 
 	let target = f.target.clone();
 	let waiter = thread::spawn( move || sync_locked( &target, &identity(), "gitofish installer: v2" ) );

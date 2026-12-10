@@ -47,6 +47,10 @@ pub struct Target
 	//
 	pub lock: PathBuf,
 
+	/// How long an operation waits for the lock (spec §6.4).
+	//
+	pub lock_timeout: std::time::Duration,
+
 	/// The URL of the tree's remote: `gitofish://gitolite/<name>`, served by gitofish's transport.
 	//
 	pub remote_url: String,
@@ -88,7 +92,8 @@ impl Target
 			remove_dot_git: args.remove_dot_git                                            ,
 			remote_url    : transport::url( &args.repo )                                   ,
 			lock          : config.git_dirs.join( format!("{}.lock", args.repo) )          ,
-			claims        : config.git_dirs.join( "claims"                      )          ,
+			lock_timeout  : std::time::Duration::from_secs( config.lock_timeout )          ,
+			claims        : config.git_dirs.join( "claims" )                               ,
 			owner         : TreeOwner::of_process()                                        ,
 			git_dir ,
 			branch  ,

@@ -1,4 +1,4 @@
-# 6. Failures and hardening  [agreed: the fetch and push path, the etc module; the periodic check drafted; the installer still to walk]
+# 6. Failures and hardening  [agreed: the fetch and push path, the etc module, the periodic check; the installer still to walk]
 
 The happy path (§2, §7, §8, §9) says what happens when every step succeeds. This section walks
 through every step again and asks: "what if this fails, and what should happen then?". A failure
@@ -337,7 +337,7 @@ created a file `0644` instead of `0600`. The test that looks at the umask has a 
   file is not a broken `sshd_config`: a validator would refuse that before the slow check the test
   kills, and what matters is the recovery.
 
-## 6.8 The periodic check  [draft]
+## 6.8 The periodic check  [agreed, as built]
 
 The steps of §9, with §6.5. The watch is how the admin hears about failures, so its own failures
 matter twice: a watch that stops checking, or that can't notify, looks exactly like a server where
@@ -347,20 +347,20 @@ nothing happens.
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| W1  | `gitolite list-phy-repos` fails (gitolite's rc broken, `HOME` wrong) | **A bug today:** the loop runs over nothing and the service succeeds: no repo is checked, and nothing says so. **New:** the script fails, with gitolite's message. | admin |
-| W2  | `gitolite git-config` fails for a repo | Today the error is thrown away and the repo counts as one without a tree: silently not checked. **New:** an error is told from "no such option" by its status; the repo counts as failed. (To check what gitolite returns for each.) | admin |
+| W1  | `gitolite list-phy-repos` fails (gitolite's rc broken, `HOME` wrong) | **Was a bug:** the loop ran over nothing and the service succeeded: no repo was checked, and nothing said so. Now the script fails (done). | admin |
+| W2  | `gitolite git-config` fails for a repo | The error was thrown away and the repo counted as one without a tree: silently not checked. Now status 1 is "not set" (gitolite's `git-config` exits 1 when it finds nothing), any other status a failure (its fatal errors are Perl's `die`: errno or 255), and the repo counts as failed (done). | admin |
 | W3  | `sudo` or the binary fails for a repo | The repo counts as failed, the others are checked, the service fails and the journal names them (done). | admin |
-| W4  | `gitofish watch` hangs for a repo (a tree on a dead network mount, a step without a limit) | Today the service never ends, and **the timer never starts another run**: the periodic check stops for every repo, silently (`OnUnitInactiveSec` counts from the end of the last run). **New:** each repo gets a limit in the script (`timeout`, 10 minutes, then killed); the repo counts as failed, and the next repo is checked. Its lock goes stale (E18). | admin |
+| W4  | `gitofish watch` hangs for a repo (a tree on a dead network mount, a step without a limit) | The service never ended, and **the timer never started another run**: the periodic check stopped for every repo, silently (`OnUnitInactiveSec` counts from the end of the last run). Now each repo has a limit in the script (`timeout`, 10 minutes; sudo passes the `TERM` on, a `KILL` 10 seconds later reaches sudo only); the repo counts as failed, and the next repo is checked. Its lock goes stale (E18) (done). | admin |
 
 ### `gitofish watch` (as the file owner)
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| W5  | An error before SYNC: the lock file can't be opened or read, `/proc` hides the holder (E16, E17) | Today it ends the watch before the code that writes down and notifies failures: the journal and the service only. **New:** every error of the watch goes through §6.5, notified once like a SYNC error. | admin |
+| W5  | An error before SYNC: the lock file can't be opened or read, `/proc` hides the holder (E16, E17) | It ended the watch before the code that writes down and notifies failures: the journal and the service only. Now every error of the watch goes through §6.5, notified once like a SYNC error (done). | admin |
 | W6  | An operation holds the lock | Skipped (done); held longer than `lock_timeout`: notified (done, §6.5). | (none) / admin |
-| W7  | RECOVER or SYNC fails | Written down and notified once (done). **But the `SECURITY` commits are not notified then:** after a failed SYNC the watch stops before it looks for new commits. A push that fails (E8) after the watch committed a change found on the server leaves that change unnotified until the push works. **New:** the new commits are notified whatever SYNC did. | admin |
-| W8  | The notify command fails or times out (network down, an expired token) | The commits are notified again at the next run, the failures too (done): at least once. **New:** each run whose notification fails also writes the warning per commit to the journal, as without `notify`, so journal monitoring sees the changes. | admin |
-| W9  | A crash while `.notified` or `.failure-notified` is written | A cut `.notified` fails every later run ("not a commit id"): the watch stops for that repo for good. **New:** written like the deploy record (temporary file, fsync, rename), and a `.notified` that doesn't hold a commit id is started anew from the deploy commit, with a warning (as a commit gone from the history already is). | (healed) |
+| W7  | RECOVER or SYNC fails | Written down and notified once (done). **The `SECURITY` commits were not notified then:** after a failed SYNC the watch stopped before it looked for new commits. A push that failed (E8) after the watch committed a change found on the server left that change unnotified until the push worked. Now the new commits are notified whatever SYNC did (done). | admin |
+| W8  | The notify command fails or times out (network down, an expired token) | The commits are notified again at the next run, the failures too (done): at least once. Each run whose notification fails also writes the warning per commit to the journal, as without `notify`, so journal monitoring sees the changes (done). | admin |
+| W9  | A crash while `.notified` or `.failure-notified` is written | An empty `.notified` (created, never written) failed every later run ("not a commit id"): the watch stopped for that repo for good. (A cut one is a prefix of a commit id, which parses, and is handled as a commit gone from the history.) Now written like the deploy record (temporary file, fsync, rename), as are the failure files, and a `.notified` that doesn't hold a commit id is started anew from the deploy commit, with a warning (done). | (healed) |
 | W10 | A crash after the notification, before `.notified` moves | The commits are notified again: at least once, never lost. | (none) |
 | W11 | A failure whose message changes at every run (a duration, a commit id in it) | Notified again at every run: "the same failure" is the same text. The messages of §6.1 are stable; one that isn't is a bug to fix in its message. | (none) |
 
@@ -368,14 +368,12 @@ nothing happens.
 
 | #   | Failure | Handling | Class |
 |-----|---------|----------|-------|
-| W12 | The watch can't notify at all: the script fails before gitofish runs (W1–W4), the timer is stopped or disabled, systemd doesn't run it | Only gitofish can run the notify command, and it reads it from the server configuration, which the hosting user can't read. Nothing on the server can tell the admin through a channel that is broken. **Proposed:** the book says to watch for failed units (`systemctl --failed`, `gitofish-watch-*.service`), and, for a server where silence must not pass, an outside heartbeat: a notify recipe that also pings a dead man's switch service. | admin |
+| W12 | The watch can't notify at all: the script fails before gitofish runs (W1–W4), the timer is stopped or disabled, systemd doesn't run it | Only gitofish can run the notify command, and it reads it from the server configuration, which the hosting user can't read. Nothing on the server can tell the admin through a channel that is broken. **Accepted: the periodic check is best effort.** Such a run fails, and so does its service; the book says to look for it with `systemctl --failed`. No more layers (the admin's choice). | admin |
 
 ### Decisions
 
-- **A. W4:** a limit per repo in the script, 10 minutes. Recommended.
-- **B. W12:** no new machinery on the server, the book explains how to notice a watch that stopped.
-  Recommended. The other way is a systemd `OnFailure=` unit that runs a root notification when the
-  service fails: one more unit, and it still can't help when the timer doesn't run.
+- **A. W4:** a limit per repo in the script, 10 minutes (agreed).
+- **B. W12:** best effort, one sentence in the book (agreed).
 
 ## Still to walk
 

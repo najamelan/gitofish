@@ -1,4 +1,4 @@
-# 6. Failures and hardening  [agreed: the fetch and push path; the rest still to walk]
+# 6. Failures and hardening  [agreed: the fetch and push path; the etc module drafted; the rest still to walk]
 
 The happy path (§2, §7, §8, §9) says what happens when every step succeeds. This section walks
 through every step again and asks: "what if this fails, and what should happen then?". A failure
@@ -10,7 +10,7 @@ is anything that stops a step:
 - **a broken environment:** sudo, a missing binary, an unreadable configuration.
 
 The walk is done in parts: the fetch and push path first (§6.1), then the etc module, the periodic
-check, and the installer (still to do). Each part is agreed here first, then built and tested.
+check, and the installer (still to do). The etc module is §6.7. Each part is agreed here first, then built and tested.
 
 ## Principles  [agreed]
 
@@ -268,9 +268,63 @@ As in §9.3, only `gitofish watch` sends notifications: an operation never waits
   run in the `committed` state, and one whose output reaches nobody doesn't stop the next. Without a
   Ctrl-C, their output reaches the developer as before.
 
+## 6.7 The etc module  [draft]
+
+The steps of §7 that the fetch and push path doesn't cover: the adoption, owners in
+FIX-PERMISSIONS, the validators, the apt hooks. A deploy into `/etc` is a deploy as in §6.1, with
+the record of §6.3: what follows is only what differs. What the installer does around the adoption
+(moving `/etc/.git`, purging etckeeper, `scrub_history`, a run that stops halfway and is run again)
+is part of the installer's walk.
+
+### The adoption (`gitofish adopt`, §7.6)
+
+It runs under the lock, before anyone can push. Whatever stops it, the installer stops too, and
+running the installer again runs `gitofish adopt` again: **it MUST give the same result as a run
+that never stopped.**
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E41 | Stopped after the kept git dir's configuration was set aside (any later error, a crash) | **A bug today:** the second run sets aside the configuration again, over `config.before-gitofish`, and the original is lost. An existing `config.before-gitofish` is kept: only a configuration that isn't gitofish's is set aside. | admin |
+| E42 | A mode no rule can express, or the generated `.gitofish.yml` doesn't reproduce the tree | Stop before committing, listing the paths (done). **New:** a `.gitofish.yml` the adoption generated is removed again, so that the next run generates it anew; today it would be kept as the admin's own, and fail the check again. One that was there before is left alone. | admin |
+| E43 | The commit or the push fails, or a crash after the commit | The next run finds the branch with its commit and pushes it (SYNC, E8): no second adoption commit. | admin |
+
+### Owners and modes (§7.4, §7.5)
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E44 | `new`'s `.gitofish.yml` doesn't parse, names a user or group the server doesn't have, an owner in a content tree, or a literal path `new` doesn't track | **New: checked before the record** (it only needs the commit): refused, untouched. Today it fails in FIX-PERMISSIONS, after the checkout, and the tree is restored. Applies to content trees too. | refusal |
+| E45 | Restoring `old` after a failed deploy, when `old`'s rules name a user or group deleted since it was deployed | **Today the restore fails** (E30): every operation fails until an admin recreates the user, and no push can fix it. **New:** a restore leaves the owner of the paths of such a rule as it is, with a warning, and sets everything else. Those paths are already owned by a number without a name: the restore changes nothing about them. The next push must fix the rule (E44). | admin (warned) |
+| E46 | `chown` before `chmod`: for a moment, the new group has the old mode (`0660 root:a` becoming `0600 root:b` lets `b` write) | **New:** the bits neither mode gives are removed first, then the owner, then the mode. A crash in between leaves fewer rights, never more; RECOVER finishes it (E31). | (none) |
+| E47 | SYNC finds a mode no rule can express (§7.5) | SYNC fails, naming the path (done), and so does every fetch and push, until an admin changes the mode on the server. Notified (§6.5). | admin |
+
+### The validators (§7.7)
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E48 | A validator rejects the file, hangs (60 s, §6.4) or can't start | The deploy fails, `old` is restored (done). | refusal |
+| E49 | A validator fails on something the push didn't change (a host key missing for `sshd -t`, a broken include outside the tree) | Every push fails with its output. The developer sees it and tells an admin. | refusal |
+| E50 | **A crash while a broken `sshd_config` or `sudoers` is live:** between the checkout and the end of the restore, the validators' and the checks' time included | The next operation restores `old`, but after a reboot sshd reads the broken file first, and nobody can log in to run one. **Accepted, without a service at boot** (the admin's choice): the window is the length of the deploy, and the book says how to recover from the server's console: `gitofish recover`, which takes the lock, runs RECOVER and releases it (sudo works again too). | admin (console) |
+
+### The apt hooks (§7.8)
+
+| #   | Failure | Handling | Class |
+|-----|---------|----------|-------|
+| E51 | `apt pre` fails (SYNC fails, `dpkg-query`, the lock limit) | It releases the lock, apt goes on (done). **But then `post` commits the changes made before apt under apt's name:** a change by hand passes as a package's. **New:** `post` that doesn't find the lock held by its apt process commits with the `SECURITY` message, the package changes in the body. | as the cause |
+| E52 | `apt post` fails (the commit, the push) | Reported, apt goes on (done). The commit stays and is pushed by the next SYNC (E8); a commit that wasn't made is a `SECURITY` commit then. | admin |
+| E53 | `apt post` never runs: apt killed or Ctrl-C, the power, or dpkg failed | The lock goes stale and is taken over (E18); the next SYNC commits the packages' changes as `SECURITY`. Accepted: the admin ran apt and saw it fail. | (healed) |
+| E54 | An apt run holds the lock a long time (a large upgrade, a prompt nobody answers) | Pushes give up after `lock_timeout` (§6.4), naming the holder; the watch notifies (§6.5). Accepted: apt is interactive, the admin running it is there. | refusal |
+| E55 | A crash while the package list is written | A cut list: the next `post` would claim hundreds of installs. **New:** written like the record (temporary file, fsync, rename). | (healed) |
+| E56 | `apt post` waits for the lock (`pre` failed, an operation holds it) | Up to `lock_timeout`, holding apt up. **New:** with E51, a `post` that doesn't hold the lock takes it without waiting; if it is busy, it leaves the changes to the next SYNC (`SECURITY`). A hook never holds apt up for another operation. | (none) |
+| E57 | `dpkg -i` run by hand, or another tool that calls dpkg without apt | No hook runs: the changes are a `SECURITY` commit (as designed; the book says so). | (none) |
+
+### To verify in the VM
+
+- **V6.** E50: a deploy killed while a broken `sshd_config` is live; `gitofish recover` run as root
+  brings back `old`'s file.
+
 ## Still to walk
 
-- The etc module (§7): the adoption, the apt hooks, owners and groups, the validators.
 - The periodic check (§9), with §6.5.
 - The installer (§3): the first run, a run that stops halfway, running it again, a push to
-  `gitolite-admin` (the POST_COMPILE trigger), the runtime group helper.
+  `gitolite-admin` (the POST_COMPILE trigger), the runtime group helper; for the etc module: moving
+  `/etc/.git`, purging etckeeper, `scrub_history` stopped halfway.

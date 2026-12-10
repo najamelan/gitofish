@@ -259,9 +259,11 @@ As in §9.3, only `gitofish watch` sends notifications: an operation never waits
   skipped when git fails, which it does once the client is gone.
 - **V2. A ref update that fails after `prepared`** (E33): done, §91.4. No `aborted`; the push that
   failed lands at the next SYNC.
-- **V3. A deploy killed** (`kill -9` of the binary, as soon as the deploy record appears), then a
-  fetch: the record is gone, the tree clean and at the bare repo's commit, and the killed push didn't
-  land (`tests/vm/push-flow.fish`). The other points of a crash are in `tests/recover.rs`.
+- **V3. A deploy killed** (`kill -9` of the binary during a slow check, after the checkout, before git
+  moves the branch; `tests/vm/etc.fish`): the push fails, and the next operation's RECOVER puts the
+  previous version back and removes the record. A loop that kills it as soon as the record appears
+  (tried in `push-flow.fish`) was too slow to catch a deploy. The other points of a crash are in
+  `tests/recover.rs`.
 - **V4, V5. Ctrl-C during a deploy with actions** (`tests/vm/etc.fish`): the push lands, the actions
   run in the `committed` state, and one whose output reaches nobody doesn't stop the next. Without a
   Ctrl-C, their output reaches the developer as before.

@@ -71,15 +71,36 @@ static WRAPPER: OnceLock<PathBuf> = OnceLock::new();
 
 /// Register the transport for `gitofish://` URLs, running `wrapper` for each connection.
 ///
-/// Call once, at the start of `main`, before any remote is used. libgit2's registry is global to the
-/// process, which is why registering is `unsafe` in git2: it must not race with the creation of
-/// other transports. Nothing else runs at that point.
+/// Call once, at the start of `main`, before any remote is used.
+///
+/// # Why this needs `unsafe`
+///
+/// One of the two `unsafe` blocks of gitofish (see CONTRIBUTING.md, "Unsafe code").
+///
+/// libgit2 keeps its custom transports in a global list of its C code, shared by the whole process,
+/// without a lock: `git_transport_register` adds to it, and every fetch or push looks a URL up in it.
+/// Adding while another thread looks up is a data race: undefined behaviour, which Rust can't rule out
+/// across the C boundary. So git2 marks [`git2::transport::register`] `unsafe`: the caller promises that
+/// no other thread uses a remote meanwhile.
+///
+/// The promise holds:
+/// - `main` calls this right after [`crate::isolate_from_git_config`], before it uses a remote and
+///   before it starts a thread.
+/// - The tests call it once per test binary, in the `OnceLock` of `served()` in `tests/common`, before
+///   any test uses a remote.
+///
+/// There is no safe way to the same result. The transport is how gitofish reaches the gitolite repos:
+/// they belong to the hosting user, so a fetch or push runs the remote wrapper (sudo to the hosting user,
+/// then gitolite-shell) and speaks git's protocol through its stdin and stdout (spec §91 X-12). libgit2
+/// knows no such URL of its own (it has no `ext::` transport), and a transport can only be given to it
+/// through this registry. The other way would be the git command line for every fetch and push, instead
+/// of libgit2.
 //
 pub fn register( wrapper: PathBuf ) -> Result<()>
 {
 	if WRAPPER.set( wrapper ).is_err() { bail!( "the gitofish transport is registered already" ); }
 
-	// SAFETY: called once, from main, before any other thread or any use of a remote.
+	// SAFETY: no other thread uses a remote meanwhile: see "Why this needs `unsafe`" above.
 	//
 	#[ allow( unsafe_code ) ]
 	//

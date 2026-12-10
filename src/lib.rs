@@ -89,6 +89,30 @@ pub const REMOTE: &str = "gitolite";
 /// the tests independent of the developer's own configuration.
 ///
 /// Call once, at the start, before any repo is opened: libgit2's options are global to the process.
+///
+/// # Why this needs `unsafe`
+///
+/// One of the two `unsafe` blocks of gitofish (see CONTRIBUTING.md, "Unsafe code").
+///
+/// libgit2 keeps the directories where it looks for configuration in global variables of its C code,
+/// shared by the whole process, without a lock. [`git2::opts::set_search_path`] writes them; opening a
+/// repo reads them. A write while another thread reads is a data race: undefined behaviour, which Rust
+/// can't rule out across the C boundary. So git2 marks `set_search_path` `unsafe`: the caller promises
+/// that no other thread uses libgit2 meanwhile.
+///
+/// The promise holds:
+/// - `main` calls this first, before it opens a repo and before it starts a thread. gitofish's only
+///   threads read a child's output, later.
+/// - The tests call it once per test binary, in the `OnceLock` of `served()` in `tests/common`, which
+///   every test reaches (through `Fixture::new`) before it uses libgit2. A test that used libgit2
+///   without the fixture, alongside the first one that sets it up, would break the promise.
+///
+/// There is no safe way to the same result:
+/// - libgit2 reads `GIT_CONFIG_NOSYSTEM` and `GIT_CONFIG_GLOBAL` only for a repo opened "from the
+///   environment", which also takes `GIT_DIR` and the like from it, and it reads the XDG file
+///   regardless. Setting variables in the process is `unsafe` too (`std::env::set_var`, Rust 2024), for
+///   the same reason.
+/// - git2 has no way to open a repo with its own configuration only.
 //
 pub fn isolate_from_git_config() -> anyhow::Result<()>
 {
@@ -103,7 +127,7 @@ pub fn isolate_from_git_config() -> anyhow::Result<()>
 		ConfigLevel::ProgramData,
 	]
 	{
-		// SAFETY: called once at the start, before any other thread or any use of libgit2.
+		// SAFETY: no other thread uses libgit2 meanwhile: see "Why this needs `unsafe`" above.
 		//
 		#[ allow( unsafe_code ) ]
 		//

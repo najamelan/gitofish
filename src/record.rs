@@ -123,7 +123,7 @@ pub fn read( target: &Target ) -> Result< Option<Record> >
 
 
 
-/// Write the record, so that a crash leaves either the old contents or the new ([`write_atomic`]).
+/// Write the record, so that a crash leaves either the old contents or the new (`write_atomic`).
 //
 pub fn write( target: &Target, record: Record ) -> Result<()>
 {

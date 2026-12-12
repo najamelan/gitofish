@@ -1,0 +1,4 @@
+# Written by install.fish: the ssh configuration and the binary.
+/build/
+# Vagrant state of the VM.
+/.vagrant/

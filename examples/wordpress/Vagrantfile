@@ -1,0 +1,58 @@
+# A WordPress server deployed with gitofish: see the gitofish book, "Tutorial: a WordPress blog".
+#
+#   vagrant up
+#
+# 1. provisions the VM as root (provision.fish): nginx, PHP-FPM, MariaDB, certbot, the site's user and
+#    database, and the site's nginx and PHP configuration in /etc;
+# 2. then, on your machine (install.fish): builds gitofish and runs its installer with server.yml. From
+#    then on, /etc is in git (the etc module), and the blog is deployed by git push (the content module).
+#
+# Running it again (`vagrant provision`) is safe: what exists already is left alone.
+#
+require 'yaml'
+
+settings  = YAML.load_file( File.join( __dir__, 'server.yml' ), aliases: true )
+host_name = settings.dig( 'server', 'host_name' ) or abort( 'server.yml: set server.host_name' )
+
+
+Vagrant.configure( '2' ) do |config|
+
+	config.vm.box      = 'bento/debian-13'
+	config.vm.hostname = host_name.split( '.' ).first
+
+	# The web server, reachable from your machine as http://localhost:8080/ and https://localhost:8443/.
+	# If a port is taken, Vagrant picks another one: `vagrant port` shows them.
+	#
+	config.vm.network 'forwarded_port', guest: 80 , host: 8080, auto_correct: true
+	config.vm.network 'forwarded_port', guest: 443, host: 8443, auto_correct: true
+
+	# A server only reached over ssh, as a rented one.
+	#
+	config.vm.synced_folder '.', '/vagrant', disabled: true
+
+	config.vm.provider 'virtualbox' do |vb|
+		vb.memory = 2048
+		vb.cpus   = 2
+	end
+
+
+	# The box has no fish: the one step in sh. Everything after it is fish.
+	#
+	config.vm.provision 'fish', type: 'shell', inline: 'command -v fish >/dev/null || { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -q -y fish; }'
+
+	# The files of etc/, for provision.fish. An upload into a folder that exists would land inside it.
+	#
+	config.vm.provision 'clean', type: 'shell', inline: 'rm -rf /tmp/gitofish-example-etc'
+	config.vm.provision 'files', type: 'file' , source: 'etc', destination: '/tmp/gitofish-example-etc'
+
+	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name ]
+
+
+	# gitofish's installer runs on your machine, after the VM is provisioned.
+	#
+	config.trigger.after [ :up, :provision ] do |t|
+		t.name = 'gitofish'
+		t.run  = { inline: "fish #{File.join( __dir__, 'install.fish' )}" }
+	end
+
+end

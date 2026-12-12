@@ -3,7 +3,7 @@
 [Introduction](introduction.md)
 [How gitofish works](how-it-works.md)
 [Tutorial: a basic site from scratch](tutorial.md)
-[A test server with Vagrant](vagrant.md)
+[Tutorial: a WordPress blog with Vagrant](tutorial-wordpress.md)
 
 # For developers
 

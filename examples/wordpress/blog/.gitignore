@@ -1,0 +1,8 @@
+# Uploads are the site's data, written on the server: not in git. The folder itself is, so that
+# .gitofish.yml can give it its mode.
+wp-content/uploads/*
+!wp-content/uploads/.keep
+
+# Written by WordPress on the server.
+wp-content/upgrade/
+wp-content/cache/

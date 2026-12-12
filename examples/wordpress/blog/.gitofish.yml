@@ -1,0 +1,8 @@
+# The blog's permissions on the server: see the gitofish book, "Permissions: .gitofish.yml".
+#
+permissions:
+  wp-content/uploads: 2770       # PHP (the group web-blog) writes uploads here
+
+# Uploads are expected: gitofish doesn't report them as ignored files.
+#
+ignored_quiet: [ "wp-content/uploads/**" ]

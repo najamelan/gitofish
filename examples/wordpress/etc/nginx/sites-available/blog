@@ -1,0 +1,29 @@
+# The blog. Written by the gitofish WordPress example when it set the server up: from then on, change it
+# in the etc repo. A push checks it with `nginx -t` before it goes live, then reloads nginx.
+#
+server {
+    listen      80;
+    listen      [::]:80;
+    server_name @HOST_NAME@;
+
+    root  /srv/gitofish/blog;
+    index index.php index.html;
+
+    client_max_body_size 64m;
+
+    # Let's Encrypt's challenges (certbot certonly --webroot), also once the site is on HTTPS.
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+
+    # The tree holds a .git file: it only names the git dir, which nginx can't read anyway.
+    location ~ /\.git { deny all; }
+
+    # Uploads are data, never code.
+    location ~* ^/wp-content/uploads/.*\.php$ { deny all; }
+
+    location ~ \.php$ {
+        include      snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/blog.sock;
+    }
+
+    location / { try_files $uri $uri/ /index.php?$args; }
+}

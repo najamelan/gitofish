@@ -1,0 +1,225 @@
+# Tutorial: a WordPress blog with Vagrant
+
+This chapter sets up a complete WordPress server on a virtual machine: nginx, PHP-FPM, MariaDB and
+gitofish, with one command. Then you clone the blog's repo, add WordPress, your theme and your plugins,
+and push.
+
+Nothing is configured by hand on the server. `vagrant up` runs the scripts in
+[`examples/wordpress/`](https://github.com/najamelan/gitofish/tree/dev/examples/wordpress), and you can
+run them again on a fresh VM at any time. After that, the server's configuration lives in git, like the
+blog:
+
+- the **blog** is a repo of the content module: a push deploys it;
+- **nginx's and PHP's configuration** is in the `/etc` repo of the [etc module](admins/etc.md): a push
+  checks it (`nginx -t`), deploys it and reloads the services.
+
+You need:
+
+- [Vagrant](https://developer.hashicorp.com/vagrant) and VirtualBox;
+- the gitofish repository, and what [building it](admins/installing.md) needs: Rust with the
+  `x86_64-unknown-linux-musl` target, `musl-gcc`, fish, python3 with PyYAML;
+- **an ssh key** of your own, for example `~/.ssh/id_ed25519.pub`.
+
+## What is in the example
+
+| File | What it does |
+|---|---|
+| `Vagrantfile` | the VM: Debian stable, the web server's ports forwarded to your machine |
+| `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's user `web-blog` and its database, writes the site's nginx and PHP configuration |
+| `etc/` | that configuration: the nginx site `blog` and the PHP pool `blog` |
+| `server.yml` | gitofish's installer configuration: the repo `blog`, the etc module, you as admin |
+| `install.fish` | runs on your machine after the VM is provisioned: builds gitofish and runs its installer |
+| `blog/` | the files your blog repo starts with: `wp-config.php`, `.gitignore`, `.gitofish.yml` |
+
+PHP runs as `web-blog`, and gitofish gives the blog's files to that group: no other site on the server
+can read them. The database password and WordPress's keys are in `/etc/wordpress/blog.php`, which only
+that group can read. The blog's `wp-config.php` includes it, so there is no secret in the blog's repo.
+
+## Step 1: your name and key
+
+Edit `examples/wordpress/server.yml`:
+
+```yaml
+server:
+  host_name: blog.example.org      # your site's name
+
+content:
+  admins: &admins
+    - name: alice                  # your gitolite name
+      key:  ~/.ssh/id_ed25519.pub  # your ssh public key
+```
+
+The private key must be next to the public one: `~/.ssh/id_ed25519`.
+
+## Step 2: the server
+
+```sh
+cd examples/wordpress
+vagrant up
+```
+
+The first time takes a few minutes: Vagrant downloads the Debian image, `provision.fish` installs the
+packages, then `install.fish` builds gitofish and installs it. It ends with:
+
+```text
+Done. To reach the VM as blog-vm, put this line at the top of ~/.ssh/config, once:
+
+  Include /home/you/gitofish/examples/wordpress/build/ssh_config
+```
+
+Do that. `build/ssh_config` holds Vagrant's settings for the VM, under the name `blog-vm`, with your
+key next to Vagrant's own: Vagrant's logs you in to manage the VM, yours lets you use gitolite. Check:
+
+```sh
+ssh gitcontent@blog-vm info
+```
+
+The web server's ports are forwarded to `localhost:8080` (HTTP) and `localhost:8443` (HTTPS). If a
+port is taken on your machine, Vagrant picks another one:
+
+```sh
+vagrant port
+```
+
+`vagrant ssh` works too, for a look around. You don't need it: what you change, you change in git.
+
+## Step 3: the blog
+
+In a folder of your own, outside the gitofish repository, clone the blog's repo, still empty, and add
+WordPress as a second remote:
+
+```sh
+cd ~
+git clone gitcontent@blog-vm:blog
+cd blog
+git remote add wordpress https://github.com/WordPress/WordPress.git
+git fetch --no-tags wordpress tag 7.2
+git switch --create deploy 7.2
+```
+
+`7.2` is a WordPress release: use the latest one ([the tags](https://github.com/WordPress/WordPress/tags)).
+The fetch downloads WordPress's history, a few hundred megabytes, once.
+
+Add the example's files, and the uploads folder:
+
+```sh
+cp -r ~/gitofish/examples/wordpress/blog/. .
+mkdir -p wp-content/uploads
+touch wp-content/uploads/.keep
+git add .
+git commit -m "the blog"
+git push origin deploy
+```
+
+(Adjust `~/gitofish` to where you cloned gitofish.)
+
+- **`.gitignore`** keeps uploads out of git: they are the site's data, written on the server.
+- **`.gitofish.yml`** lets PHP write to `wp-content/uploads` (`2770`), and keeps gitofish quiet about
+  new uploads.
+- **`wp-config.php`** reads the secrets on the server, and sets `DISALLOW_FILE_MODS`: WordPress doesn't
+  install or update anything on the server. You do that in git.
+
+Open `http://localhost:8080/`: WordPress asks for the site's name and its first user. The database is
+already set up.
+
+## Step 4: updates
+
+A new WordPress release:
+
+```sh
+git fetch --no-tags wordpress tag 7.3
+git merge 7.3
+git push origin deploy
+```
+
+Your own files don't conflict with WordPress's: WordPress ships `wp-config-sample.php`, never
+`wp-config.php`.
+
+## Step 5: a theme and plugins
+
+Each one is a repo on the server, used as a [submodule](developers/submodules.md). Your administrator
+(you) creates the repos in `gitolite-admin`, as [a repo used as a
+submodule](admins/adding-a-repo.md#adding-a-repo-used-as-a-submodule): `blog-theme`, say. Then push your
+theme to it, and add it to the blog:
+
+```sh
+git submodule add -b deploy ../blog-theme wp-content/themes/blog-theme
+git commit -m "our theme"
+git push origin deploy
+```
+
+A plugin from wordpress.org works the same way: create a repo for it, push the plugin's code into it
+(from its own git repository, or from the release archive), and add it as a submodule under
+`wp-content/plugins/`. Its updates come with `git pull` in the submodule, then a commit of the blog.
+
+## Step 6: nginx and PHP
+
+The configuration `provision.fish` wrote is in the `/etc` repo now. Clone it into a folder only you can
+read: it holds the server's secrets, the database password included.
+
+```sh
+cd ~
+umask 077
+git clone gitetc@blog-vm:etc blog-etc
+```
+
+The blog's files are `nginx/sites-available/blog` and `php/8.4/fpm/pool.d/blog.conf`. Change one,
+commit, push: gitofish checks nginx's configuration first, and refuses the push if `nginx -t` fails:
+
+```text
+gitofish: … the check of on_deploy 'nginx' failed (nginx -t): … directive "client_max_body_size" is
+not terminated by ";" in /etc/nginx/sites-enabled/blog:28
+```
+
+Otherwise it deploys the files, and reloads nginx or PHP-FPM. See [`/etc` in git](admins/etc.md).
+
+## Step 7: HTTPS
+
+A certificate from Let's Encrypt needs a server the internet reaches, under its name: not a VM on your
+machine. On a server where `blog.example.org` points to it, as root:
+
+```sh
+ssh blog-vm sudo certbot certonly --webroot -w /var/www/letsencrypt -d blog.example.org --deploy-hook "systemctl reload nginx" --agree-tos -m you@example.org
+```
+
+The nginx site already serves certbot's challenges from `/var/www/letsencrypt`. certbot renews the
+certificate on its own, and reloads nginx then.
+
+The certificate appears in `/etc/letsencrypt`: fetch the etc repo, and merge the `SECURITY` commit that
+records it. Its private key stays out of git: gitofish's installer ignores Let's Encrypt's keys, like
+the server's own. Then add HTTPS to `nginx/sites-available/blog`. In place of the `server` block's
+first lines:
+
+```nginx
+server {
+    listen      80;
+    listen      [::]:80;
+    server_name blog.example.org;
+
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen      443 ssl;
+    listen      [::]:443 ssl;
+    http2       on;
+    server_name blog.example.org;
+
+    ssl_certificate     /etc/letsencrypt/live/blog.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/blog.example.org/privkey.pem;
+```
+
+The rest of the block stays as it is. Commit and push. Each renewal shows up as a `SECURITY` commit in
+the etc repo: it is a change on the server, like any other.
+
+## Starting over
+
+```sh
+vagrant destroy --force
+vagrant up
+```
+
+A new VM, set up the same way. Push the blog again (`git push origin deploy`): the server's repo is
+empty, so the push is its first deploy. The etc repo is the new server's own, with a new history: to
+have a change of yours in every new server, put it in the example's `etc/` too.

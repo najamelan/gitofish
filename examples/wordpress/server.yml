@@ -1,0 +1,26 @@
+# The example's gitofish installer configuration: the full list of settings is in installer/example.yml.
+#
+# Set your host name and your ssh key, below. Everything else is set up by `vagrant up`.
+#
+server:
+  host:       blog-vm               # written to build/ssh_config by install.fish
+  ssh_config: build/ssh_config
+  host_name:  blog.example.org      # your site's name: nginx answers it, and HTTPS needs it
+
+binary: build/gitofish              # built by install.fish
+
+
+content:
+  admins: &admins
+    - name: alice                   # your gitolite name
+      key:  ~/.ssh/id_ed25519.pub   # your ssh public key; the private key is next to it
+
+  repos:
+    - name:          blog
+      runtime_group: web-blog       # created by provision.fish: the user PHP runs as
+
+
+# /etc in git: nginx's and PHP's configuration, written by provision.fish, are managed here from then on.
+#
+etc:
+  admins: *admins

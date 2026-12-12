@@ -5,8 +5,9 @@ at a time. It uses the defaults everywhere. The other chapters explain each part
 
 You need:
 
-- **a server** running Debian or Ubuntu, reachable over ssh as a user who may run `sudo`. To try
-  gitofish on your own computer first, use a [virtual machine with Vagrant](vagrant.md);
+- **a server** running Debian or Ubuntu, reachable over ssh as a user who may run `sudo`. For a
+  complete server set up by one command, on a virtual machine, see the
+  [WordPress tutorial](tutorial-wordpress.md);
 - **your machine**, with git, fish, python3 with PyYAML, Rust, and `musl-gcc` (Debian:
   `musl-tools`, Arch: `musl`);
 - **an ssh key** of your own, for example `~/.ssh/id_ed25519.pub`.

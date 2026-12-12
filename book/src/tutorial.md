@@ -5,7 +5,8 @@ at a time. It uses the defaults everywhere. The other chapters explain each part
 
 You need:
 
-- **a server** running Debian or Ubuntu, reachable over ssh as a user who may run `sudo`;
+- **a server** running Debian or Ubuntu, reachable over ssh as a user who may run `sudo`. To try
+  gitofish on your own computer first, use a [virtual machine with Vagrant](vagrant.md);
 - **your machine**, with git, fish, python3 with PyYAML, Rust, and `musl-gcc` (Debian:
   `musl-tools`, Arch: `musl`);
 - **an ssh key** of your own, for example `~/.ssh/id_ed25519.pub`.

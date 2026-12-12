@@ -12,6 +12,23 @@ Please discuss what you want to see modified before filing a pull request if you
 I understand my code formatting style is quite uncommon, but it is deliberate and helps readability for me. Unfortunately, it cannot be achieved with automated tools like `rustfmt`. **Feel free to contribute code formatted however you are comfortable writing it**. I am happy to reformat during the review process. If you are uncomfortable reading my code, I suggest running `rustfmt` on the entire source tree or set your line-height to 1.2 instead of the common 1.5, which will make it look a lot less over the top.
 
 
+## Tests
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request: `cargo test`, clippy
+and the docs without warnings, the static musl build, `cargo deny check`, and checks that the fish
+scripts parse, `config.py` compiles and the book builds.
+
+The end-to-end tests need a VirtualBox VM, which GitHub's runners can't provide: run them locally
+before a pull request that touches the installer, the gitolite side or the etc module:
+
+```sh
+ci/vm.fish test-e2e         # install, push flow, the etc module, running the installer again
+ci/vm.fish test-tutorial    # the book's tutorial, as written
+```
+
+The book is published on GitHub Pages by `.github/workflows/book.yml` when a release is tagged.
+
+
 ## Unsafe code
 
 gitofish runs as root in the etc module: the crate denies `unsafe` code (`#![ deny( unsafe_code ) ]`

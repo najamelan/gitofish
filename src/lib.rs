@@ -3,9 +3,9 @@
 //! gitolite calls it, as the file owner, from three places (spec §2):
 //!
 //! - the PRE_GIT trigger, before every git operation: SYNC, so the developer never works against a
-//!   stale view of the server ([`sync`]);
+//!   stale view of the server ([`mod@sync`]);
 //! - the `reference-transaction` hook, in the `prepared` state of a push to the deploy branch: DEPLOY,
-//!   before the ref moves, so that a failed deploy fails the push ([`deploy`]);
+//!   before the ref moves, so that a failed deploy fails the push ([`mod@deploy`]);
 //! - the POST_GIT trigger, after every git operation: SYNC again, then release the lock.
 //!
 //! All git work in the tree is done with libgit2. The only way to the bare repos is through gitolite,

@@ -1,66 +1,103 @@
+# The checks that run without the test VM, on every push and pull request. The VM tests (ci/vm.fish)
+# need VirtualBox: run them locally, see CONTRIBUTING.md.
+#
 name: ci
-on  : [push, pull_request]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group             : ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 
 jobs:
 
-  linux-stable:
-
-    name: Linux Rust Stable
+  test:
+    name   : Tests, clippy, docs
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
 
-      - name: Install latest stable Rust
-        uses: actions-rs/toolchain@v1
+      - uses: dtolnay/rust-toolchain@stable
         with:
-            toolchain: stable
-            override: true
-            components: clippy
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run : cargo test --locked
+
+      - name: Clippy
+        run : cargo clippy --locked --all-targets -- --deny warnings
+
+      - name: Docs
+        run : cargo doc --locked --no-deps
+        env :
+          RUSTDOCFLAGS: --deny warnings
 
 
-      - name: Checkout crate
-        uses: actions/checkout@v3
-
-      - name: Run tests
-        run : ci/test.bash
-
-
-  linux-nightly:
-
-    name: Linux Rust Nightly
+  static-binary:
+    name   : The server binary (static, musl)
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
 
-      - name: Install latest nightly Rust
-        uses: actions-rs/toolchain@v1
+      - uses: dtolnay/rust-toolchain@stable
         with:
-            toolchain: nightly
-            override: true
-            components: clippy
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: musl-gcc
+        run : sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build
+        run : cargo build --locked --release --target x86_64-unknown-linux-musl
 
 
-      - name: Checkout crate
-        uses: actions/checkout@v3
+  deny:
+    name   : Advisories, licenses, sources
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
 
 
-      - name: Run clippy
-        run : bash ci/clippy.bash
+  installer-and-book:
+    name   : Installer scripts and the book
+    runs-on: ubuntu-latest
 
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Build documentation
-        run : bash ci/doc.bash
+      - name: fish
+        run : sudo apt-get install --yes --no-install-recommends fish
 
-
-      - name: Run tests
-        run : bash ci/test.bash
-
-
-      - name: Run cargo-tarpaulin
+      - name: The fish scripts parse
+        shell: fish {0}
         run : |
-          cargo tarpaulin --out Xml
+          for file in ( git ls-files '*.fish' )
+            fish --no-execute $file; or exit 1
+          end
 
-      - name: Upload to codecov.io
-        uses: codecov/codecov-action@v1.5.2
+      - name: config.py compiles
+        run : python3 -m py_compile installer/lib/config.py
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook@0.5.4
 
+      - name: The book builds
+        run : mdbook build book

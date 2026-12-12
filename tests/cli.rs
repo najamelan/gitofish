@@ -11,7 +11,8 @@ use
 
 /// The repo arguments of the triggers: `GTF_*` options, some of them unset.
 //
-const REPO: &[&str] = &[
+const REPO: &[&str] =
+&[
 	"--repo",
 	"website",
 	"--tree",

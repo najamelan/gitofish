@@ -41,7 +41,8 @@ pub struct Validator
 
 /// The validators of a root tree.
 //
-pub const ROOT_TREE: &[Validator] = &[
+pub const ROOT_TREE: &[Validator] =
+&[
 	Validator
 	{
 		name    : "sudoers"                                ,
@@ -49,6 +50,7 @@ pub const ROOT_TREE: &[Validator] = &[
 		file    : "sudoers"                                ,
 		args    : &["--check", "--file"]                   ,
 	},
+
 	Validator
 	{
 		name    : "sshd"                               ,

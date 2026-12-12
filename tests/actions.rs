@@ -49,7 +49,8 @@ fn names( entries: &[actions::Entry] ) -> Vec<&str>
 const SH: Option<&[&str]> = Some( &["sh", "-c", "true"] );
 
 
-const TABLE: &[BuiltIn] = &[
+const TABLE: &[BuiltIn] =
+&[
 	BuiltIn
 	{
 		name : "first",
@@ -58,6 +59,7 @@ const TABLE: &[BuiltIn] = &[
 		run  : SH,
 		unit : None,
 	},
+
 	BuiltIn
 	{
 		name : "second"    ,
@@ -66,6 +68,7 @@ const TABLE: &[BuiltIn] = &[
 		run  : SH          ,
 		unit : None        ,
 	},
+
 	BuiltIn
 	{
 		name : "absent"                              ,
@@ -74,6 +77,7 @@ const TABLE: &[BuiltIn] = &[
 		run  : Some( &["no-such-program-gitofish"] ) ,
 		unit : None                                  ,
 	},
+
 	BuiltIn
 	{
 		name : "nounit"                        ,

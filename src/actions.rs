@@ -39,7 +39,8 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Where systemd keeps unit files: a built-in entry for a service is skipped when its unit isn't in one.
 //
-const UNIT_DIRS: &[&str] = &[
+const UNIT_DIRS: &[&str] =
+&[
 	"/etc/systemd/system",
 	"/run/systemd/system",
 	"/usr/lib/systemd/system",
@@ -80,7 +81,8 @@ pub struct BuiltIn
 /// The built-in entries of a root tree, in the order they run. `systemd` first: a changed unit and its
 /// service's configuration in one push need the daemon-reload before the reload.
 //
-pub const BUILT_IN: &[BuiltIn] = &[
+pub const BUILT_IN: &[BuiltIn] =
+&[
 	BuiltIn
 	{
 		name : "systemd",
@@ -89,6 +91,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &["systemctl", "daemon-reload"] ),
 		unit : None,
 	},
+
 	BuiltIn
 	{
 		name : "sysctl",
@@ -97,6 +100,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &["sysctl", "--system"] ),
 		unit : None,
 	},
+
 	BuiltIn
 	{
 		name : "udev",
@@ -105,6 +109,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &["udevadm", "control", "--reload"] ),
 		unit : None,
 	},
+
 	BuiltIn
 	{
 		name : "sshd",
@@ -113,6 +118,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &["systemctl", "try-reload-or-restart", "ssh"] ) ,
 		unit : Some(  "ssh"                                         ) ,
 	},
+
 	BuiltIn
 	{
 		name : "nginx",
@@ -121,6 +127,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &[ "systemctl", "try-reload-or-restart", "nginx" ] ) ,
 		unit : Some(  "nginx"                                           ) ,
 	},
+
 	BuiltIn
 	{
 		name : "apache2",
@@ -129,6 +136,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &[ "systemctl" , "try-reload-or-restart", "apache2" ] ) ,
 		unit : Some(  "apache2"                                            ) ,
 	},
+
 	BuiltIn
 	{
 		name : "php-fpm",
@@ -137,6 +145,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &["systemctl", "try-reload-or-restart", "php*-fpm"] ),
 		unit : None,
 	},
+
 	BuiltIn
 	{
 		name : "postfix",
@@ -145,6 +154,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
 		run  : Some( &[ "systemctl", "try-reload-or-restart", "postfix" ] ) ,
 		unit : Some(  "postfix"                                           ) ,
 	},
+
 	BuiltIn
 	{
 		name : "aliases"               ,
@@ -203,10 +213,13 @@ struct Declared
 {
 	#[ serde( default ) ]
 	when: Option< Vec<String> >,
+
 	#[ serde( default ) ]
 	check: Option<CommandLine>,
+
 	#[ serde( default ) ]
 	run: Option<CommandLine>,
+
 	#[ serde( default ) ]
 	timeout: Option<u64>,
 }

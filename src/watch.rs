@@ -543,10 +543,12 @@ fn send( target: &Target, notify: Option<&Notify>, host: &str, subject: &str, te
 
 	fs::write( &input, text ).with_context( || format!( "writing {}", input.display() ) )?;
 
+
 	let env =
 	[
 		( "GITOFISH_REPO", target.name.clone() ) ,
 		( "GITOFISH_HOST", host.to_string()    ) ,
+
 		(
 			"GITOFISH_COMMITS",
 			commits
@@ -556,6 +558,7 @@ fn send( target: &Target, notify: Option<&Notify>, host: &str, subject: &str, te
 				.join(" "),
 		),
 	];
+
 
 	let result = actions::run_command
 	(

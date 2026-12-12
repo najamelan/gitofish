@@ -1,7 +1,7 @@
 # gitofish
 
 [![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
-[![Build Status](https://github.com/najamelan/gitofish/workflows/ci/badge.svg?branch=release)](https://github.com/najamelan/gitofish/actions)
+[![ci](https://github.com/najamelan/gitofish/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/najamelan/gitofish/actions/workflows/ci.yml)
 
 
 > Deploy to your server with git push
@@ -30,7 +30,8 @@ The main advantages of this system are:
   fetch or you will be forced to deal with it on a push.
 - a failed deploy rejects your push, and the server stays exactly as it was.
 
-Managing `/etc` (with etckeeper) and home directories the same way is planned, not there yet.
+`/etc` can be managed the same way, as a separate module: clone it, change a file, push, and it is live with its owner
+and mode; changes on the server and package installs come back to you as commits. Home directories are planned.
 
 How does it compare to [git-deploy](https://github.com/git-deploy/git-deploy)? Well, the docs there say:
 
@@ -52,8 +53,9 @@ I usually manage my servers alone, so I haven't played around with `git-deploy`.
 
 ## Documentation
 
-The user guide is an [mdbook](https://rust-lang.github.io/mdBook/) in [`book/`](book/src/SUMMARY.md). Read it here on
-GitHub, or build it and open `book/html/index.html`:
+The user guide is an [mdbook](https://rust-lang.github.io/mdBook/): **[read it online](https://najamelan.github.io/gitofish/)**,
+published with each release. The source is in [`book/`](book/src/SUMMARY.md): read it here on GitHub for the
+development version, or build it and open `book/html/index.html`:
 
 ```sh
 mdbook build book
@@ -68,7 +70,7 @@ Where to start:
   [permissions](book/src/developers/permissions.md), [error messages](book/src/developers/errors.md).
 - For administrators: [installing](book/src/admins/installing.md),
   [repos and developers](book/src/admins/adding-a-repo.md), [the server](book/src/admins/the-server.md),
-  [troubleshooting](book/src/admins/troubleshooting.md).
+  [/etc in git](book/src/admins/etc.md), [troubleshooting](book/src/admins/troubleshooting.md).
 
 The tutorial and the gitolite-admin examples are run on a test VM, as written (see [Testing](#testing)).
 
@@ -116,6 +118,9 @@ Please check out the [contribution guidelines](CONTRIBUTING.md).
 
 
 ### Testing
+
+GitHub Actions runs `cargo test`, clippy, the docs, the static build, `cargo deny` and the book on every push; the VM
+tests need VirtualBox and run locally:
 
 - `cargo test`: the unit and integration tests, against local repositories.
 - `ci/vm.fish test-push`: the push flow on a test VM (Vagrant), through real ssh and gitolite.

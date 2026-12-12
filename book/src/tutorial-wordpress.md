@@ -51,6 +51,8 @@ content:
 
 The private key must be next to the public one: `~/.ssh/id_ed25519`.
 
+HTTPS is off: on a VM on your machine, it can't work (see [step 7](#step-7-https)).
+
 ## Step 2: the server
 
 ```sh
@@ -175,8 +177,24 @@ Otherwise it deploys the files, and reloads nginx or PHP-FPM. See [`/etc` in git
 
 ## Step 7: HTTPS
 
-A certificate from Let's Encrypt needs a server the internet reaches, under its name: not a VM on your
-machine. On a server where `blog.example.org` points to it, as root:
+A certificate from Let's Encrypt needs a server the internet reaches, under its name: Let's Encrypt
+checks that you control `blog.example.org` by fetching a file from it, on port 80. A VirtualBox VM on
+your machine can't be reached that way, so this step is for when the example runs on a server with a
+public name.
+
+**On a new server:** set your email address at the top of the `Vagrantfile`, before `vagrant up`:
+
+```ruby
+LETSENCRYPT_EMAIL = "you@example.org"
+```
+
+`provision.fish` then gets the certificate with certbot, and writes the HTTPS version of the nginx site
+(`etc/nginx/sites-available/blog-https` in the example) in place of the HTTP one. If certbot fails, the
+provisioning stops with its message, before gitofish is installed: fix the cause (the name doesn't
+point at the server yet, port 80 is closed), and run `vagrant provision`.
+
+**On a server already set up:** the configuration is the etc repo's now, so `vagrant provision` doesn't
+change it. Get the certificate by hand, as root:
 
 ```sh
 ssh blog-vm sudo certbot certonly --webroot -w /var/www/letsencrypt -d blog.example.org --deploy-hook "systemctl reload nginx" --agree-tos -m you@example.org

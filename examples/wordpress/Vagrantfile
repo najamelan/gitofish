@@ -11,6 +11,12 @@
 #
 require 'yaml'
 
+# HTTPS with a certificate from Let's Encrypt: your email address, for certbot (expiry notices). Let's
+# Encrypt must reach the server under server.yml's host_name, on port 80, so this only works on a server
+# the internet reaches: not on a VirtualBox VM on your machine. nil: the site is served over HTTP.
+#
+LETSENCRYPT_EMAIL = nil
+
 settings  = YAML.load_file( File.join( __dir__, 'server.yml' ), aliases: true )
 host_name = settings.dig( 'server', 'host_name' ) or abort( 'server.yml: set server.host_name' )
 
@@ -45,7 +51,7 @@ Vagrant.configure( '2' ) do |config|
 	config.vm.provision 'clean', type: 'shell', inline: 'rm -rf /tmp/gitofish-example-etc'
 	config.vm.provision 'files', type: 'file' , source: 'etc', destination: '/tmp/gitofish-example-etc'
 
-	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name ]
+	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name, LETSENCRYPT_EMAIL.to_s ]
 
 
 	# gitofish's installer runs on your machine, after the VM is provisioned.

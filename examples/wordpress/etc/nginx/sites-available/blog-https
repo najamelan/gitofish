@@ -1,0 +1,41 @@
+# The blog, over HTTPS. Written by the gitofish WordPress example when it set the server up, as
+# /etc/nginx/sites-available/blog: from then on, change it in the etc repo. A push checks it with
+# `nginx -t` before it goes live, then reloads nginx.
+#
+server {
+    listen      80;
+    listen      [::]:80;
+    server_name @HOST_NAME@;
+
+    # Let's Encrypt's challenges (certbot renew), the rest to HTTPS.
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen      443 ssl;
+    listen      [::]:443 ssl;
+    http2       on;
+    server_name @HOST_NAME@;
+
+    ssl_certificate     /etc/letsencrypt/live/@HOST_NAME@/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/@HOST_NAME@/privkey.pem;
+
+    root  /srv/gitofish/blog;
+    index index.php index.html;
+
+    client_max_body_size 64m;
+
+    # The tree holds a .git file: it only names the git dir, which nginx can't read anyway.
+    location ~ /\.git { deny all; }
+
+    # Uploads are data, never code.
+    location ~* ^/wp-content/uploads/.*\.php$ { deny all; }
+
+    location ~ \.php$ {
+        include      snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/blog.sock;
+    }
+
+    location / { try_files $uri $uri/ /index.php?$args; }
+}

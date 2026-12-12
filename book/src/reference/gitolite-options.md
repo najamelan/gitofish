@@ -1,7 +1,8 @@
 # gitolite options
 
 gitofish reads its settings per repo from gitolite's configuration, as `option ENV.<name>` lines
-in `gitolite.conf`. A repo is managed by gitofish when it has `GTF_TREE`.
+in `gitolite.conf`. A repo is managed by gitofish when it has `GTF_TREE`. See gitolite's documentation
+on [options](https://gitolite.com/gitolite/options.html) for how `option` lines work.
 
 | Option | Required | Meaning |
 |---|---|---|

@@ -4,6 +4,17 @@ After installation, repos, developers and access rights live in gitolite's own a
 `gitolite-admin`, as on any gitolite server: clone it, change it, push. gitolite applies the change
 when you push.
 
+This chapter covers what gitofish needs. For everything else, see gitolite's own documentation:
+
+- [basic administration](https://gitolite.com/gitolite/basic-admin.html): the admin repo, adding and
+  removing users and repos;
+- [the conf file](https://gitolite.com/gitolite/conf.html): groups, repos, access rules;
+- [access rule matching](https://gitolite.com/gitolite/conf-2.html#access-control-rule-matching) and
+  [the types of write](https://gitolite.com/gitolite/conf-2.html#appendix-1-different-types-of-write-operations)
+  (`RW+CDM`): how the rules below work, deny rules included;
+- [options](https://gitolite.com/gitolite/options.html): `option` lines, as gitofish's
+  [`option ENV.GTF_*`](../reference/gitolite-options.md).
+
 ```sh
 git clone gitcontent@server.example.org:gitolite-admin
 cd gitolite-admin

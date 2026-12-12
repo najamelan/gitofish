@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -35,7 +35,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Tests
-        run : cargo test --locked
+        run : |
+          set -o pipefail
+          cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # The job log needs a login; annotations are shown to everyone, on the run's page and in the API.
+      #
+      - name: Annotate the failed tests
+        if  : failure()
+        run : |
+          sudo apt-get install --yes --no-install-recommends fish
+          fish ci/annotate-tests.fish "$RUNNER_TEMP/tests.log"
 
       - name: Clippy
         run : cargo clippy --locked --all-targets -- --deny warnings
@@ -51,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -71,7 +81,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
 
 
@@ -80,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: fish
         run : sudo apt-get install --yes --no-install-recommends fish

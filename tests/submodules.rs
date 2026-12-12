@@ -4,11 +4,10 @@ mod common;
 
 use
 {
-	common            :: { gitmodules, identity, Fixture, Served } ,
-	git2              :: { Oid, Repository                       } ,
-	libgitofish       :: { deploy, sync, Relation                } ,
-	pretty_assertions :: assert_eq                                 ,
-	std               :: { fs, os::unix::fs::PermissionsExt      } ,
+	common            :: { gitmodules, identity, locked_dir, unlock, Fixture, Served } ,
+	git2              :: { Oid, Repository                                           } ,
+	libgitofish       :: { deploy, sync, Relation                                    } ,
+	pretty_assertions :: assert_eq                                                     ,
 };
 
 
@@ -224,23 +223,21 @@ fn failed_deploy_in_submodule_restores_both()
 {
 	let f       = Fixture::new();
 	let css     = f.add_repo( "css" );
-	let c1      = css.commit( &[], &[("a.css", "1"), ("locked/keep", "k")], &[] );
+	let c1      = css.commit( &[], &[("a.css", "1")], &[] );
 	let modules = gitmodules( &[("css", &css.name)] );
 	let w1      = f.dev_commit_with( &[], &[(".gitmodules", &modules), ("index.html", "v1")], &[("css", c1)] );
 
 	deploy( &f.target, &identity(), Oid::ZERO_SHA1, w1 ).expect( "first deploy" );
 	f.move_bare(w1);
 
-	let c2 = css.commit( &[c1], &[("a.css", "2"), ("locked/keep", "k"), ("locked/new", "n")], &[] );
+	let c2 = css.commit( &[c1], &[("a.css", "2"), ("locked/new", "n")], &[] );
 	let w2 = f.dev_commit_with( &[w1], &[(".gitmodules", &modules), ("index.html", "v2")], &[("css", c2)] );
 
-	let locked = f.path( "css/locked" );
-
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o550) ).expect( "chmod" );
+	let locked = locked_dir( &f, "css/locked" );
 
 	let result = deploy( &f.target, &identity(), w1, w2 );
 
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o750) ).expect( "chmod back" );
+	unlock( &locked );
 
 	let e = result.expect_err( "the deploy must fail" );
 

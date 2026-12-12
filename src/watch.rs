@@ -10,8 +10,8 @@
 //
 use
 {
-	crate :: { import::*, actions, config::Notify, failure, ignored   } ,
-	crate :: { lock::{ self, Holder }, record, sync, Identity, Target } ,
+	crate :: { import::*, actions, config::Notify, failure, lock::{ self, Holder }, record } ,
+	crate :: { reported::{ self, Report, IGNORED, OWNERS }, sync, Identity, Target         } ,
 };
 
 
@@ -70,7 +70,7 @@ pub fn watch( target: &Target, identity: &Identity, notify: Option<&Notify>, hos
 	if let Err(e) = &told { tracing::error!( "{}: watch: notifying: {e:#}", target.name ); }
 
 	let new     = notify_new( target, notify, host );
-	let ignored = notify_ignored( target, notify, host );
+	let ignored = notify_list( IGNORED, target, notify, host ).and( notify_list(OWNERS, target, notify, host) );
 
 	checked.map( |_| () ).and(new).and( ignored ).and( told )
 }
@@ -116,7 +116,8 @@ fn check( target: &Target, identity: &Identity, notify: Option<&Notify>, host: &
 	let synced = record::recover( target )
 
 		.and_then( |()| start_notified( target ) )
-		.and_then( |()| start_ignored_notified( target ) )
+		.and_then( |()| IGNORED.start_notified( target ) )
+		.and_then( |()| OWNERS.start_notified( target ) )
 		.and_then( |()| sync( target, identity ).map( |_| () ) );
 
 
@@ -306,33 +307,12 @@ pub fn notify_new( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 
 
 
-/// Without an `.ignored-notified` file, start from what the last SYNC found, before this run's SYNC (spec
-/// §9.3): what this run finds is news. Without any list, from none.
+/// Notify what is new in one of SYNC's lists since the last notification, whatever SYNC found it (spec
+/// §9.3): ignored files, tracked files the file owner doesn't own.
 //
-fn start_ignored_notified( target: &Target ) -> Result<()>
+fn notify_list( report: Report, target: &Target, notify: Option<&Notify>, host: &str ) -> Result<()>
 {
-	let file = ignored::notified_file( target );
-
-
-	if ignored::read_list( &file )?.is_some()
-	{
-		return Ok(());
-	}
-
-
-	let seen = ignored::read_list( &ignored::seen_file(target) )?.unwrap_or_default();
-
-	ignored::write_list( &file, &seen )
-}
-
-
-
-/// Notify the ignored files that appeared since the last notification, whatever SYNC found them (spec
-/// §9.3). A run that never got to [`start_ignored_notified`] starts from the list as it is.
-//
-fn notify_ignored( target: &Target, notify: Option<&Notify>, host: &str ) -> Result<()>
-{
-	let Some(now) = ignored::read_list( &ignored::seen_file(target) )?
+	let Some( (now, new) ) = report.unnotified( target )?
 
 	else
 	{
@@ -340,31 +320,23 @@ fn notify_ignored( target: &Target, notify: Option<&Notify>, host: &str ) -> Res
 	};
 
 
-	let file = ignored::notified_file( target );
-
-
-	if let Some( before ) = ignored::read_list( &file )?
+	// Without a command, SYNC's warning in the journal is all there is.
+	//
+	if !new.is_empty() && notify.is_some()
 	{
-		let new: Vec<String> = now.iter().filter( |p| !before.contains(p) ).cloned().collect();
-
-		// Without a command, SYNC's warning in the journal is all there is.
-		//
-		if !new.is_empty() && notify.is_some()
-		{
-			send
-			(
-				target ,
-				notify ,
-				host   ,
-				&format!("gitofish: ignored files appeared in {} on {host}", target.name),
-				&ignored::listing(&new) ,
-				&[]                     ,
-			)?;
-		}
+		send
+		(
+			target                                                             ,
+			notify                                                             ,
+			host                                                               ,
+			&format!("gitofish: {} {} on {host}", report.noticed, target.name) ,
+			&reported::listing(&new)                                           ,
+			&[]                                                                ,
+		)?;
 	}
 
 
-	ignored::write_list( &file, &now )
+	report.notified( target, &now )
 }
 
 

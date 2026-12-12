@@ -10,7 +10,8 @@ the server, gitofish gives every file and folder of the tree a mode, after every
 | executable files | `0750` | as committed with the executable bit |
 
 Everything belongs to the server's file owner, with the site's **runtime group**: the group of
-the web server or PHP pool that runs the site. Others get nothing.
+the web server or PHP pool that runs the site. Others get nothing. Every deploy sets the group again,
+on every file the file owner owns.
 
 ## Changing the defaults
 
@@ -62,7 +63,8 @@ uploads/*
 !uploads/.keep
 ```
 
-Files the web server creates belong to the web server's user. gitofish leaves them alone.
+Files the web server creates belong to the web server's user. gitofish leaves them alone: it doesn't
+set their modes, and since `.gitignore` excludes them, it doesn't report their owner either.
 
 ## Ignored files
 
@@ -86,6 +88,53 @@ ignored_quiet: [ "uploads/**", "wp-content/cache/**" ]
 ```
 
 The entries are paths or patterns, as for permissions.
+
+## Modes changed on the server
+
+Before every git operation, gitofish compares the mode of each file and folder your repo tracks with
+what `.gitofish.yml` gives it. If someone ran `chmod 0644 wp-config.php` on the server, the next
+[`SECURITY` commit](server-changes.md) appends an exact rule, so that the file again says what is on
+disk:
+
+```yaml
+  # Recorded by gitofish: changed on the server.
+  "wp-config.php": 0644
+```
+
+Look at it in `git show origin/deploy`. Then:
+
+- **to undo the change on the server:** merge, delete the recorded line, commit, push. The deploy puts
+  the mode from your rules back;
+- **to keep it:** merge, and move the line where you want it, or leave it.
+
+A file created on the server gets its rule in the same commit, unless its mode is the default or what
+your rules give it. A file deleted on the server takes its rule with it.
+
+A mode no rule can express (setuid, write for others, setgid on a file, a folder its owner can't
+enter) fails every git operation until someone has looked at it:
+
+```text
+/srv/gitofish/website/foo.php: mode 0666 was set on the server, and .gitofish.yml can't express it …
+```
+
+## Groups and owners changed on the server
+
+**A changed group fails every git operation,** naming the paths. The group decides which site may read
+a file: one site's file given to another site's group would be readable by that other site. Only an
+admin can set it back (`chgrp`); your fetch or push works again once that is done:
+
+```text
+the group of 1 path(s) was changed on the server, it must be the runtime group 'www-data':
+/srv/gitofish/website/lib/a.php (content). … set the group back (chgrp)
+```
+
+**A tracked file someone else owns** (`root`, after an admin edited it) is reported, the first time it
+shows up, like an ignored file. gitofish can't change it, and won't record its mode:
+
+```text
+gitofish: website: tracked files the file owner doesn't own:
+  lib/a.php (root)
+```
 
 ## The executable bit
 
@@ -128,6 +177,7 @@ What is different from a website's repo:
 |---|---|---|
 | a path no rule matches | files `0640`, executables `0750`, folders `2750`, owned by the site's user and group | files `0600`, executables `0700`, folders `0700`, `root:root` |
 | which paths | every file the site's user owns, tracked or not | **tracked files** and their folders only: ignored files like `mtab` or `ld.so.cache` keep their modes |
+| changed on the server | modes recorded, a changed group fails, another owner is reported | modes and owners recorded |
 | folders | setgid always set | setgid only when a rule says so (`2755`) |
 | a literal path | must exist | must be **tracked** |
 

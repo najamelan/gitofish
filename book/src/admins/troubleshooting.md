@@ -107,6 +107,24 @@ gitofish only changes files that `content` owns. A file the runtime user created
 place where the new commit puts a file of its own can't be replaced. Move or delete the server's
 file, then push again.
 
+## "the group of … path(s) was changed on the server"
+
+Someone changed the group of files in the tree. A file with another site's group can be read by that
+site, so gitofish refuses every git operation until you have looked at it. Find out who did it and
+why, then give the files back the runtime group the message names:
+
+```text
+chgrp www-data /srv/gitofish/website/lib/a.php
+```
+
+The next deploy also sets it, but a deploy needs a push, and the push fails first.
+
+## "tracked files the file owner doesn't own"
+
+A file of the repo belongs to someone other than `content`, often `root` after an edit as root.
+gitofish can't change it at deploys, or record its mode. Give it back (`chown content`), or leave it,
+if that is what you want: gitofish reports each file once.
+
 ## A new repo's first push fails: the runtime group
 
 The file owner isn't in the repo's runtime group. Check the output of your last `gitolite-admin`

@@ -384,6 +384,8 @@ eq    "etc: a SECURITY commit"              ( root git --git-dir=/home/gitetc/re
 set --local sent ( root cat /tmp/gitofish-notify-website.txt | string collect )
 has   "website: notified"                   "$sent" "subject: gitofish: server changes in website on "
 has   "with the file"                       "$sent" "  A dropped.php"
+has   "root owns it: notified"              "$sent" "subject: gitofish: files not owned by the file owner in website on "
+has   "with its owner"                      "$sent" "  dropped.php (root)"
 
 set sent ( root cat /tmp/gitofish-notify-etc.txt | string collect )
 has   "etc: notified"                       "$sent" "subject: gitofish: server changes in etc on "

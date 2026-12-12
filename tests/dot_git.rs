@@ -5,11 +5,10 @@ mod common;
 
 use
 {
-	common            :: { gitmodules, identity, Fixture, Served } ,
-	git2              :: { ObjectType, Oid                       } ,
-	libgitofish       :: { deploy, sync, Relation                } ,
-	pretty_assertions :: assert_eq                                 ,
-	std               :: { fs, os::unix::fs::PermissionsExt      } ,
+	common            :: { gitmodules, identity, locked_dir, unlock, Fixture, Served } ,
+	git2              :: { ObjectType, Oid                                           } ,
+	libgitofish       :: { deploy, sync, Relation                                    } ,
+	pretty_assertions :: assert_eq                                                     ,
 };
 
 
@@ -145,7 +144,7 @@ fn failed_deploy_restores_without_gitfiles()
 	let modules          = gitmodules( &[("css", &css.name)] );
 	let c2               = css.commit( &[c1], &[("style.css", "2"), ("locked/new", "n")], &[] );
 
-	f.write( "css/locked/keep", "k" );
+	f.write( "css/keep", "k" );
 
 	// Commit the server file first, so the deploy starts from a clean tree.
 	//
@@ -153,14 +152,12 @@ fn failed_deploy_restores_without_gitfiles()
 
 	f.move_bare( synced );
 
-	let locked = f.path( "css/locked" );
-
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o550) ).expect( "chmod" );
+	let locked = locked_dir( &f, "css/locked" );
 
 	let w2     = f.dev_commit_with( &[synced, w1], &[(".gitmodules", &modules), ("index.html", "v2")], &[("css", c2)] );
 	let result = deploy( &f.target, &identity(), synced, w2 );
 
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o750) ).expect( "chmod back" );
+	unlock( &locked );
 
 	let e = result.expect_err( "must fail" );
 

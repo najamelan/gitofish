@@ -391,15 +391,42 @@ impl Fixture
 	}
 
 
+
 	/// Write a file in the tree, as the runtime user (or an attacker) would.
+	/// In a content tree, what the file owner would create with gitofish's umask (`0027`, set in
+	/// `main`): new files `0640`, new directories `2750`, the defaults of FIX-PERMISSIONS. Otherwise a
+	/// SYNC would record the test process's own umask as modes changed on the server.
 	//
 	pub fn write( &self, file: &str, contents: &str )
 	{
-		let path = self.path( file );
+		let path    = self.path( file );
+		let content = matches!( self.target.owner, libgitofish::permissions::TreeOwner::Content );
+		let new     = !path.exists();
+
+
+		let missing: Vec<PathBuf> =
+
+			path.ancestors().skip(1).take_while( |d| !d.exists() ).map( Path::to_path_buf ).collect();
+
 
 		fs::create_dir_all( path.parent().expect("parent") ).expect( "mkdir" );
-		fs::write( path, contents ).expect( "write" );
+		fs::write( &path, contents ).expect( "write" );
+
+		if content
+		{
+			for dir in missing
+			{
+				fs::set_permissions( dir, fs::Permissions::from_mode(0o2750) ).expect( "chmod dir" );
+			}
+
+
+			if new
+			{
+				fs::set_permissions( &path, fs::Permissions::from_mode(0o640) ).expect( "chmod file" );
+			}
+		}
 	}
+
 
 
 	/// Mode of a file or directory, permission bits and setgid.
@@ -443,7 +470,28 @@ impl Fixture
 
 
 /// The primary group of the user running the tests: a runtime group the tests may give the tree to.
+/// An empty folder the file owner can't write to, made on the server: git doesn't see it, and a checkout
+/// that writes into it fails. The restore may remove it again.
 //
+pub fn locked_dir( f: &Fixture, path: &str ) -> PathBuf
+{
+	let dir = f.path( path );
+
+	fs::create_dir( &dir ).expect( "mkdir" );
+	fs::set_permissions( &dir, fs::Permissions::from_mode(0o550) ).expect( "chmod" );
+
+	dir
+}
+
+
+/// Make a [`locked_dir`] writable again, if the restore left it.
+//
+pub fn unlock( dir: &Path )
+{
+	let _ = fs::set_permissions( dir, fs::Permissions::from_mode(0o750) );
+}
+
+
 pub fn own_group() -> String
 {
 	let gid = nix::unistd::getgid();

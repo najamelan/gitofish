@@ -39,6 +39,9 @@ function nok --argument-names what; if not $argv[2..]; echo "PASS  $what"; else;
 function eq  --argument-names what actual expected
 	if test "$actual" = "$expected"; echo "PASS  $what"; else; echo "FAIL  $what: expected '$expected', got '$actual'"; set failures (math $failures + 1); end
 end
+function has --argument-names what text pattern
+	if string match --quiet -- "*$pattern*" "$text"; echo "PASS  $what"; else; echo "FAIL  $what: no '$pattern' in:"; printf '      %s\n' $text; set failures (math $failures + 1); end
+end
 
 mkdir $work/tpl
 set --local T /srv/gitofish/website
@@ -91,13 +94,33 @@ set out ( dev -C $work/web fetch origin 2>&1 | string collect )
 nok "once" string match --quiet -- '*ignored files appeared*' $out
 as_content rm -r $T/cache
 
+echo "== modes, groups and owners changed on the server"
+ok  "up to date" dev -C $work/web pull -q --no-rebase --no-edit origin deploy
+as_content chmod 0644 $T/index.html
+ok  "fetch" dev -C $work/web fetch -q origin
+has "the mode is recorded" ( dev -C $work/web show origin/deploy:.gitofish.yml | string collect ) '"index.html": 0644'
+ok  "merge" dev -C $work/web merge -q --no-edit origin/deploy
+root chgrp content $T/lib/a.php
+set out ( dev -C $work/web fetch origin 2>&1 | string collect )
+has "a changed group fails the fetch" "$out" "it must be the runtime group 'www-data'"
+has "naming the path"                 "$out" "$T/lib/a.php (content)"
+root chgrp www-data $T/lib/a.php
+ok  "fetch after chgrp" dev -C $work/web fetch -q origin
+root chown root $T/lib/a.php
+set out ( dev -C $work/web fetch origin 2>&1 | string collect )
+has "a foreign owner is reported"     "$out" "tracked files the file owner doesn't own:"
+has "with the owner"                  "$out" "lib/a.php (root)"
+set out ( dev -C $work/web fetch origin 2>&1 | string collect )
+nok "once" string match --quiet -- "*doesn't own*" $out
+root chown content $T/lib/a.php
+ok  "push the recorded mode" dev -C $work/web push -q origin deploy
+eq  "kept by the deploy" ( root stat -c %a $T/index.html ) 644
+
 echo "== failing deploy is rejected and the tree restored"
-as_content mkdir $T/locked
-as_content "sh -c 'echo k > $T/locked/keep'"
-ok  "fetch (commits locked/keep)" dev -C $work/web pull -q --no-rebase --no-edit origin deploy
-as_content chmod 0550 $T/locked
+# An empty folder the file owner can't write to: git doesn't see it, the checkout fails in it.
+as_content mkdir -m 0550 $T/locked
 set --local before ( dev -C $work/web rev-parse deploy )
-echo v4 > $work/web/index.html; echo n > $work/web/locked/new
+mkdir $work/web/locked; echo v4 > $work/web/index.html; echo n > $work/web/locked/new
 dev -C $work/web add . ; dev -C $work/web commit -qm web4
 nok "push rejected" dev -C $work/web push origin deploy
 as_content chmod 0750 $T/locked

@@ -176,7 +176,7 @@ fn generated_rules_reproduce_the_tree()
 	Rules::of_commit( &repo, commit )
 
 		.expect( "rules" )
-		.apply( &f.target.tree, f.target.owner, &tracked )
+		.apply( &f.target.tree, f.target.owner, &tracked, None )
 		.expect( "apply" );
 
 

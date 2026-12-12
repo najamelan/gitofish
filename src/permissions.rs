@@ -331,9 +331,9 @@ impl Rules
 	/// - [`TreeOwner::Root`]: owner, group and mode of every path in `tracked` (the tracked files and the
 	///   directories that hold them, `/` between components, see [`tracked`]).
 	//
-	pub fn apply( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
+	pub fn apply( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String>, group: Option<u32> ) -> Result<()>
 	{
-		self.apply_with( tree, owner, tracked, Names::Strict )
+		self.apply_with( tree, owner, tracked, group, Names::Strict )
 	}
 
 
@@ -341,9 +341,11 @@ impl Rules
 	/// of its paths as it is, with a warning (spec §6.7 E45). A restore must not fail on what was so before
 	/// the push.
 	//
-	pub fn apply_restoring( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String> ) -> Result<()>
+	pub fn apply_restoring( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String>, group: Option<u32> )
+
+		-> Result<()>
 	{
-		self.apply_with( tree, owner, tracked, Names::Lenient )
+		self.apply_with( tree, owner, tracked, group, Names::Lenient )
 	}
 
 
@@ -387,7 +389,9 @@ impl Rules
 
 
 
-	fn apply_with( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String>, names: Names ) -> Result<()>
+	fn apply_with( &self, tree: &Path, owner: TreeOwner, tracked: &HashSet<String>, group: Option<u32>, names: Names )
+
+		-> Result<()>
 	{
 		let root = fs::File::open( tree ).with_context( || format!( "opening {}", tree.display() ) )?;
 
@@ -411,11 +415,12 @@ impl Rules
 
 		let mut walk = Walk
 		{
-			rules  : self                          ,
-			uid    : geteuid().as_raw()            ,
-			found  : vec![false; self.rules.len()] ,
-			ids                                    ,
-			tracked                                ,
+			rules  : self                                                      ,
+			uid    : geteuid().as_raw()                                        ,
+			found  : vec![false; self.rules.len()]                             ,
+			ids                                                                ,
+			tracked                                                            ,
+			group  : group.filter( |_| matches!( owner, TreeOwner::Content ) ) ,
 		};
 
 		walk.dir( &OwnedFd::from(root), &mut Vec::new() )?;
@@ -578,7 +583,140 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 
 	let (changes, inexpressible) = differences( tree, &rules, &ids, paths )?;
 
+	refuse_inexpressible( tree, &inexpressible )?;
 
+	write_recorded( tree, text, &rules, changes, &removed )
+}
+
+
+
+/// In a content tree, the same as [`record_changes`] for modes (spec §2.2 SYNC step 1), on `paths`: those
+/// the next commit tracks in every repo of the tree. Fails on a path the file owner owns with a group other
+/// than `group`, the runtime group. Returns the paths the file owner doesn't own, with their owner.
+//
+pub fn record_content_changes( repo: &Repository, tree: &Path, paths: Vec<String>, uid: u32, group: Option<u32> )
+
+	-> Result< Vec<(String, u32)> >
+{
+	let mut foreign     = Vec::new();
+	let mut wrong_group = Vec::new();
+	let mut owned       = Vec::new();
+
+
+	for path in paths.iter().cloned()
+	{
+		let Ok( meta ) = fs::symlink_metadata( tree.join(&path) )
+
+		else
+		{
+			continue;
+		};
+
+
+		if !meta.file_type().is_file() && !meta.file_type().is_dir()
+		{
+			continue;
+		}
+
+
+		if meta.uid() != uid
+		{
+			foreign.push( ( path, meta.uid() ) );
+		}
+
+		else if group.is_some_and( |g| meta.gid() != g )
+		{
+			wrong_group.push( ( path, meta.gid() ) );
+		}
+
+		else { owned.push( path ); }
+	}
+
+
+	if !wrong_group.is_empty()
+	{
+		let name = |gid: u32| Group::from_gid( Gid::from_raw(gid) ).ok().flatten().map_or( gid.to_string(), |g| g.name );
+
+
+		let list: Vec<String> =
+
+			wrong_group.iter().take(20).map( |(p, g)| format!( "{} ({})", tree.join(p).display(), name(*g) ) ).collect();
+
+
+		bail!
+		(
+			"the group of {} path(s) was changed on the server, it must be the runtime group '{}': {}{}. A \
+			 group can give one site's files to another site's runtime user. Look at them, and set the group back \
+			 (chgrp)",
+			wrong_group.len(),
+			name(group.unwrap_or_default()),
+			list.join(", "),
+			if wrong_group.len() > 20 { ", …" } else { "" },
+		);
+	}
+
+
+	let file = tree.join( FILE );
+
+	let mut text = match fs::read_to_string( &file )
+	{
+		Ok( text ) => text                                                       ,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => String::new()           ,
+		Err(e) => return Err(e).context( format!("reading {}", file.display()) ) ,
+	};
+
+	let removed = match Rules::parse( &text )
+	{
+		Ok ( rules ) => deleted_rules( repo, &rules, &paths )? ,
+		Err( _     ) => Vec::new()                             ,
+	};
+
+
+	if !removed.is_empty()
+	{
+		text = remove_rules( &text, &removed );
+	}
+
+
+	let rules = match Rules::parse( &text )
+	{
+		Ok( rules ) => rules,
+
+		Err(e) =>
+		{
+			warn!( "{}: {e:#}: modes changed on the server are not recorded until it is fixed", file.display() );
+
+			return Ok( foreign );
+		}
+	};
+
+
+	let (changes, inexpressible) = content_differences( tree, &rules, owned )?;
+
+	refuse_inexpressible( tree, &inexpressible )?;
+
+	let new = !file.exists();
+
+	write_recorded( tree, text, &rules, changes, &removed )?;
+
+
+	// A new one gets its default mode whatever the umask, or the next SYNC would record that.
+	//
+	if new && file.exists()
+	{
+		fs::set_permissions( &file, fs::Permissions::from_mode(DEFAULT_FILE) )?;
+	}
+
+
+	Ok( foreign )
+}
+
+
+
+/// A mode no rule can express fails: such a file appearing on the server must not pass quietly.
+//
+fn refuse_inexpressible( tree: &Path, inexpressible: &[(String, u32)] ) -> Result<()>
+{
 	if let Some( (path, mode) ) = inexpressible.first()
 	{
 		bail!
@@ -589,6 +727,21 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 			tree.join(path).display(),
 		);
 	}
+
+
+	Ok(())
+}
+
+
+
+/// Append the recorded rules to the text of `.gitofish.yml` and write it, with the rules `removed`
+/// gone. Returns the paths recorded.
+//
+fn write_recorded( tree: &Path, text: String, rules: &Rules, changes: Vec<(String, String)>, removed: &[String] )
+
+	-> Result< Vec<String> >
+{
+	let file = tree.join( FILE );
 
 
 	if changes.is_empty() && removed.is_empty()
@@ -633,7 +786,7 @@ pub fn record_changes( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> R
 	}
 
 
-	for path in &removed
+	for path in removed
 	{
 		warn!( "{}: deleted on the server, its rule removed from {FILE}", tree.join(path).display() );
 	}
@@ -751,6 +904,107 @@ pub fn adopt_rules( repo: &Repository, tree: &Path, uid: u32, gid: u32 ) -> Resu
 
 
 	Ok(())
+}
+
+
+
+/// In a content tree, each of `paths` (files and directories the file owner owns, with the runtime
+/// group) whose mode differs from what `rules` give it (spec §2.2 FIX-PERMISSIONS): the exact rule, a
+/// mode only. Like [`differences`], without owners.
+//
+fn content_differences( tree: &Path, rules: &Rules, paths: Vec<String> ) -> Result<Differences>
+{
+	let mut found         = vec![false; rules.rules.len()];
+	let mut changes       = Vec::new();
+	let mut inexpressible = Vec::new();
+
+
+	for path in paths
+	{
+		let Ok( meta ) = fs::symlink_metadata( tree.join(&path) )
+
+		else
+		{
+			continue;
+		};
+
+
+		let dir      = meta.file_type().is_dir();
+		let segments = path.split('/').map( String::from ).collect::<Vec<String>>();
+		let mode     = rules.mode_of( &segments, &mut found ).map( |(_, m)| m );
+		let actual   = meta.mode() & 0o7777;
+		let exec     = actual & 0o100 != 0;
+
+		let declared = match (dir, mode)
+		{
+			( true , m       ) => m.map_or( DEFAULT_DIR, dir_mode )           ,
+			( false, Some(m) ) => m & 0o775                                   ,
+			( false, None    ) => DEFAULT_FILE | if exec { 0o110 } else { 0 } ,
+		};
+
+		if declared == actual { continue; }
+
+		let expressible = match dir
+		{
+			true  => actual & !ALLOWED == 0 && dir_mode( actual ) == actual ,
+			false => actual & !0o775 == 0                                   ,
+		};
+
+		match expressible
+		{
+			true  => changes      .push( ( path, format!( "{actual:04o}" ) ) ) ,
+			false => inexpressible.push( ( path, actual                    ) ) ,
+		}
+	}
+
+
+	Ok( (changes, inexpressible) )
+}
+
+
+
+/// The paths the next commit tracks in every repo of the tree, from the root of the tree, and the
+/// directories that hold them, submodules included: those whose modes SYNC compares with the rules.
+//
+pub(crate) fn paths_to_track( nodes: &[crate::submodule::Node] ) -> Result< Vec<String> >
+{
+	let mut paths = Vec::new();
+
+
+	for node in nodes
+	{
+		if node.path.is_empty()
+		{
+			paths.extend( to_track(&node.repo)? );
+			continue;
+		}
+
+
+		// The submodule's directory and those above it: the superproject has only its gitlink.
+		//
+		let mut dir = String::new();
+
+
+		for component in node.path.split('/')
+		{
+			if !dir.is_empty() { dir.push('/') }
+
+			dir.push_str( component );
+			paths.push( dir.clone() );
+		}
+
+
+		paths.extend( to_track(&node.repo)?.into_iter().map(|p| format!( "{}/{p}", node.path )) );
+	}
+
+
+	// A git repo made in the tree is listed as `<dir>/`: SYNC refuses it when it commits (spec §6.1 E6).
+	//
+	paths.retain( |p| !p.ends_with('/') );
+	paths.sort();
+	paths.dedup();
+
+	Ok( paths )
 }
 
 
@@ -1362,6 +1616,10 @@ struct Walk<'a>
 	//
 	ids    :     Option<Ids>     ,
 	tracked: &'a HashSet<String> ,
+
+	/// A content tree: the runtime group, given to every path the file owner owns.
+	//
+	group: Option<u32>,
 }
 
 
@@ -1533,7 +1791,13 @@ impl Walk<'_>
 
 		else
 		{
-			return owned( stat, self.uid );
+			let stat = owned( stat, self.uid )?;
+
+			return match self.group
+			{
+				Some(gid) if stat.st_gid != gid => self.chown( fd, stat, dir, &want, self.uid, gid ),
+				_ => Ok( stat )
+			};
 		};
 
 
@@ -1548,6 +1812,17 @@ impl Walk<'_>
 		}
 
 
+		self.chown( fd, stat, dir, &want, uid, gid )
+	}
+
+
+
+	/// Give the opened path `uid` and `gid`, after removing the bits `want` doesn't give (spec §6.7 E46).
+	//
+	fn chown( &self, fd: &OwnedFd, stat: FileStat, dir: bool, want: &impl Fn(&FileStat) -> u32, uid: u32, gid: u32 )
+
+		-> Result<FileStat>
+	{
 		let now    = stat.st_mode & 0o7777;
 		let narrow = now & want( &stat );
 

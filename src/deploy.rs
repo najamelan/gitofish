@@ -56,9 +56,9 @@ pub fn deploy( target: &Target, identity: &Identity, old: Oid, new: Oid ) -> Res
 		// the server commits, and the developer fetches and merges them. Deploying over them would lose
 		// them.
 		//
-		sync::record_owner_changes( target )?;
-
 		let nodes = submodule::walk( target.open()?, &target.name )?;
+
+		sync::record_owner_changes( target, &nodes, false )?;
 
 		if sync::commit_all( &nodes, &target.branch, identity, sync::MESSAGE )?.iter().any( Option::is_some )
 		{
@@ -307,10 +307,13 @@ fn finish( target: &Target, commit: Oid, restoring: bool ) -> Result< Vec<Node> 
 	}
 
 
+	let group = target.runtime_gid()?;
+
+
 	match restoring
 	{
-		false => rules.apply( &target.tree, target.owner, &tracked )?           ,
-		true  => rules.apply_restoring( &target.tree, target.owner, &tracked )? ,
+		false => rules.apply( &target.tree, target.owner, &tracked, group )?           ,
+		true  => rules.apply_restoring( &target.tree, target.owner, &tracked, group )? ,
 	}
 
 

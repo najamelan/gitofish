@@ -26,6 +26,7 @@ may run as `content`.
 | `/var/lib/gitofish/<repo>.deploy` | `content` | during a push: the deploy record, how far it got |
 | `/var/lib/gitofish/<repo>.failed` | `content` | the last failure that needs you, until an operation succeeds |
 | `/var/lib/gitofish/<repo>.ignored` | `content` | the [ignored files](../developers/permissions.md#ignored-files) the last operation found |
+| `/var/lib/gitofish/<repo>.owners` | `content` | the [tracked files `content` doesn't own](../developers/permissions.md#groups-and-owners-changed-on-the-server), with their owner, as the last operation found them |
 | `/var/lib/gitofish/claims/<repo>` | `content` | where the repo is checked out (a site, or a submodule of one) |
 | `/srv/gitofish/<repo>` | `content`, group = runtime group | the tree |
 
@@ -82,7 +83,8 @@ commits. If something needs you (a disk not mounted, a git dir changed by hand, 
 a deploy that couldn't be undone), you hear about that too, whether the check or someone's push ran
 into it: once, and once more when it works again. Reloads of a deploy that never ran are notified
 as well, and so are files that appear in a site where `.gitignore` hides them from git
-([Ignored files](../developers/permissions.md#ignored-files)).
+([Ignored files](../developers/permissions.md#ignored-files)), and tracked files of a site that
+`content` doesn't own ([Groups and owners](../developers/permissions.md#groups-and-owners-changed-on-the-server)).
 
 `notify` runs a program, with no shell: `{subject}`, `{repo}` and `{host}` in its arguments are
 filled in, and the text comes on its standard input. gitofish doesn't send mail or talk to any service

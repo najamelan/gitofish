@@ -4,7 +4,7 @@ mod common;
 
 use
 {
-	common            :: { identity, Fixture                                                          } ,
+	common            :: { identity, locked_dir, unlock, Fixture                                      } ,
 	git2              :: Oid                                                                            ,
 	libgitofish       :: { deploy, lock::{ self, Holder }, sync, sync::MESSAGE, sync_locked, Relation } ,
 	pretty_assertions :: assert_eq                                                                      ,
@@ -272,18 +272,19 @@ fn deploy_refuses_late_server_changes()
 fn failed_deploy_restores_old()
 {
 	let f  = Fixture::new();
-	let c1 = first_push( &f, &[("a.txt", "1"), ("locked/keep", "k")] );
-	let c2 = f.dev_commit( &[c1], &[("a.txt", "2"), ("locked/keep", "k"), ("locked/new", "n")] );
+	let c1 = first_push( &f, &[("a.txt", "1")] );
+	let c2 = f.dev_commit( &[c1], &[("a.txt", "2"), ("locked/new", "n")] );
 
-	let locked = f.path( "locked" );
-
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o550) ).expect( "chmod" );
+	// An empty folder the file owner can't write to, made on the server: git doesn't see it, the checkout
+	// fails in it. (A tracked path with that mode would fail SYNC: no rule can express it.)
+	//
+	let locked = locked_dir( &f, "locked" );
 
 	sync( &f.target, &identity() ).expect( "pre-git sync" );
 
 	let result = deploy( &f.target, &identity(), c1, c2 );
 
-	fs::set_permissions( &locked, fs::Permissions::from_mode(0o750) ).expect( "chmod back" );
+	unlock( &locked );
 
 	let e = result.expect_err( "the deploy must fail" );
 

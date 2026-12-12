@@ -52,13 +52,19 @@ Do exactly that.
 ## What counts as a change
 
 Everything git would record with `git add --all`: new, changed and deleted files, and a changed
-executable bit. Files matched by `.gitignore` don't count. Neither do other file modes, owners or
-groups: git doesn't track them.
+executable bit. Files matched by `.gitignore` don't count, but gitofish
+[tells you about them](permissions.md#ignored-files).
 
-## Two things gitofish refuses to record
+git doesn't track other modes, owners or groups. gitofish records a changed mode in `.gitofish.yml`, in
+the same commit, refuses a changed group, and reports a file someone else owns: see
+[Modes changed on the server](permissions.md#modes-changed-on-the-server).
+
+## What gitofish refuses to record
 
 - **A git repo inside the tree** (a folder with its own `.git`). git would record only a pointer
   to it, and its files would stay invisible to you. gitofish fails until it is removed.
 - **A tree that is empty or gone,** after it was deployed. That looks exactly like a disk that
   isn't mounted. gitofish fails instead of recording "every file deleted". Your administrator has
   to look at the server.
+- **A changed group, or a mode `.gitofish.yml` can't express,** as described in
+  [Permissions](permissions.md#groups-and-owners-changed-on-the-server).

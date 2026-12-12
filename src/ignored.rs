@@ -2,25 +2,19 @@
 //! gitofish never commits them, but someone may have put a file where git doesn't look: SYNC reports
 //! those that are new, the periodic check notifies them.
 //!
-//! - `<git_dirs>/<repo>.ignored`: the ignored files the last SYNC found, one per line;
-//! - `<git_dirs>/<repo>.ignored-notified`: the list the watch notified last.
+//! The lists are kept by [`crate::reported`]: `<git_dirs>/<repo>.ignored` and `.ignored-notified`.
 //!
 //! Content module only: only root writes to `/etc`, and its `.gitignore` lists files that appear on their
 //! own.
 //
-use crate::{ import::*, permissions::{ self, Segment, TreeOwner }, record, submodule::Node, Target };
-
-
-/// At most this many paths in a report, then a count.
-//
-const SHOWN: usize = 50;
+use crate::{ import::*, permissions::{ self, Segment, TreeOwner }, reported::IGNORED, submodule::Node, Target };
 
 
 /// `<git_dirs>/<repo>.ignored`: the ignored files the last SYNC found.
 //
 pub fn seen_file( target: &Target ) -> PathBuf
 {
-	target.lock.with_extension( "ignored" )
+	IGNORED.seen_file( target )
 }
 
 
@@ -28,9 +22,8 @@ pub fn seen_file( target: &Target ) -> PathBuf
 //
 pub fn notified_file( target: &Target ) -> PathBuf
 {
-	target.lock.with_extension( "ignored-notified" )
+	IGNORED.notified_file( target )
 }
-
 
 
 /// SYNC step 4: tell whoever's operation this is, and the journal, about the ignored files that weren't
@@ -40,28 +33,13 @@ pub(crate) fn report( target: &Target, nodes: &[Node] )
 {
 	if matches!( target.owner, TreeOwner::Root { .. } ) { return; }
 
-	match new_since_last( target, nodes )
-	{
-		Ok(new) if new.is_empty() => {}
-
-		Ok(new) =>
-		{
-			let text = listing( &new );
-
-			say!( "gitofish: {}: ignored files appeared in the tree, not recorded by git:\n{text}", target.name );
-			warn!( "{}: ignored files appeared in the tree, not recorded by git:\n{text}", target.name );
-		}
-
-		Err(e) => warn!( "{}: looking for ignored files: {e:#}", target.name )
-	}
+	IGNORED.tell_new( target, now(target, nodes) );
 }
 
 
-
-/// The ignored files now, without those `ignored_quiet` matches, written down for the next SYNC: those
-/// that weren't there at the last one.
+/// The ignored files now, without those `ignored_quiet` matches.
 //
-fn new_since_last( target: &Target, nodes: &[Node] ) -> Result< Vec<String> >
+fn now( target: &Target, nodes: &[Node] ) -> Result< Vec<String> >
 {
 	let quiet = match nodes.last()
 	{
@@ -69,19 +47,10 @@ fn new_since_last( target: &Target, nodes: &[Node] ) -> Result< Vec<String> >
 		None         => Vec::new()                                 ,
 	};
 
-
-	let now: Vec<String> = scan( nodes )?
-
+	Ok( scan(nodes)?
 		.into_iter()
-		.filter( |path| !quiet.iter().any( |q| permissions::matches( q, &components(path) ) ) )
-		.collect();
-
-
-	let before = read_list( &seen_file(target) )?.unwrap_or_default();
-
-	write_list( &seen_file(target), &now )?;
-
-	Ok( now.into_iter().filter(|path| !before.contains( path )).collect() )
+		.filter(|path| !quiet.iter().any( |q| permissions::matches( q, &components(path) ) ))
+		.collect())
 }
 
 
@@ -158,56 +127,4 @@ fn quiet( repo: &Repository, branch_ref: &str ) -> Result<Vec< Vec<Segment> >>
 fn components( path: &str ) -> Vec<String>
 {
 	path.split('/').map( String::from ).collect()
-}
-
-
-/// The paths for a report: one per line, indented, at most [`SHOWN`], then a count.
-//
-pub(crate) fn listing( paths: &[String] ) -> String
-{
-	let mut text: String = paths.iter().take( SHOWN ).map( |p| format!( "  {p}\n" ) ).collect();
-
-
-	if paths.len() > SHOWN
-	{
-		text.push_str( &format!("  … and {} more\n", paths.len() - SHOWN) );
-	}
-
-
-	text
-}
-
-
-
-/// A list file, `None` when there is none.
-//
-pub(crate) fn read_list( file: &Path ) -> Result<Option< Vec<String> >>
-{
-	match fs::read_to_string( file )
-	{
-		Ok( text ) =>
-		{
-			Ok(Some
-			(
-				text
-					.lines()
-					.filter(|l| !l.is_empty())
-					.map(String::from)
-					.collect()
-			))
-		}
-
-		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok( None ),
-
-		Err(e) => Err(e).with_context( || format!( "reading {}", file.display() ) )
-	}
-}
-
-
-
-pub(crate) fn write_list( file: &Path, paths: &[String] ) -> Result<()>
-{
-	let text: String = paths.iter().map( |p| format!( "{p}\n" ) ).collect();
-
-	record::write_atomic( file, &text ).with_context( || format!( "writing {}", file.display() ) )
 }

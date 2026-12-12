@@ -60,6 +60,7 @@ pub mod ignored     ;
 pub mod lock        ;
 pub mod permissions ;
 pub mod record      ;
+pub mod reported    ;
 pub mod run         ;
 pub mod submodule   ;
 pub mod sync        ;

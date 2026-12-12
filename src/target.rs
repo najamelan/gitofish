@@ -128,6 +128,28 @@ impl Target
 
 
 
+	/// The id of the runtime group, `None` without one (a tree owned by root).
+	//
+	pub fn runtime_gid( &self ) -> Result< Option<u32> >
+	{
+		let Some( name ) = self.runtime_group.as_deref()
+
+		else
+		{
+			return Ok( None );
+		};
+
+
+		let group = nix::unistd::Group::from_name( name )?
+
+			.ok_or_else( || anyhow!( "the runtime group '{name}' of '{}' does not exist", self.name ) )?;
+
+
+		Ok(Some( group.gid.as_raw() ))
+	}
+
+
+
 	/// The full name of the deploy branch: `refs/heads/<branch>`.
 	//
 	pub fn branch_ref( &self ) -> String

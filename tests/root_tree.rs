@@ -246,11 +246,11 @@ fn restore_keeps_the_owner_of_a_deleted_user()
 
 	let tracked = ["a", "b"].into_iter().map( String::from ).collect();
 
-	let e = format!( "{:#}", rules.apply(&f.target.tree, f.target.owner, &tracked).expect_err("a deploy fails") );
+	let e = format!( "{:#}", rules.apply(&f.target.tree, f.target.owner, &tracked, None).expect_err("a deploy fails") );
 
 	assert!( e.contains("no user 'nosuchuser-gitofish'"), "{e}" );
 
-	rules.apply_restoring( &f.target.tree, f.target.owner, &tracked ).expect( "a restore doesn't" );
+	rules.apply_restoring( &f.target.tree, f.target.owner, &tracked, None ).expect( "a restore doesn't" );
 
 	assert_eq!( f.mode("a"), 0o640 );
 	assert_eq!( f.mode("b"), 0o604 );

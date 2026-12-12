@@ -9,7 +9,7 @@
 use
 {
 	crate :: { import::*, hardening, ignored, lock::{ self, Holder }, permissions::{ self, TreeOwner } } ,
-	crate :: { record, submodule::{ self, Node }, Identity, Target, REMOTE                             } ,
+	crate :: { record, reported::OWNERS, submodule::{ self, Node }, Identity, Target, REMOTE           } ,
 };
 
 
@@ -183,9 +183,11 @@ fn sync_inner( target: &Target, identity: &Identity, message: &str, first: bool 
 
 
 	hardening::remove_stale_git_locks( &target.git_dir )?;
-	record_owner_changes( target )?;
 
-	let nodes     = submodule::walk( root, &target.name )?;
+	let nodes = submodule::walk( root, &target.name )?;
+
+	record_owner_changes( target, &nodes, true )?;
+
 	let committed = commit_all( &nodes, &target.branch, identity, message )?;
 	let mut repos = Vec::with_capacity( nodes.len() );
 
@@ -227,15 +229,60 @@ pub fn sync_locked( target: &Target, identity: &Identity, message: &str ) -> Res
 }
 
 
-/// SYNC step 2 in each repo, deepest first. Returns the server commit of each repo, in the same order.
-/// In a tree owned by root, record owners and modes changed on the server in `.gitofish.yml` (spec
-/// §7.5), before the commit that will include them.
+
+/// Record what changed on the server in `.gitofish.yml`, before the commit that will include it: in a
+/// tree owned by root owners and modes (spec §7.5), in a content tree modes, with a changed group
+/// refused (§2.2 SYNC step 1). With `report`, the tracked files the file owner doesn't own are reported.
 //
-pub(crate) fn record_owner_changes( target: &Target ) -> Result<()>
+pub(crate) fn record_owner_changes( target: &Target, nodes: &[Node], report: bool ) -> Result<()>
 {
-	if let TreeOwner::Root { uid, gid } = target.owner
+	match target.owner
 	{
-		permissions::record_changes( &target.open()?, &target.tree, uid, gid )?;
+		TreeOwner::Root { uid, gid } =>
+		{
+			permissions::record_changes( &target.open()?, &target.tree, uid, gid )?;
+		}
+
+		TreeOwner::Content =>
+		{
+			let Some( root ) = nodes.last()
+
+			else
+			{
+				return Ok(());
+			};
+
+
+			let paths = permissions::paths_to_track( nodes )?;
+			let uid   = nix::unistd::geteuid().as_raw();
+
+
+			let foreign =
+
+				permissions::record_content_changes( &root.repo, &target.tree, paths, uid, target.runtime_gid()? )?;
+
+
+			if report
+			{
+				let name = |uid: u32|
+				{
+					nix::unistd::User::from_uid( nix::unistd::Uid::from_raw(uid) ).ok().flatten().map_or
+					(
+						uid.to_string() ,
+						|u| u.name      ,
+					)
+				};
+
+				OWNERS.tell_new
+				(
+					target,
+					Ok(foreign
+						.iter()
+						.map(|(p, u)| format!( "{p} ({})", name(*u) ))
+						.collect()),
+				);
+			}
+		}
 	}
 
 
@@ -243,6 +290,9 @@ pub(crate) fn record_owner_changes( target: &Target ) -> Result<()>
 }
 
 
+
+/// SYNC step 2 in each repo, deepest first. Returns the server commit of each repo, in the same order.
+//
 pub(crate) fn commit_all( nodes: &[Node], branch: &str, identity: &Identity, message: &str )
 
 	-> Result<Vec< Option<Oid> >>

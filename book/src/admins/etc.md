@@ -32,8 +32,10 @@ checks that these rules reproduce `/etc` exactly before it commits anything.
 
 What is not committed, in `/etc/.gitignore`:
 
-- the server's **private keys**: `ssh/ssh_host_*_key` and `ssl/private/`. A copy would let anyone
-  impersonate the server. The installer adds these lines to an existing `.gitignore` too;
+- the server's **private keys**: `ssh/ssh_host_*_key`, `ssl/private/`, and those of Let's Encrypt
+  (`letsencrypt/accounts/`, `letsencrypt/keys/`, `letsencrypt/archive/*/privkey*.pem`). A copy would
+  let anyone impersonate the server. The installer adds these lines to an existing `.gitignore` too.
+  Certificates are public, and stay tracked: a renewal shows up as a server change;
 - files that are generated or change on their own (`mtab`, `ld.so.cache`, `adjtime`, `*.dpkg-old`, …),
   if `/etc` had no `.gitignore`.
 

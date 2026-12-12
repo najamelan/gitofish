@@ -159,6 +159,8 @@ else
 	eq    "a new history"                 ( count $log ) 2
 end
 
+ok    "Let's Encrypt's keys ignored"  root grep --quiet --line-regexp --fixed-strings "'letsencrypt/archive/*/privkey*.pem'" /etc/.gitignore
+
 ok    "clone etc"                     dev clone --quiet --origin live etc:etc $work/etc
 
 set --local clone $work/etc

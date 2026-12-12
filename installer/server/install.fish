@@ -1105,7 +1105,10 @@ set --global etc_ignore_default \
 set --global etc_ignore_keys \
 	"# gitofish: the server's private keys stay on the server (spec §7.6, Q68)." \
 	"ssh/ssh_host_*_key" \
-	"ssl/private/"
+	"ssl/private/" \
+	"letsencrypt/accounts/" \
+	"letsencrypt/keys/" \
+	"letsencrypt/archive/*/privkey*.pem"
 
 
 # Remove etc.scrub_history from every commit of the history to adopt (§7.6, Q73), then the objects that
@@ -1277,8 +1280,17 @@ function step_etc_adopt
 		printf '%s\n' $etc_ignore_default > $ignore                              ; or die "writing $ignore"
 	end
 
-	if not string match --quiet -- "$etc_ignore_keys[1]" < $ignore
-		printf '\n%s\n' ( string join \n $etc_ignore_keys ) >> $ignore           ; or die "writing $ignore"
+	# Each key line that is missing, under the block's heading: a reinstall adds those this installer
+	# knows and an older one didn't.
+	#
+	set --local lines ( cat $ignore )
+
+	if not contains -- "$etc_ignore_keys[1]" $lines
+		printf '\n%s\n' "$etc_ignore_keys[1]" >> $ignore                         ; or die "writing $ignore"
+	end
+
+	for line in $etc_ignore_keys[2..]
+		contains -- $line $lines; or echo $line >> $ignore                       ; or die "writing $ignore"
 	end
 
 	# What the admin had removed from the history stays out of it from now on.

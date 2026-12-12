@@ -68,7 +68,7 @@ question moves to "Answered" at the bottom. `F-n` refers to the findings in
 - **Q16 → §7.7.** Built-in validators (`visudo --check`, `sshd -t`) after the checkout, before the
   ref moves; a failure restores the tree and rejects the push. A push can't turn them off.
 - **Q68 → §7.6.** Secrets in the etc repo: the private keys (`ssh/ssh_host_*_key`,
-  `ssl/private/`) are ignored; `shadow` and `gshadow` stay tracked: a change there must show up. Every
+  `ssl/private/`, Let's Encrypt's) are ignored; `shadow` and `gshadow` stay tracked: a change there must show up. Every
   clone must be kept as private as `/etc`.
 - **Q69 → §7.4.** A path no rule of `.gitofish.yml` matches gets `root:root`, files `0600`,
   directories `0700` (`0700` for an executable file): the same mechanism as the content module, with

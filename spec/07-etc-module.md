@@ -184,8 +184,11 @@ adopts it, and the server's state becomes the first commit developers clone.
 3. **`.gitignore`.** An existing one stays. Otherwise the installer writes one: the files that are
    generated or change on their own (etckeeper's list, which is good: `*.dpkg-*`, `*.ucf-*`, `*.old`,
    `ld.so.cache`, `mtab`, `adjtime`, `udev/hwdb.bin`, …). In both cases it adds a block of its own for
-   **private keys** (Q68): `ssh/ssh_host_*_key` and `ssl/private/`. They rarely change, and a copy lets
-   anyone impersonate the server. `shadow` and `gshadow` stay tracked: a new account or a changed hash
+   **private keys** (Q68): `ssh/ssh_host_*_key`, `ssl/private/`, and Let's Encrypt's (certbot):
+   `letsencrypt/accounts/`, `letsencrypt/keys/`, `letsencrypt/archive/*/privkey*.pem`. A copy lets
+   anyone impersonate the server. Each line missing from the file is added, at every install: a
+   reinstall adds those a newer installer knows. Certificates stay tracked: a renewal is a server
+   commit, as any change. `shadow` and `gshadow` stay tracked: a new account or a changed hash
    is exactly what should show up. A file the kept history tracks and `.gitignore` now ignores is
    removed from the repo (not from the tree) by the adoption commit; **commits before it still hold
    it**, unless the admin has it scrubbed (Q73):

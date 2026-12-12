@@ -161,8 +161,7 @@ deploy puts `0640` back), or keeps it.
   was never tracked stays: that is a typo, which the developer's deploy reports.
 - The same recording runs in DEPLOY's step 0, the check for changes made during the push.
 
-The content module doesn't do this (yet): most of its paths are the runtime user's or the file owner's
-own, with modes the file owner sets anyway at every deploy.
+The content module records modes the same way, without owners (§2.2 SYNC step 1).
 
 ## 7.6 Adopting `/etc` (CREATE)
 

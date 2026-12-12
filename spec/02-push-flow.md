@@ -55,6 +55,23 @@ when the triggering gitolite operation ends.
 1. If the tree does not exist yet, or its deploy branch has no commit yet (a first push that
    failed, §6.1 E29), there is nothing to sync. This is the state before the first push to
    `deploy`.
+
+   **Owners, groups and modes in a content tree,** before the commit, on the paths the next commit
+   tracks (and the directories that hold them):
+   - **A mode changed on the server is recorded,** as in a root tree (§7.5, all its points): an exact
+     rule appended to `.gitofish.yml`, committed with the rest. Only modes: a content tree's rules
+     name no owner. Compared with what the rules give (FIX-PERMISSIONS below), on the paths the file
+     owner owns. A mode no rule can express fails SYNC.
+   - **A group other than the runtime group fails SYNC** (P6), naming the paths: the file owner is a
+     member of every site's runtime group, so a changed group can give one site's files to another
+     site's runtime user, and a content tree's rules can't record it. Every fetch and push fails
+     until an admin sets it back (`chgrp`).
+   - **A path the file owner doesn't own is reported,** like an ignored file (step 4): those that
+     weren't so at the last SYNC, to whoever's operation ran it and the journal, `gitofish: <repo>:
+     tracked files the file owner doesn't own:` with each path and its owner;
+     `<git_dirs>/<repo>.owners` holds the list, and the watch notifies it (§9.3). Not a failure: a
+     file the runtime user wrote, which SYNC committed, is legitimately its own. Only root can give
+     the file owner's files to someone else.
 2. In each repo, deepest first, if anything is to be committed:
    - run `git add --all`;
    - run `git commit` with the configured author and the message
@@ -200,6 +217,9 @@ permissions:
 
   Paths owned by another user, like files the runtime user uploaded, are left alone: the file
   owner cannot change them, and they are the runtime user's.
+- **Every path the file owner owns gets the runtime group,** every time: a group changed on the
+  server is set back. Before the group changes, the bits the new mode doesn't give are removed, as for
+  owners in a root tree (§6.7 E46).
 - The walk covers the whole tree, tracked or not, submodules included. It skips `.git`
   entries and **never follows symlinks**: every path is opened relative to its parent
   directory with `O_NOFOLLOW` and changed through that handle (`fchmod`), so that the runtime

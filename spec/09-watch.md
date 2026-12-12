@@ -94,6 +94,10 @@ earlier SYNC found is not news (it reported it), what the first run finds is. Wi
 SYNC yet), it starts empty: every ignored file the first run finds is notified once. A file that is
 gone and comes back is notified again. Without `notify`, nothing more: SYNC's warning is in the journal.
 
+**Tracked files the file owner doesn't own** (§2.2 SYNC step 1) are notified the same way, with
+`<git_dirs>/<repo>.owners-notified`: `gitofish: files not owned by the file owner in <repo> on
+<host>`, each path with its owner.
+
 **Without `notify`:** the journal only, a warning per commit: `gitofish: <repo>: server changes
 recorded in <commit>`. Monitoring that reads the journal (logcheck, a journal forwarder) sees that.
 

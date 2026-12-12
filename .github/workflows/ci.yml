@@ -34,6 +34,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # The tests' stand-in for the remote wrapper is a fish script, like the real one.
+      #
+      - name: fish
+        run : sudo apt-get install --yes --no-install-recommends fish
+
       - name: Tests
         run : |
           set -o pipefail
@@ -43,9 +48,7 @@ jobs:
       #
       - name: Annotate the failed tests
         if  : failure()
-        run : |
-          sudo apt-get install --yes --no-install-recommends fish
-          fish ci/annotate-tests.fish "$RUNNER_TEMP/tests.log"
+        run : fish ci/annotate-tests.fish "$RUNNER_TEMP/tests.log"
 
       - name: Clippy
         run : cargo clippy --locked --all-targets -- --deny warnings

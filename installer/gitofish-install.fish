@@ -191,7 +191,9 @@ set --local bootstrap \
 	"  echo no supported package manager found >&2; exit 1" \
 	"fi"
 
-$ssh "sh -c '"( string join \n $bootstrap )"'"
+# `string collect`: a command substitution is split at newlines, which would make one `sh -c` per line.
+#
+$ssh "sh -c '"( string join \n $bootstrap | string collect )"'"
 or die "installing fish on the server failed"
 
 

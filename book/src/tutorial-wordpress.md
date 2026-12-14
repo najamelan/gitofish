@@ -109,12 +109,30 @@ cd ~
 git clone gitcontent@blog-vm:blog
 cd blog
 git remote add wordpress https://github.com/WordPress/WordPress.git
-git fetch --no-tags wordpress tag 7.2
-git switch --create deploy 7.2
+```
+
+Then take one WordPress release, as a commit of your own on a branch named `wordpress`, and start the
+blog's `deploy` branch from it:
+
+```sh
+git fetch --depth 1 --no-tags wordpress tag 7.2
+git branch wordpress $( git commit-tree -m "WordPress 7.2" 7.2^{tree} )
+git switch --create deploy wordpress
 ```
 
 `7.2` is a WordPress release: use the latest one ([the tags](https://github.com/WordPress/WordPress/tags)).
-The fetch downloads WordPress's history, a few hundred megabytes, once.
+
+WordPress's own history has some 55,000 commits. You don't need it, and the server doesn't either:
+
+- `--depth 1` fetches only the release's last commit;
+- `git commit-tree` makes a commit with exactly that release's files, and no link to WordPress's
+  history. It prints the new commit, and `git branch` names it `wordpress`.
+
+So your blog's history starts with WordPress 7.2, in one commit. The `wordpress` branch is WordPress as
+you take it, one commit per release; `deploy` is your blog: WordPress, and your own files.
+
+(`$( … )` works in fish, bash and zsh. The fetch marks your repo as shallow, in `.git/shallow`: that is
+harmless, nothing you push depends on WordPress's commits.)
 
 Add the example's files, and the uploads folder:
 
@@ -140,13 +158,19 @@ already set up.
 
 ## Step 4: updates
 
-A new WordPress release:
+A new WordPress release, 7.3 here: add it to the `wordpress` branch, as a commit whose parent is the
+release you had, then merge that branch into `deploy`:
 
 ```sh
-git fetch --no-tags wordpress tag 7.3
-git merge 7.3
+git fetch --depth 1 --no-tags wordpress tag 7.3
+git branch --force wordpress $( git commit-tree -p wordpress -m "WordPress 7.3" 7.3^{tree} )
+git merge wordpress
 git push origin deploy
 ```
+
+The merge compares WordPress 7.2 with 7.3, and applies what changed to your blog: files WordPress
+changed, added or removed. Keep these four commands at hand: they are the same at each update, with the
+new release's number in place of `7.3`, three times.
 
 Your own files don't conflict with WordPress's: WordPress ships `wp-config-sample.php`, never
 `wp-config.php`.

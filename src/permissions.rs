@@ -432,8 +432,17 @@ impl Rules
 			{
 				match owner
 				{
-					TreeOwner::Content     => bail!( "'{}' in {FILE} doesn't exist in the tree", rule.key ) ,
-					TreeOwner::Root { .. } => bail!( "'{}' in {FILE} is not a tracked path"    , rule.key ) ,
+					TreeOwner::Content =>
+					{
+						bail!
+						(
+							"'{}' in {FILE} doesn't exist in the tree: commit it, or remove its rule \
+						 (git keeps no empty folder: for one, commit a file in it, an empty .keep)",
+							rule.key,
+						)
+					}
+
+					TreeOwner::Root { .. } => bail!( "'{}' in {FILE} is not a tracked path", rule.key )
 				}
 			}
 		}

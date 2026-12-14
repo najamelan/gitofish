@@ -69,7 +69,9 @@ Look for the `gitofish:` line above them.
 ## `.gitofish.yml`
 
 **`'…' in .gitofish.yml doesn't exist in the tree`**
-: A path without wildcards must exist. Check for typos, or use a pattern.
+: A path without wildcards must exist. Check for typos, or use a pattern. For a folder: git keeps no
+  empty folder, so commit a file in it, an empty `.keep` say, as the WordPress tutorial does for
+  `wp-content/uploads`.
 
 **`'…' in .gitofish.yml is a symlink`**
 : gitofish never follows symlinks, and won't set the mode of one either.

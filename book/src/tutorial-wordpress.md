@@ -51,11 +51,10 @@ content:
 
 The private key must be next to the public one: `~/.ssh/id_ed25519`.
 
-Then put this line at the top of `~/.ssh/config`, before any `Host` line, with the path of your clone
-of gitofish:
+Then put this line at the top of `~/.ssh/config`, before any `Host` line:
 
 ```text
-Include ~/gitofish/examples/wordpress/build/ssh_config
+Include ~/.config/gitofish/ssh/blog-vm
 ```
 
 The file doesn't exist yet, and ssh skips it until it does. `vagrant up` writes it: Vagrant's settings

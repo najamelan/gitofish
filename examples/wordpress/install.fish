@@ -3,10 +3,10 @@
 # Installs gitofish on the example's VM, from your machine: run by Vagrant after `vagrant up` and
 # `vagrant provision` (see Vagrantfile). Safe to run again.
 #
-# 1. build/ssh_config: how to reach the VM, for any user: Vagrant's settings, under the name `blog-vm`,
-#    with your own key (server.yml's first content admin) after Vagrant's, and no proxy: the VM is on
-#    localhost, whatever ~/.ssh/config says for other hosts. ~/.ssh/config must include it:
-#    the installer, git and ssh all reach `blog-vm` through it;
+# 1. ~/.config/gitofish/ssh/blog-vm: how to reach the VM, for any user: Vagrant's settings, under the
+#    name `blog-vm`, with your own key (server.yml's first content admin) after Vagrant's, and no proxy:
+#    the VM is on localhost, whatever ~/.ssh/config says for other hosts. ~/.ssh/config must include
+#    it: the installer, git and ssh all reach `blog-vm` through it;
 # 2. build/gitofish: the static server binary, built from this repository;
 # 3. the installer, with server.yml.
 #
@@ -14,9 +14,16 @@ set --local here  ( realpath ( status dirname ) )
 set --local repo  ( realpath $here/../.. )
 set --local build $here/build
 
+set --local config_home $XDG_CONFIG_HOME
+test -n "$config_home"; or set config_home $HOME/.config
+
+set --local ssh_dir    $config_home/gitofish/ssh
+set --local ssh_config $ssh_dir/blog-vm
+
 function die; echo "install.fish: $argv" >&2; exit 1; end
 
 mkdir -p $build; or die "mkdir $build"
+mkdir -p -m 0700 $ssh_dir; or die "mkdir $ssh_dir"
 
 cd $here; or die "cd $here"
 
@@ -33,20 +40,20 @@ set --local private ( string replace --regex '\.pub$' '' -- $key )
 
 test -f $private; or die "no private key next to $key"
 
-vagrant ssh-config --host blog-vm > $build/ssh_config.new                         ; or die "vagrant ssh-config"
-echo "  IdentityFile $private"   >> $build/ssh_config.new
-echo "  ProxyCommand none"        >> $build/ssh_config.new                         # over a `Host *` proxy below
-mv $build/ssh_config.new $build/ssh_config                                         ; or die "writing $build/ssh_config"
+vagrant ssh-config --host blog-vm > $ssh_config.new  ; or die "vagrant ssh-config"
+echo "  IdentityFile $private"    >> $ssh_config.new
+echo "  ProxyCommand none"        >> $ssh_config.new  # over a `Host *` proxy below
+mv $ssh_config.new $ssh_config                        ; or die "writing $ssh_config"
 
 # ~/.ssh/config includes it: then ssh sees the port Vagrant gave this VM.
 #
-set --local port ( string match --regex --groups-only '^\s*Port\s+(\d+)' < $build/ssh_config )
+set --local port ( string match --regex --groups-only '^\s*Port\s+(\d+)' < $ssh_config )
 
 if not ssh -G blog-vm 2>/dev/null | string match --quiet -- "port $port"
-	echo "install.fish: ssh doesn't reach blog-vm through $build/ssh_config." >&2
+	echo "install.fish: ssh doesn't reach blog-vm through $ssh_config." >&2
 	echo "Put this line at the top of ~/.ssh/config, before any Host line, then run `vagrant provision`:" >&2
 	echo >&2
-	echo "  Include $build/ssh_config" >&2
+	echo "  Include "( string replace --regex "^$HOME/" '~/' -- $ssh_config ) >&2
 	exit 1
 end
 

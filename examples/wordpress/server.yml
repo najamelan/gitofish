@@ -3,7 +3,7 @@
 # Set your host name and your ssh key, below. Everything else is set up by `vagrant up`.
 #
 server:
-  host:       blog-vm               # in build/ssh_config, which ~/.ssh/config includes (tutorial, step 1)
+  host:       blog-vm               # in ~/.config/gitofish/ssh/blog-vm, which ~/.ssh/config includes
   host_name:  blog.example.org      # your site's name: nginx answers it, and HTTPS needs it
 
 binary: build/gitofish              # built by install.fish

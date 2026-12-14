@@ -1,9 +1,12 @@
 <?php
 /**
  * WordPress's configuration, without secrets: the database password and the keys are in
- * /etc/wordpress/blog.php on the server (in the etc repo), readable by the site's group only.
+ * /etc/wordpress/<repo>.php on the server (in the etc repo), readable by the site's group only. The
+ * site's PHP pool names it, in WORDPRESS_SECRETS.
  */
-require '/etc/wordpress/blog.php';
+$secrets = getenv( 'WORDPRESS_SECRETS' ) or die( 'WORDPRESS_SECRETS is not set: see the PHP pool' );
+
+require $secrets;
 
 $table_prefix = 'wp_';
 

@@ -3,7 +3,7 @@
 # Set your host name and your ssh key, below. Everything else is set up by `vagrant up`.
 #
 server:
-  host:       blog-vm               # in ~/.config/gitofish/ssh/blog-vm, which ~/.ssh/config includes
+  host:       blog-vm               # the VM's name for ssh: install.fish writes it in ~/.config/gitofish/ssh/
   host_name:  blog.example.org      # your site's name: nginx answers it, and HTTPS needs it
 
 binary: build/gitofish              # built by install.fish
@@ -15,8 +15,8 @@ content:
       key:  ~/.ssh/id_ed25519.pub   # your ssh public key; the private key is next to it
 
   repos:
-    - name:          blog
-      runtime_group: web-blog       # created by provision.fish: the user PHP runs as
+    - name:          blog           # the site: names its nginx site, PHP pool and database
+      runtime_group: web-blog       # PHP runs as it, and a user of that name: provision.fish creates them
 
 
 # /etc in git: nginx's and PHP's configuration, written by provision.fish, are managed here from then on.

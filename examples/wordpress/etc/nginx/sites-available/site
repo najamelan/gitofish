@@ -1,4 +1,4 @@
-# The blog. Written by the gitofish WordPress example when it set the server up: from then on, change it
+# The site. Written by the gitofish WordPress example when it set the server up: from then on, change it
 # in the etc repo. A push checks it with `nginx -t` before it goes live, then reloads nginx.
 #
 server {
@@ -6,7 +6,7 @@ server {
     listen      [::]:80;
     server_name @HOST_NAME@;
 
-    root  /srv/gitofish/blog;
+    root  @TREE@;
     index index.php index.html;
 
     client_max_body_size 64m;
@@ -22,7 +22,7 @@ server {
 
     location ~ \.php$ {
         include      snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/blog.sock;
+        fastcgi_pass unix:/run/php/@SITE@.sock;
     }
 
     location / { try_files $uri $uri/ /index.php?$args; }

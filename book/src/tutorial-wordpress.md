@@ -26,14 +26,20 @@ You need:
 |---|---|
 | `Vagrantfile` | the VM: Debian stable, the web server's ports forwarded to your machine |
 | `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's user `web-blog` and its database, writes the site's nginx and PHP configuration |
-| `etc/` | that configuration: the nginx site `blog` and the PHP pool `blog` |
+| `etc/` | that configuration, for any site: the nginx site and the PHP pool, named after the repo when they are written |
 | `server.yml` | gitofish's installer configuration: the repo `blog`, the etc module, you as admin |
 | `install.fish` | runs on your machine after the VM is provisioned: builds gitofish and runs its installer |
 | `blog/` | the files your blog repo starts with: `wp-config.php`, `.gitignore`, `.gitofish.yml` |
 
 PHP runs as `web-blog`, and gitofish gives the blog's files to that group: no other site on the server
 can read them. The database password and WordPress's keys are in `/etc/wordpress/blog.php`, which only
-that group can read. The blog's `wp-config.php` includes it, so there is no secret in the blog's repo.
+that group can read. The blog's `wp-config.php` includes it (the PHP pool gives its path), so there is
+no secret in the blog's repo.
+
+These names come from `server.yml`: the repo's name (`blog`) names the nginx site, the PHP pool, the
+database and its secrets file; PHP runs as the repo's `runtime_group` (`web-blog`), and a user of that
+name, created if missing. The tutorial uses the example's names: if you change them, change them in the
+commands too.
 
 ## Step 1: your name and key
 
@@ -54,15 +60,18 @@ The private key must be next to the public one: `~/.ssh/id_ed25519`.
 Then put this line at the top of `~/.ssh/config`, before any `Host` line:
 
 ```text
-Include ~/.config/gitofish/ssh/blog-vm
+Include ~/.config/gitofish/ssh/*
 ```
 
-The file doesn't exist yet, and ssh skips it until it does. `vagrant up` writes it: Vagrant's settings
-for the VM, under the name `blog-vm`, with your key next to Vagrant's own. Vagrant's logs you in to
-manage the VM, yours lets you use gitolite. It also says `ProxyCommand none`: the VM is on your machine,
-so a proxy you set for other hosts, under `Host *`, must not apply to it. ssh takes the first value it
-reads for a setting, which is why the line goes at the top. The installer, git and ssh all reach the VM through it, as
-`blog-vm`. A new VM may get another port: `vagrant up` writes the file again each time.
+Nothing is there yet, and ssh skips the line until there is. `vagrant up` writes the file
+`~/.config/gitofish/ssh/blog-vm`: Vagrant's settings for the VM, under the name `server.host` gives
+(`blog-vm`), with your key next to Vagrant's own. Vagrant's logs you in to manage the VM, yours lets you
+use gitolite. It also says `ProxyCommand none`: the VM is on your machine, so a proxy you set for other
+hosts, under `Host *`, must not apply to it. ssh takes the first value it reads for a setting, which is
+why the line goes at the top.
+
+The installer, git and ssh all reach the VM through it, as `blog-vm`. A new VM may get another port:
+`vagrant up` writes the file again each time.
 
 HTTPS is off: on a VM on your machine, it can't work (see [step 7](#step-7-https)).
 

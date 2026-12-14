@@ -1,10 +1,13 @@
 #!/usr/bin/fish
 #
 # Sets a Debian server up for the blog, as root: what gitofish needs to exist before it is installed.
-# Run by Vagrant (see Vagrantfile); on another server, the same as root, with the files of etc/ in
-# /tmp/gitofish-example-etc:
+# Run by Vagrant (see Vagrantfile), with what server.yml says; on another server, the same as root, with
+# the files of etc/ in /tmp/gitofish-example-etc:
 #
-#   provision.fish <host name> [<email for Let's Encrypt>]
+#   provision.fish <host name> <repo> <runtime group> <tree> [<email for Let's Encrypt>]
+#
+# The repo's name names the nginx site, the PHP pool, the database and its secrets. PHP runs as the
+# runtime group, and a user of that name, created if missing.
 #
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
@@ -14,10 +17,20 @@
 # configuration it writes, so it never writes it again.
 #
 set --global host_name $argv[1]
-set --local  email     $argv[2]
+set --global site      $argv[2]
+set --global group     $argv[3]
+set --global tree      $argv[4]
+set --local  email     $argv[5]
 set --local  files     /tmp/gitofish-example-etc
 
-test -n "$host_name"; or begin; echo "usage: provision.fish <host name> [<email for Let's Encrypt>]" >&2; exit 2; end
+if test -z "$host_name" -o -z "$site" -o -z "$group" -o -z "$tree"
+	echo "usage: provision.fish <host name> <repo> <runtime group> <tree> [<email for Let's Encrypt>]" >&2
+	exit 2
+end
+
+# The database's name and user: MariaDB's identifiers, without the dots and dashes a repo name may have.
+#
+set --local db ( string replace --all --regex '[^A-Za-z0-9_]' '_' -- $site )
 
 function die; echo "provision: $argv" >&2; exit 1; end
 
@@ -34,23 +47,27 @@ apt-get -q -y install nginx mariadb-server certbot php-fpm php-mysql php-curl ph
 
 # ---- The site's user and group ----------------------------------------------------------------------
 #
-# PHP runs as web-blog, and gitofish gives the blog's files to its group (the runtime group). nginx joins
-# the group, to read the static files.
+# PHP runs as the runtime group, and a user of that name: gitofish gives the site's files to the group.
+# nginx joins the group, to read the static files.
 #
-if not id web-blog > /dev/null 2>&1
-	useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin web-blog ; or die "useradd"
+if not id -u $group > /dev/null 2>&1
+
+	set --local new --user-group
+	getent group $group > /dev/null; and set new --gid $group
+
+	useradd --system $new --home-dir /nonexistent --shell /usr/sbin/nologin $group ; or die "useradd $group"
 end
 
-usermod --append --groups web-blog www-data                                         ; or die "usermod www-data"
+usermod --append --groups $group www-data                                           ; or die "usermod www-data"
 
 
 # ---- The database, and WordPress's secrets ----------------------------------------------------------
 #
-# The database password and WordPress's keys live in /etc/wordpress/blog.php, readable by the site's
-# group: the blog's wp-config.php includes it, so no secret is in the blog's repo. The etc repo tracks
-# it: keep its clones private.
+# The database password and WordPress's keys live in /etc/wordpress/<repo>.php, readable by the site's
+# group: the site's wp-config.php includes it (the PHP pool names it), so no secret is in the site's
+# repo. The etc repo tracks it: keep its clones private.
 #
-set --local secrets /etc/wordpress/blog.php
+set --local secrets /etc/wordpress/$site.php
 
 if not test -e $secrets
 
@@ -60,10 +77,10 @@ if not test -e $secrets
 
 	set --local lines \
 		"<?php" \
-		"// The blog's secrets, written by the gitofish WordPress example. Included by wp-config.php." \
+		"// The site's secrets, written by the gitofish WordPress example. Included by wp-config.php." \
 		"" \
-		"define( 'DB_NAME'    , 'blog'      );" \
-		"define( 'DB_USER'    , 'blog'      );" \
+		"define( 'DB_NAME'    , '$db' );" \
+		"define( 'DB_USER'    , '$db' );" \
 		"define( 'DB_PASSWORD', '"( random 24 )"' );" \
 		"define( 'DB_HOST'    , 'localhost' );" \
 		""
@@ -72,13 +89,13 @@ if not test -e $secrets
 		set --append lines "define( '$key', '"( random 48 )"' );"
 	end
 
-	install --directory --mode 0750 --owner root --group web-blog /etc/wordpress   ; or die "mkdir /etc/wordpress"
+	install --directory --mode 0750 --owner root --group $group /etc/wordpress     ; or die "mkdir /etc/wordpress"
 
 	# Created with its mode: never readable by others, not even for a moment.
 	#
 	umask 0027
 	printf '%s\n' $lines > $secrets                                                 ; or die "writing $secrets"
-	chgrp web-blog $secrets                                                         ; or die "chgrp $secrets"
+	chgrp $group $secrets                                                           ; or die "chgrp $secrets"
 	chmod 0640 $secrets                                                             ; or die "chmod $secrets"
 	umask 0022
 end
@@ -89,10 +106,10 @@ set --local password ( string match --regex --groups-only "'DB_PASSWORD', '([^']
 test -n "$password"; or die "no DB_PASSWORD in $secrets"
 
 printf '%s\n' \
-	"CREATE DATABASE IF NOT EXISTS blog;" \
-	"CREATE USER IF NOT EXISTS 'blog'@'localhost' IDENTIFIED BY '$password';" \
-	"ALTER USER 'blog'@'localhost' IDENTIFIED BY '$password';" \
-	"GRANT ALL PRIVILEGES ON blog.* TO 'blog'@'localhost';" \
+	"CREATE DATABASE IF NOT EXISTS `$db`;" \
+	"CREATE USER IF NOT EXISTS '$db'@'localhost' IDENTIFIED BY '$password';" \
+	"ALTER USER '$db'@'localhost' IDENTIFIED BY '$password';" \
+	"GRANT ALL PRIVILEGES ON `$db`.* TO '$db'@'localhost';" \
 	| mariadb                                                                       ; or die "creating the database"
 
 
@@ -107,7 +124,10 @@ function put --argument-names source target
 	#
 	# (`string replace` fails when there is nothing to replace: check what it wrote instead.)
 	#
-	string replace --all '@HOST_NAME@' $host_name < $source > $target.new
+	string replace --all '@HOST_NAME@' $host_name < $source \
+		| string replace --all '@SITE@' $site               \
+		| string replace --all '@GROUP@' $group             \
+		| string replace --all '@TREE@' $tree > $target.new
 	test -s $target.new                                                             ; or die "writing $target"
 	chmod 0644 $target.new                                                          ; or die "chmod $target"
 	mv $target.new $target                                                          ; or die "writing $target"
@@ -132,14 +152,16 @@ function restart_nginx
 end
 
 
+set --local nginx_site /etc/nginx/sites-available/$site
+
 if not test -e /etc/gitofish
 
-	put $files/nginx/sites-available/blog /etc/nginx/sites-available/blog
-	put $files/php/fpm/pool.d/blog.conf   $php/pool.d/blog.conf
+	put $files/nginx/sites-available/site $nginx_site
+	put $files/php/fpm/pool.d/site.conf   $php/pool.d/$site.conf
 
-	# The blog in place of nginx's default site, which would answer any name first.
+	# The site in place of nginx's default one, which would answer any name first.
 	#
-	ln -sf ../sites-available/blog /etc/nginx/sites-enabled/blog                   ; or die "enabling the site"
+	ln -sf ../sites-available/$site /etc/nginx/sites-enabled/$site                 ; or die "enabling the site"
 	rm -f /etc/nginx/sites-enabled/default
 
 	restart_nginx
@@ -158,7 +180,7 @@ if not test -e /etc/gitofish
 			or die "certbot: no certificate for $host_name (see its message above). Let's Encrypt must reach this server under that name, on port 80"
 		end
 
-		put $files/nginx/sites-available/blog-https /etc/nginx/sites-available/blog
+		put $files/nginx/sites-available/site-https $nginx_site
 	end
 end
 

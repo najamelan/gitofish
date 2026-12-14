@@ -20,6 +20,14 @@ LETSENCRYPT_EMAIL = nil
 settings  = YAML.load_file( File.join( __dir__, 'server.yml' ), aliases: true )
 host_name = settings.dig( 'server', 'host_name' ) or abort( 'server.yml: set server.host_name' )
 
+# The site: server.yml's first repo that is deployed. Its name names the nginx site, the PHP pool and the
+# database; PHP runs as its runtime group.
+#
+site  = ( settings.dig( 'content', 'repos' ) || [] ).find { |r| r[ 'deploy' ] != false } or abort( 'server.yml: content.repos has no repo to deploy' )
+name  = site[ 'name'          ] or abort( 'server.yml: the repo has no name' )
+group = site[ 'runtime_group' ] or abort( "server.yml: repo #{name} has no runtime_group" )
+tree  = site[ 'tree'          ] || File.join( settings.dig( 'paths', 'trees' ) || '/srv/gitofish', name )
+
 
 Vagrant.configure( '2' ) do |config|
 
@@ -51,7 +59,7 @@ Vagrant.configure( '2' ) do |config|
 	config.vm.provision 'clean', type: 'shell', inline: 'rm -rf /tmp/gitofish-example-etc'
 	config.vm.provision 'files', type: 'file' , source: 'etc', destination: '/tmp/gitofish-example-etc'
 
-	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name, LETSENCRYPT_EMAIL.to_s ]
+	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name, name, group, tree, LETSENCRYPT_EMAIL.to_s ]
 
 
 	# gitofish's installer runs on your machine, after the VM is provisioned.

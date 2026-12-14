@@ -51,6 +51,18 @@ content:
 
 The private key must be next to the public one: `~/.ssh/id_ed25519`.
 
+Then put this line at the top of `~/.ssh/config`, before any `Host` line, with the path of your clone
+of gitofish:
+
+```text
+Include ~/gitofish/examples/wordpress/build/ssh_config
+```
+
+The file doesn't exist yet, and ssh skips it until it does. `vagrant up` writes it: Vagrant's settings
+for the VM, under the name `blog-vm`, with your key next to Vagrant's own. Vagrant's logs you in to
+manage the VM, yours lets you use gitolite. The installer, git and ssh all reach the VM through it, as
+`blog-vm`. A new VM may get another port: `vagrant up` writes the file again each time.
+
 HTTPS is off: on a VM on your machine, it can't work (see [step 7](#step-7-https)).
 
 ## Step 2: the server
@@ -61,16 +73,8 @@ vagrant up
 ```
 
 The first time takes a few minutes: Vagrant downloads the Debian image, `provision.fish` installs the
-packages, then `install.fish` builds gitofish and installs it. It ends with:
-
-```text
-Done. To reach the VM as blog-vm, put this line at the top of ~/.ssh/config, once:
-
-  Include /home/you/gitofish/examples/wordpress/build/ssh_config
-```
-
-Do that. `build/ssh_config` holds Vagrant's settings for the VM, under the name `blog-vm`, with your
-key next to Vagrant's own: Vagrant's logs you in to manage the VM, yours lets you use gitolite. Check:
+packages, then `install.fish` builds gitofish and installs it. If ssh doesn't find `blog-vm`, it stops
+and shows the `Include` line to add: add it, then run `vagrant provision`. Check:
 
 ```sh
 ssh gitcontent@blog-vm info

@@ -4,8 +4,8 @@
 # `vagrant provision` (see Vagrantfile). Safe to run again.
 #
 # 1. build/ssh_config: how to reach the VM, for any user: Vagrant's settings, under the name `blog-vm`,
-#    with your own key (server.yml's first content admin) after Vagrant's. Include it in ~/.ssh/config to
-#    use `blog-vm` with git;
+#    with your own key (server.yml's first content admin) after Vagrant's. ~/.ssh/config must include it:
+#    the installer, git and ssh all reach `blog-vm` through it;
 # 2. build/gitofish: the static server binary, built from this repository;
 # 3. the installer, with server.yml.
 #
@@ -36,6 +36,18 @@ vagrant ssh-config --host blog-vm > $build/ssh_config.new                       
 echo "  IdentityFile $private"   >> $build/ssh_config.new
 mv $build/ssh_config.new $build/ssh_config                                         ; or die "writing $build/ssh_config"
 
+# ~/.ssh/config includes it: then ssh sees the port Vagrant gave this VM.
+#
+set --local port ( string match --regex --groups-only '^\s*Port\s+(\d+)' < $build/ssh_config )
+
+if not ssh -G blog-vm 2>/dev/null | string match --quiet -- "port $port"
+	echo "install.fish: ssh doesn't reach blog-vm through $build/ssh_config." >&2
+	echo "Put this line at the top of ~/.ssh/config, before any Host line, then run `vagrant provision`:" >&2
+	echo >&2
+	echo "  Include $build/ssh_config" >&2
+	exit 1
+end
+
 
 # 2. The binary.
 #
@@ -53,6 +65,4 @@ cp $target/x86_64-unknown-linux-musl/release/gitofish $build/gitofish           
 $repo/installer/gitofish-install.fish $here/server.yml; or die "the installer failed"
 
 echo
-echo "Done. To reach the VM as blog-vm, put this line at the top of ~/.ssh/config, once:"
-echo
-echo "  Include $build/ssh_config"
+echo "Done: gitofish is installed on blog-vm."

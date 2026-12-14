@@ -60,7 +60,9 @@ Include ~/gitofish/examples/wordpress/build/ssh_config
 
 The file doesn't exist yet, and ssh skips it until it does. `vagrant up` writes it: Vagrant's settings
 for the VM, under the name `blog-vm`, with your key next to Vagrant's own. Vagrant's logs you in to
-manage the VM, yours lets you use gitolite. The installer, git and ssh all reach the VM through it, as
+manage the VM, yours lets you use gitolite. It also says `ProxyCommand none`: the VM is on your machine,
+so a proxy you set for other hosts, under `Host *`, must not apply to it. ssh takes the first value it
+reads for a setting, which is why the line goes at the top. The installer, git and ssh all reach the VM through it, as
 `blog-vm`. A new VM may get another port: `vagrant up` writes the file again each time.
 
 HTTPS is off: on a VM on your machine, it can't work (see [step 7](#step-7-https)).

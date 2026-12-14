@@ -4,7 +4,8 @@
 # `vagrant provision` (see Vagrantfile). Safe to run again.
 #
 # 1. build/ssh_config: how to reach the VM, for any user: Vagrant's settings, under the name `blog-vm`,
-#    with your own key (server.yml's first content admin) after Vagrant's. ~/.ssh/config must include it:
+#    with your own key (server.yml's first content admin) after Vagrant's, and no proxy: the VM is on
+#    localhost, whatever ~/.ssh/config says for other hosts. ~/.ssh/config must include it:
 #    the installer, git and ssh all reach `blog-vm` through it;
 # 2. build/gitofish: the static server binary, built from this repository;
 # 3. the installer, with server.yml.
@@ -34,6 +35,7 @@ test -f $private; or die "no private key next to $key"
 
 vagrant ssh-config --host blog-vm > $build/ssh_config.new                         ; or die "vagrant ssh-config"
 echo "  IdentityFile $private"   >> $build/ssh_config.new
+echo "  ProxyCommand none"        >> $build/ssh_config.new                         # over a `Host *` proxy below
 mv $build/ssh_config.new $build/ssh_config                                         ; or die "writing $build/ssh_config"
 
 # ~/.ssh/config includes it: then ssh sees the port Vagrant gave this VM.

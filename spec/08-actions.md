@@ -126,13 +126,16 @@ program fails it, since that is a typo.
 | `sshd` | `ssh/sshd_config`, `ssh/sshd_config.d/**` | (the validator, §7.7) | `systemctl try-reload-or-restart ssh` |
 | `nginx` | `nginx/**` | `nginx -t` | `systemctl try-reload-or-restart nginx` |
 | `apache2` | `apache2/**` | `apache2ctl configtest` | `systemctl try-reload-or-restart apache2` |
-| `php-fpm` | `php/*/fpm/**` | | `systemctl try-reload-or-restart php*-fpm` |
+| `php-fpm` | `php/*/fpm/**` | `php-fpm<version> --test`, for each version installed | `systemctl try-reload-or-restart php*-fpm` |
 | `postfix` | `postfix/**` | `postfix check` | `systemctl try-reload-or-restart postfix` |
 | `aliases` | `aliases` | | `newaliases` |
 
 - **`systemd` first:** a changed unit file and its service's configuration in one push need the
   daemon-reload before the reload. A changed `fstab` makes new mount units, but mounts nothing: the
   book says to mount by hand.
+- **`php-fpm`'s check** tests every PHP-FPM version installed, through `sh`: the program has the
+  version in its name (`/usr/sbin/php-fpm8.4`), and the pattern doesn't say which one changed. Without
+  it, a pool PHP-FPM can't read went live, and the reload that followed failed: every site down.
 - **`try-reload-or-restart`** reloads a service that runs, and leaves one that is stopped alone: a
   push doesn't start what the admin stopped.
 - **No check of `fstab`,** though a broken one can stop the next boot. `findmnt --verify` (util-linux

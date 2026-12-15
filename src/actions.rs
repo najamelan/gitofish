@@ -78,6 +78,15 @@ pub struct BuiltIn
 
 
 
+/// The check of the built-in `php-fpm` entry: `--test` for each PHP-FPM version installed (Debian's
+/// `/usr/sbin/php-fpm8.4`, …). None installed: nothing to test.
+//
+const PHP_FPM_TEST: &str =
+
+	r#"for t in /usr/sbin/php-fpm[0-9]*; do [ -x "$t" ] || continue; "$t" --test || exit 1; done"#;
+
+
+
 /// The built-in entries of a root tree, in the order they run. `systemd` first: a changed unit and its
 /// service's configuration in one push need the daemon-reload before the reload.
 //
@@ -137,12 +146,15 @@ pub const BUILT_IN: &[BuiltIn] =
 		unit : Some(  "apache2"                                            ) ,
 	},
 
+	// The check tests each PHP-FPM version installed, with its own configuration: the pattern doesn't say
+	// which one changed, and the program has the version in its name.
+	//
 	BuiltIn
 	{
 		name : "php-fpm",
 		when : &["php/*/fpm/**"],
-		check: None,
-		run  : Some( &["systemctl", "try-reload-or-restart", "php*-fpm"] ),
+		check: Some( &[ "sh"       , "-c"                   , PHP_FPM_TEST ] ) ,
+		run  : Some( &[ "systemctl", "try-reload-or-restart", "php*-fpm"   ] ) ,
 		unit : None,
 	},
 

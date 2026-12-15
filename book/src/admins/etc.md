@@ -120,7 +120,7 @@ After a push, gitofish reloads what the push changed, for the usual services:
 | `sshd` | `ssh/sshd_config`, `ssh/sshd_config.d/**` | (always: `sshd -t`) | reload `ssh` |
 | `nginx` | `nginx/**` | `nginx -t` | reload `nginx` |
 | `apache2` | `apache2/**` | `apache2ctl configtest` | reload `apache2` |
-| `php-fpm` | `php/*/fpm/**` | | reload `php*-fpm` |
+| `php-fpm` | `php/*/fpm/**` | `php-fpm<version> --test`, for each version installed | reload `php*-fpm` |
 | `postfix` | `postfix/**` | `postfix check` | reload `postfix` |
 | `aliases` | `aliases` | | `newaliases` |
 

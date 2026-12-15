@@ -159,7 +159,18 @@ on_deploy:
 
 The network and the firewall have no built-in entry, on purpose: reloading them can cut the
 connection your push came through, and lock everyone out. If you add one, keep a second session open
-when you push.
+when you push, and a console at hand (your provider's, or the VM's). For nftables:
+
+```yaml
+on_deploy:
+  nftables:
+    when : [ nftables.conf ]
+    check: nft --check --file /etc/nftables.conf
+    run  : systemctl reload nftables
+```
+
+The check catches a rule nftables can't read, not one that shuts you out: the connections that are
+open stay up if the rules accept `ct state established`, but a new one may not get in.
 
 ### Package installs
 

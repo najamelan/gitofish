@@ -1,0 +1,12 @@
+# MariaDB, for WordPress on this server. Written by the gitofish WordPress example when it set the server
+# up: from then on, change it in the etc repo. A change needs `systemctl restart mariadb`.
+#
+# See https://mariadb.com/kb/en/server-system-variables/
+
+[mysqld]
+# No TCP port at all, not even on 127.0.0.1: WordPress (DB_HOST localhost), mariadb-dump and WP-CLI
+# use the Unix socket, /run/mysqld/mysqld.sock.
+skip-networking
+
+# No LOAD DATA LOCAL: a client can't make the server read its files into a table.
+local-infile = 0

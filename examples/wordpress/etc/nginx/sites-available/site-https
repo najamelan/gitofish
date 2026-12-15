@@ -5,7 +5,7 @@
 server {
     listen      80;
     listen      [::]:80;
-    server_name @HOST_NAME@;
+    server_name @SERVER_NAMES@;
 
     # Let's Encrypt's challenges (certbot renew), the rest to HTTPS.
     location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
@@ -16,7 +16,10 @@ server {
     listen      443 ssl;
     listen      [::]:443 ssl;
     http2       on;
-    server_name @HOST_NAME@;
+
+    # The site's name, and the one of its address when it differs (localhost, on a VM of your machine):
+    # nginx's catch-all server answers any other name with nothing.
+    server_name @SERVER_NAMES@;
 
     ssl_certificate     /etc/letsencrypt/live/@HOST_NAME@/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/@HOST_NAME@/privkey.pem;
@@ -26,11 +29,33 @@ server {
 
     client_max_body_size 64m;
 
-    # The tree holds a .git file: it only names the git dir, which nginx can't read anyway.
-    location ~ /\.git { deny all; }
+    include snippets/security-headers.conf;
+
+    # HTTPS only, for a year: a browser that has been here once won't try HTTP, where someone in between
+    # could change the page. Not includeSubDomains: other names of the domain may not have HTTPS.
+    # See https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Files nobody needs to fetch: dotfiles (the tree's .git file, a .htaccess) but Let's Encrypt's,
+    # WordPress's readme and license (they give its version away), its configuration, and backups, dumps
+    # and logs that end up in the tree.
+    location ~ /\.(?!well-known/)                                        { deny all; }
+    location ~* ^/(readme\.html|license\.txt|wp-config(-sample)?\.php)$ { deny all; }
+    location ~* \.(sql|log|bak|old|orig|swp)$                            { deny all; }
 
     # Uploads are data, never code.
     location ~* ^/wp-content/uploads/.*\.php$ { deny all; }
+
+    # XML-RPC: for the mobile apps, pingbacks and Jetpack. Without them, it only serves password guessing
+    # (hundreds of tries in one request) and pingback spam. A site that needs it removes this line.
+    location = /xmlrpc.php { deny all; }
+
+    # The login: 10 tries a minute from one address (the zone is in conf.d/hardening.conf).
+    location = /wp-login.php {
+        limit_req    zone=wp_login burst=5 nodelay;
+        include      snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/@SITE@.sock;
+    }
 
     location ~ \.php$ {
         include      snippets/fastcgi-php.conf;

@@ -17,7 +17,7 @@ content:
 
   repos:
     - name:          blog           # the site: names its nginx site, PHP pool and database
-      runtime_group: web-blog       # PHP runs as it, and a user of that name: provision.fish creates them
+      runtime_group: web-blog       # the site's group: provision.fish creates it, and PHP's user php-<repo> in it
 
 
 # /etc in git: nginx's and PHP's configuration, written by provision.fish, are managed here from then on.

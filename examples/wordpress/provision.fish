@@ -6,9 +6,14 @@
 #
 #   provision.fish <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]
 #
-# The repo's name names the nginx site, the PHP pool, the database and its secrets. PHP runs as the
-# runtime group, and a user of that name, created if missing. The site's address is how browsers reach
-# it, http://localhost:8080 on a VM of your machine: WordPress's WP_HOME, in the secrets file.
+# The repo's name names the nginx site, the PHP pool, the database and its secrets. PHP runs as
+# php-<repo>, a user of its own in the runtime group, both created if missing. The site's address is how
+# browsers reach it, http://localhost:8080 on a VM of your machine: WordPress's WP_HOME, in the secrets
+# file.
+#
+# PHP is hardened: a user of its own, a systemd sandbox, only the extensions WordPress needs, and no
+# functions that run programs. See etc/php/fpm/conf.d/99-hardening.ini and
+# etc/systemd/php-fpm.service.d/hardening.conf.
 #
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
@@ -34,6 +39,10 @@ end
 #
 set --local db ( string replace --all --regex '[^A-Za-z0-9_]' '_' -- $site )
 
+# PHP's user: a system user name, at most 32 characters.
+#
+set --global php_user ( string lower -- php-$site | string replace --all --regex '[^a-z0-9_-]' '-' | string sub --length 32 )
+
 function die; echo "provision: $argv" >&2; exit 1; end
 
 
@@ -44,29 +53,31 @@ set --export DEBIAN_FRONTEND noninteractive
 apt-get -q update > /dev/null                                                       ; or die "apt-get update"
 
 apt-get -q -y install nginx mariadb-server certbot php-fpm php-mysql php-curl php-gd php-intl \
-	php-mbstring php-xml php-zip php-imagick > /dev/null                                ; or die "apt-get install"
+	php-mbstring php-xml php-zip > /dev/null                                            ; or die "apt-get install"
 
 
-# ---- The site's user and group ----------------------------------------------------------------------
+# ---- The site's users and group ---------------------------------------------------------------------
 #
-# PHP runs as the runtime group, and a user of that name: gitofish gives the site's files to the group.
-# nginx joins the group, to read the static files.
+# gitofish gives the site's files to the runtime group. PHP runs as php-<repo>, a user with a group of its
+# own: it is in the runtime group, to read the site and write its uploads, and its own group alone reads
+# the site's secrets. nginx joins the runtime group, to serve the static files, but can't read the
+# secrets.
 #
-if not id -u $group > /dev/null 2>&1
+getent group $group > /dev/null; or groupadd --system $group                        ; or die "groupadd $group"
 
-	set --local new --user-group
-	getent group $group > /dev/null; and set new --gid $group
-
-	useradd --system $new --home-dir /nonexistent --shell /usr/sbin/nologin $group ; or die "useradd $group"
+if not id -u $php_user > /dev/null 2>&1
+	useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin $php_user
+	or die "useradd $php_user"
 end
 
+usermod --append --groups $group $php_user                                          ; or die "usermod $php_user"
 usermod --append --groups $group www-data                                           ; or die "usermod www-data"
 
 
 # ---- The database, and WordPress's secrets ----------------------------------------------------------
 #
-# The database password and WordPress's keys live in /etc/wordpress/<repo>.php, readable by the site's
-# group: the site's wp-config.php includes it (the PHP pool names it), so no secret is in the site's
+# The database password and WordPress's keys live in /etc/wordpress/<repo>.php, readable by PHP's user
+# alone: the site's wp-config.php includes it (the PHP pool names it), so no secret is in the site's
 # repo. The etc repo tracks it: keep its clones private. It also has what differs from one server to the
 # next: the site's address, WP_HOME. Then the same repo runs on a VM of your machine and live.
 #
@@ -95,13 +106,15 @@ if not test -e $secrets
 		set --append lines "define( '$key', '"( random 48 )"' );"
 	end
 
-	install --directory --mode 0750 --owner root --group $group /etc/wordpress     ; or die "mkdir /etc/wordpress"
+	# Traversable, not listable: each site's PHP reads its own file.
+	#
+	install --directory --mode 0751 --owner root --group root /etc/wordpress       ; or die "mkdir /etc/wordpress"
 
 	# Created with its mode: never readable by others, not even for a moment.
 	#
 	umask 0027
 	printf '%s\n' $lines > $secrets                                                 ; or die "writing $secrets"
-	chgrp $group $secrets                                                           ; or die "chgrp $secrets"
+	chgrp $php_user $secrets                                                        ; or die "chgrp $secrets"
 	chmod 0640 $secrets                                                             ; or die "chmod $secrets"
 	umask 0022
 end
@@ -133,6 +146,8 @@ function put --argument-names source target
 	string replace --all '@HOST_NAME@' $host_name < $source \
 		| string replace --all '@SITE@' $site               \
 		| string replace --all '@GROUP@' $group             \
+		| string replace --all '@PHP_USER@' $php_user       \
+		| string replace --all '@PHP_VERSION@' $php_version \
 		| string replace --all '@TREE@' $tree > $target.new
 	test -s $target.new                                                             ; or die "writing $target"
 	chmod 0644 $target.new                                                          ; or die "chmod $target"
@@ -144,6 +159,9 @@ end
 set --local php ( path dirname /etc/php/*/fpm/pool.d )[1]
 
 test -d "$php"; or die "PHP-FPM has no /etc/php/<version>/fpm/pool.d"
+
+set --global php_version ( path basename ( path dirname $php ) )
+set --local  php_fpm     php$php_version-fpm
 
 # Let's Encrypt's challenges: see the nginx site.
 #
@@ -164,6 +182,25 @@ if not test -e /etc/gitofish
 
 	put $files/nginx/sites-available/site $nginx_site
 	put $files/php/fpm/pool.d/site.conf   $php/pool.d/$site.conf
+
+	# PHP's hardening: see the files. Debian's www pool goes: nothing uses it, and it would be another
+	# listener, as www-data. The extensions WordPress doesn't need are off for FPM (phpdismod records it
+	# in /var/lib/php, so that package upgrades leave them off); the command line PHP keeps them.
+	#
+	put $files/php/fpm/conf.d/99-hardening.ini $php/conf.d/99-hardening.ini
+
+	install --directory --mode 0755 /etc/systemd/system/$php_fpm.service.d         ; or die "mkdir $php_fpm.service.d"
+	put $files/systemd/php-fpm.service.d/hardening.conf /etc/systemd/system/$php_fpm.service.d/hardening.conf
+
+	rm -f $php/pool.d/www.conf                                                      ; or die "removing the www pool"
+
+	set --local unused ffi ftp sockets posix shmop sysvmsg sysvsem sysvshm calendar gettext xsl readline \
+		pdo_mysql pdo phar imagick
+
+	for module in $unused
+		test -e $php/../mods-available/$module.ini; or continue
+		phpdismod -v $php_version -s fpm $module                                    ; or die "phpdismod $module"
+	end
 
 	# The site in place of nginx's default one, which would answer any name first.
 	#
@@ -198,6 +235,9 @@ rm -rf $files
 #
 restart_nginx
 
-systemctl reload php( path basename ( path dirname $php ) )-fpm                      ; or die "reloading PHP-FPM"
+# A restart, not a reload: the sandbox applies to new processes only.
+#
+systemctl daemon-reload                                                             ; or die "systemctl daemon-reload"
+systemctl restart $php_fpm                                                          ; or die "restarting PHP-FPM"
 
 echo "provision: done"

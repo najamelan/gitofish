@@ -26,17 +26,32 @@ You need:
 | File | What it does |
 |---|---|
 | `Vagrantfile` | the VM: Debian stable, the web server's ports forwarded to your machine |
-| `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's user `web-blog` and its database, writes the site's nginx and PHP configuration |
-| `etc/` | that configuration, for any site: the nginx site and the PHP pool, named after the repo when they are written |
+| `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's group `web-blog`, PHP's user `php-blog` and the database, writes the site's nginx and PHP configuration, hardens PHP |
+| `etc/` | that configuration, for any site: the nginx site, the PHP pool (named after the repo when they are written) and PHP's hardening |
 | `server.yml` | gitofish's installer configuration: the repo `blog`, the etc module, you as admin |
 | `install.fish` | runs on your machine after the VM is provisioned: builds gitofish and runs its installer |
 | `ssh.fish` | writes the VM's ssh settings, for `install.fish` |
 | `blog/` | the files your blog repo starts with: `wp-config.php`, `.gitignore`, `.gitofish.yml` |
 
-PHP runs as `web-blog`, and gitofish gives the blog's files to that group: no other site on the server
-can read them. The database password and WordPress's keys are in `/etc/wordpress/blog.php`, which only
-that group can read. The blog's `wp-config.php` includes it (the PHP pool gives its path), so there is
-no secret in the blog's repo.
+gitofish gives the blog's files to the group `web-blog`: no other site on the server can read them. PHP
+runs as `php-blog`, a user of its own in that group, which reads the site and writes its uploads; nginx
+is in the group too, to serve the static files. The database password and WordPress's keys are in
+`/etc/wordpress/blog.php`, which only `php-blog` can read, not nginx. The blog's `wp-config.php`
+includes it (the PHP pool gives its path), so there is no secret in the blog's repo.
+
+`provision.fish` also hardens PHP, for every site on the server:
+
+- a systemd sandbox for PHP-FPM: `/usr`, `/boot` and `/etc` read-only, its own `/tmp`, no home
+  folders or devices, no new privileges (`/etc/systemd/system/php*-fpm.service.d/hardening.conf`);
+- only the extensions WordPress uses: the others, `ffi` first, are off for PHP-FPM, with `phpdismod`.
+  The command line PHP keeps them, for WP-CLI;
+- no functions that run programs (`exec`, `proc_open`, …) or show PHP's setup, no files from URLs,
+  strict session cookies (`/etc/php/*/fpm/conf.d/99-hardening.ini`), and each pool's `open_basedir`
+  limited to its site, its secrets and `/tmp`;
+- Debian's unused `www` pool is gone.
+
+Each file says why, with its sources. A plugin that runs programs, or needs another extension, needs a
+change there: in the etc repo, once gitofish is installed (see [step 6](#step-6-nginx-and-php)).
 
 The same file gives the site's address on that server, WordPress's `WP_HOME`: `http://localhost:8080`
 on the VM, `https://blog.example.org` with HTTPS. So the blog's repo is the same on every server. To
@@ -44,8 +59,8 @@ change it, edit the file in the etc repo (see [step 6](#step-6-nginx-and-php)): 
 another port, say.
 
 These names come from `server.yml`: the repo's name (`blog`) names the nginx site, the PHP pool, the
-database and its secrets file; PHP runs as the repo's `runtime_group` (`web-blog`), and a user of that
-name, created if missing. The tutorial uses the example's names: if you change them, change them in the
+database and its secrets file, and PHP's user, `php-blog`; the repo's `runtime_group` (`web-blog`) is
+the site's group, created if missing. The tutorial uses the example's names: if you change them, change them in the
 commands too.
 
 ## Step 1: your name and key

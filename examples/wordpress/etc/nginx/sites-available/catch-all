@@ -1,0 +1,22 @@
+# What answers a request for no site of this server: by its IP address, or a name that isn't one of the
+# sites'. Written by the gitofish WordPress example when it set the server up: from then on, change it
+# in the etc repo.
+#
+# Scanners mostly come by address: they get no answer at all (444 closes the connection), and over HTTPS
+# no certificate, which would name the sites. Let's Encrypt asks for the site's name, so it still gets
+# its answer.
+#
+# See https://nginx.org/en/docs/http/request_processing.html#how_to_prevent_undefined_server_names and
+# https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_reject_handshake
+#
+server {
+    listen      80       default_server;
+    listen      [::]:80  default_server;
+    listen      443 ssl  default_server;
+    listen      [::]:443 ssl default_server;
+    server_name _;
+
+    ssl_reject_handshake on;
+
+    return 444;
+}

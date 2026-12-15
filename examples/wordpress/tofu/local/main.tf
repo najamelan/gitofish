@@ -55,6 +55,10 @@ locals {
   key       = trimspace( file( pathexpand( local.settings.content.admins[0].key ) ) )
   vm_dir    = "${var.data_dir}/${local.name}"
 
+  # The port sshd listens on in the VM; var.ssh_port, on your machine, forwards to it.
+  #
+  sshd_port = try( local.settings.server.sshd_port, 22 )
+
   # The site: the first repo that is deployed. Its name names the nginx site, the PHP pool and the
   # database; PHP runs as its runtime group. provision.fish gets these.
   #
@@ -108,6 +112,9 @@ resource "libvirt_volume" "disk" {
 # admin user with your key and passwordless sudo (the installer needs `sudo -n`), and installs fish, for
 # provision.fish.
 #
+# sshd listens on server.yml's server.sshd_port from the first boot: up.fish's first connection already
+# uses it, and provision.fish writes it in sshd's hardening.
+#
 # sshd's penalties are off: sshd shuts out for a while an address whose connections fail, and through
 # passt, every connection comes from the same address. up.fish's tries while the VM boots would lock
 # everyone out ("Not allowed at this time"). The VM is reached from 127.0.0.1 only.
@@ -121,7 +128,7 @@ resource "libvirt_cloudinit_disk" "seed" {
     packages    = [ "fish" ]
     write_files = [ {
       path    = "/etc/ssh/sshd_config.d/local-vm.conf"
-      content = "PerSourcePenalties no\n"
+      content = "Port ${local.sshd_port}\nPerSourcePenalties no\n"
     } ]
     users = [ {
       name                = "admin"
@@ -179,7 +186,7 @@ resource "libvirt_domain" "vm" {
         source  = { user = {} }
         backend = { type = "passt" }
         port_forward = [
-          { proto = "tcp", address = "127.0.0.1", ranges = [ { start = var.ssh_port  , to = 22  } ] },
+          { proto = "tcp", address = "127.0.0.1", ranges = [ { start = var.ssh_port  , to = local.sshd_port } ] },
           { proto = "tcp", address = "127.0.0.1", ranges = [ { start = var.http_port , to = 80  } ] },
           { proto = "tcp", address = "127.0.0.1", ranges = [ { start = var.https_port, to = 443 } ] },
         ]
@@ -205,5 +212,5 @@ output "url"      { value = "http://localhost:${var.http_port}/" }
 output "files"    { value = local.vm_dir }
 
 output "provision" {
-  value = [ local.host_name, local.site.name, local.site.runtime_group, local.tree ]
+  value = [ "--sshd-port=${local.sshd_port}", local.host_name, local.site.name, local.site.runtime_group, local.tree ]
 }

@@ -6,6 +6,8 @@
 server:
   host:       blog-vm               # the VM's name for ssh: ssh.fish writes it in ~/.config/gitofish/ssh/
   host_name:  blog.example.org      # your site's name: nginx answers it, and HTTPS needs it
+# sshd_port:  2222                  # the port sshd listens on, on the server (22 if not set): OpenTofu
+                                    # sets it up, and the firewall's rule. Your ssh config names it.
 
 binary: build/gitofish              # built by install.fish
 

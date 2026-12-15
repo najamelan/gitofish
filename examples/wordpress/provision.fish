@@ -4,7 +4,7 @@
 # Run by Vagrant (see Vagrantfile) or tofu/local/up.fish, with what server.yml says; on another server,
 # the same as root, with the files of etc/ in /tmp/gitofish-example-etc:
 #
-#   provision.fish <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]
+#   provision.fish [--sshd-port=<port>] <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]
 #
 # The repo's name names the nginx site, the PHP pool, the database and its secrets. PHP runs as
 # php-<repo>, a user of its own in the runtime group, both created if missing. The site's address is how
@@ -15,6 +15,19 @@
 # functions that run programs. See etc/php/fpm/conf.d/99-hardening.ini and
 # etc/systemd/php-fpm.service.d/hardening.conf.
 #
+# The server too, each file of etc/ saying why:
+#
+# - a firewall (nftables): only ssh, HTTP and HTTPS come in;
+# - sshd: keys only, on --sshd-port (22 if not given), and no root login once an admin user with sudo
+#   runs this script. A port that changes takes effect at once: connect on the new one next time;
+# - nginx: a catch-all server for names that aren't the site's, security headers, no
+#   XML-RPC, the login limited to 10 tries a minute, WordPress's readme and the tree's dotfiles denied;
+# - MariaDB: no TCP port, and kept alive when memory runs short (the kernel kills PHP's workers first,
+#   and a failed start is tried again);
+# - a swap file of 1 GiB, if there is no swap: a server short of memory slows down, instead of the kernel
+#   killing what it can;
+# - Debian's security updates, installed every day (unattended-upgrades).
+#
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
 # machine.
@@ -22,6 +35,11 @@
 # Safe to run again: what exists is left alone. Once gitofish is installed, the etc repo manages the
 # configuration it writes, so it never writes it again.
 #
+argparse 'sshd-port=' -- $argv; or exit 2
+
+set --global sshd_port 22
+set -q _flag_sshd_port; and set sshd_port $_flag_sshd_port
+
 set --global host_name $argv[1]
 set --global site      $argv[2]
 set --global group     $argv[3]
@@ -31,9 +49,24 @@ set --local  email     $argv[6]
 set --local  files     /tmp/gitofish-example-etc
 
 if test -z "$host_name" -o -z "$site" -o -z "$group" -o -z "$tree" -o -z "$url"
-	echo "usage: provision.fish <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]" >&2
+	echo "usage: provision.fish [--sshd-port=<port>] <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]" >&2
 	exit 2
 end
+
+string match --quiet --regex '^[0-9]+$' -- $sshd_port; and test $sshd_port -ge 1 -a $sshd_port -le 65535
+or begin; echo "provision: --sshd-port: not a port: $sshd_port" >&2; exit 2; end
+
+# The names nginx answers: the host name, and the site address's when it differs (localhost, for a VM
+# of your machine).
+#
+set --global server_names $host_name ( string replace --regex '^[a-z]+://([^/:]+).*$' '$1' -- $url )
+set server_names ( string join ' ' -- ( printf '%s\n' $server_names | awk '!seen[$0]++' ) )
+
+# root's ssh login: none, once an admin user with sudo runs this (sudo names it). Run as root itself,
+# root keeps its key: it may be the only way in.
+#
+set --global permit_root_login prohibit-password
+set -q SUDO_USER; and test -n "$SUDO_USER" -a "$SUDO_USER" != root; and set permit_root_login no
 
 # The database's name and user: MariaDB's identifiers, without the dots and dashes a repo name may have.
 #
@@ -53,7 +86,7 @@ set --export DEBIAN_FRONTEND noninteractive
 apt-get -q update > /dev/null                                                       ; or die "apt-get update"
 
 apt-get -q -y install nginx mariadb-server certbot php-fpm php-mysql php-curl php-gd php-intl \
-	php-mbstring php-xml php-zip > /dev/null                                            ; or die "apt-get install"
+	php-mbstring php-xml php-zip nftables unattended-upgrades > /dev/null               ; or die "apt-get install"
 
 
 # ---- The site's users and group ---------------------------------------------------------------------
@@ -143,12 +176,15 @@ function put --argument-names source target
 	#
 	# (`string replace` fails when there is nothing to replace: check what it wrote instead.)
 	#
-	string replace --all '@HOST_NAME@' $host_name < $source \
-		| string replace --all '@SITE@' $site               \
-		| string replace --all '@GROUP@' $group             \
-		| string replace --all '@PHP_USER@' $php_user       \
-		| string replace --all '@PHP_VERSION@' $php_version \
-		| string replace --all '@TREE@' $tree > $target.new
+	string replace --all '@HOST_NAME@' $host_name < $source                \
+		| string replace --all '@SERVER_NAMES@'      $server_names      \
+		| string replace --all '@SSHD_PORT@'         $sshd_port         \
+		| string replace --all '@PERMIT_ROOT_LOGIN@' $permit_root_login \
+		| string replace --all '@SITE@'              $site              \
+		| string replace --all '@GROUP@'             $group             \
+		| string replace --all '@PHP_USER@'          $php_user          \
+		| string replace --all '@PHP_VERSION@'       $php_version       \
+		| string replace --all '@TREE@'              $tree > $target.new
 	test -s $target.new                                                             ; or die "writing $target"
 	chmod 0644 $target.new                                                          ; or die "chmod $target"
 	mv $target.new $target                                                          ; or die "writing $target"
@@ -202,9 +238,16 @@ if not test -e /etc/gitofish
 		phpdismod -v $php_version -s fpm $module                                    ; or die "phpdismod $module"
 	end
 
-	# The site in place of nginx's default one, which would answer any name first.
+	# nginx's hardening, for every site: see the files.
 	#
-	ln -sf ../sites-available/$site /etc/nginx/sites-enabled/$site                 ; or die "enabling the site"
+	put $files/nginx/conf.d/hardening.conf          /etc/nginx/conf.d/hardening.conf
+	put $files/nginx/snippets/security-headers.conf /etc/nginx/snippets/security-headers.conf
+	put $files/nginx/sites-available/catch-all      /etc/nginx/sites-available/catch-all
+
+	# The site, and the catch-all server in place of nginx's default one, which would answer any name.
+	#
+	ln -sf ../sites-available/$site     /etc/nginx/sites-enabled/$site             ; or die "enabling the site"
+	ln -sf ../sites-available/catch-all /etc/nginx/sites-enabled/catch-all         ; or die "enabling catch-all"
 	rm -f /etc/nginx/sites-enabled/default
 
 	restart_nginx
@@ -228,7 +271,68 @@ if not test -e /etc/gitofish
 end
 
 
+
+
+# ---- The server: ssh, the firewall, MariaDB ---------------------------------------------------------
+#
+# Like the site's configuration: this script's until gitofish is installed, the etc repo's from then on.
+#
+if not test -e /etc/gitofish
+
+	# MariaDB: no TCP port, and kept alive. Restarted, for both.
+	#
+	put $files/mysql/mariadb.conf.d/99-hardening.cnf /etc/mysql/mariadb.conf.d/99-hardening.cnf
+
+	install --directory --mode 0755 /etc/systemd/system/mariadb.service.d          ; or die "mkdir mariadb.service.d"
+	put $files/systemd/mariadb.service.d/resilience.conf /etc/systemd/system/mariadb.service.d/resilience.conf
+
+	systemctl daemon-reload                                                         ; or die "systemctl daemon-reload"
+	systemctl restart mariadb                                                       ; or die "restarting MariaDB"
+
+
+	# sshd: checked before the reload, which keeps the connections it has, this one too. On another port,
+	# it then listens on that one only.
+	#
+	put $files/ssh/sshd_config.d/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
+
+	sshd -t                                                                         ; or die "sshd -t"
+	systemctl reload ssh                                                            ; or die "reloading sshd"
+
+
+	# The firewall, after sshd: its port is open by then. The connections it has stay up (established).
+	#
+	put $files/nftables.conf /etc/nftables.conf
+
+	nft --check --file /etc/nftables.conf                                           ; or die "nft --check"
+	systemctl enable --quiet nftables                                               ; or die "enabling nftables"
+	systemctl restart nftables                                                      ; or die "loading the firewall"
+end
+
+
 rm -rf $files
+
+
+# A swap file, if there is no swap. Not in the etc repo: it only gains a line in /etc/fstab.
+#
+if test -z "$( swapon --noheadings --show )" -a ! -e /swapfile
+
+	fallocate --length 1GiB /swapfile                                               ; or die "fallocate /swapfile"
+	chmod 0600 /swapfile                                                            ; or die "chmod /swapfile"
+	mkswap /swapfile > /dev/null                                                    ; or die "mkswap /swapfile"
+	swapon /swapfile                                                                ; or die "swapon /swapfile"
+
+	echo '/swapfile none swap sw 0 0' >> /etc/fstab                                 ; or die "adding /swapfile to /etc/fstab"
+	echo "provision: 1 GiB of swap in /swapfile"
+end
+
+
+# Debian's security updates, every day: Debian's own settings, which its cloud images have already.
+#
+if not test -e /etc/apt/apt.conf.d/20auto-upgrades
+
+	printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
+		> /etc/apt/apt.conf.d/20auto-upgrades                                       ; or die "writing 20auto-upgrades"
+end
 
 
 # ---- Reload -----------------------------------------------------------------------------------------

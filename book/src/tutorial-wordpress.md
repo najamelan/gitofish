@@ -26,8 +26,8 @@ You need:
 | File | What it does |
 |---|---|
 | `Vagrantfile` | the VM: Debian stable, the web server's ports forwarded to your machine |
-| `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's group `web-blog`, PHP's user `php-blog` and the database, writes the site's nginx and PHP configuration, hardens PHP |
-| `etc/` | that configuration, for any site: the nginx site, the PHP pool (named after the repo when they are written) and PHP's hardening |
+| `provision.fish` | runs on the VM, as root: installs nginx, PHP-FPM, MariaDB and certbot, creates the site's group `web-blog`, PHP's user `php-blog` and the database, writes the site's nginx and PHP configuration, hardens PHP and the server |
+| `etc/` | that configuration, for any site: the nginx site, the PHP pool (named after the repo when they are written), and the hardening of PHP, nginx, sshd, MariaDB and the firewall |
 | `server.yml` | gitofish's installer configuration: the repo `blog`, the etc module, you as admin |
 | `install.fish` | runs on your machine after the VM is provisioned: builds gitofish and runs its installer |
 | `ssh.fish` | writes the VM's ssh settings, for `install.fish` |
@@ -50,8 +50,24 @@ includes it (the PHP pool gives its path), so there is no secret in the blog's r
   limited to its site, its secrets and `/tmp`;
 - Debian's unused `www` pool is gone.
 
+And the server:
+
+- a firewall (`/etc/nftables.conf`): only ssh, HTTP and HTTPS come in;
+- sshd: keys only, and no root login (the VM's admin user has sudo). Its port is `server.sshd_port` in
+  `server.yml`, 22 if not set: OpenTofu sets the VM up with it, and the firewall opens it;
+- nginx: nothing for requests by IP address or another name (a catch-all
+  server), security headers, `xmlrpc.php` refused, WordPress's login limited to 10 tries a minute from
+  one address, and its `readme.html`, `license.txt`, dotfiles and stray backups or dumps refused;
+- MariaDB: no TCP port, only its socket. And it stays up when memory runs short: the kernel kills PHP's
+  workers before it, and systemd tries a failed start again. On a small server, a burst of requests can
+  fill the memory with PHP workers; the database is then what dies, and the site shows "Error
+  establishing a database connection" until someone restarts it;
+- a swap file of 1 GiB, if there is no swap;
+- Debian's security updates, every day (`unattended-upgrades`).
+
 Each file says why, with its sources. A plugin that runs programs, or needs another extension, needs a
-change there: in the etc repo, once gitofish is installed (see [step 6](#step-6-nginx-and-php)).
+change there: in the etc repo, once gitofish is installed (see [step 6](#step-6-nginx-and-php)). So
+does a site that needs XML-RPC (the mobile apps, Jetpack).
 
 The same file gives the site's address on that server, WordPress's `WP_HOME`: `http://localhost:8080`
 on the VM, `https://blog.example.org` with HTTPS. So the blog's repo is the same on every server. To
@@ -196,6 +212,11 @@ new release's number in place of `7.3`, three times.
 
 Your own files don't conflict with WordPress's: WordPress ships `wp-config-sample.php`, never
 `wp-config.php`.
+
+WordPress can't update itself here: PHP can't write its files, only the uploads. That keeps an attacker
+who gets PHP to run code from changing the site, but its updates are yours: watch for releases (the
+dashboard says when one is out, and so does [WordPress's news](https://wordpress.org/news/)), and update
+the plugins and the theme the same way, through their repos.
 
 ## Step 5: a theme and plugins
 

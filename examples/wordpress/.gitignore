@@ -2,3 +2,7 @@
 /build/
 # Vagrant state of the VM.
 /.vagrant/
+# OpenTofu: the providers, the state of the VM, and this machine's paths (written by up.fish).
+/tofu/*/.terraform/
+/tofu/*/terraform.tfstate*
+/tofu/*/local.auto.tfvars

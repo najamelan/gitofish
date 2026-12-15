@@ -106,6 +106,7 @@ tofu -chdir=$here apply $argv                                                ; o
 set --local host      ( tofu -chdir=$here output -raw host     )
 set --local port      ( tofu -chdir=$here output -raw ssh_port )
 set --local user      ( tofu -chdir=$here output -raw ssh_user )
+set --local url       ( tofu -chdir=$here output -raw url      )
 set --local provision ( tofu -chdir=$here output -json provision | python3 -I -c 'import json, sys; print( *json.load( sys.stdin ), sep="\n" )' )
 
 
@@ -144,7 +145,7 @@ ssh $host 'rm -rf /tmp/gitofish-example-etc && mkdir /tmp/gitofish-example-etc' 
 tar --create --directory=$example/etc . | ssh $host tar --extract --directory=/tmp/gitofish-example-etc
 or die "uploading etc/"
 
-ssh $host sudo fish /dev/stdin ( string escape --style=script -- $provision ) < $example/provision.fish
+ssh $host sudo fish /dev/stdin ( string escape --style=script -- $provision $url ) < $example/provision.fish
 or die "provision.fish failed"
 
 
@@ -155,4 +156,4 @@ echo "up.fish: installing gitofish (building it takes a few minutes the first ti
 fish $example/install.fish; or exit 1
 
 echo
-echo "The site: "( tofu -chdir=$here output -raw url )
+echo "The site: $url"

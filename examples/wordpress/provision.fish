@@ -1,13 +1,14 @@
 #!/usr/bin/fish
 #
 # Sets a Debian server up for the blog, as root: what gitofish needs to exist before it is installed.
-# Run by Vagrant (see Vagrantfile), with what server.yml says; on another server, the same as root, with
-# the files of etc/ in /tmp/gitofish-example-etc:
+# Run by Vagrant (see Vagrantfile) or tofu/local/up.fish, with what server.yml says; on another server,
+# the same as root, with the files of etc/ in /tmp/gitofish-example-etc:
 #
-#   provision.fish <host name> <repo> <runtime group> <tree> [<email for Let's Encrypt>]
+#   provision.fish <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]
 #
 # The repo's name names the nginx site, the PHP pool, the database and its secrets. PHP runs as the
-# runtime group, and a user of that name, created if missing.
+# runtime group, and a user of that name, created if missing. The site's address is how browsers reach
+# it, http://localhost:8080 on a VM of your machine: WordPress's WP_HOME, in the secrets file.
 #
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
@@ -20,11 +21,12 @@ set --global host_name $argv[1]
 set --global site      $argv[2]
 set --global group     $argv[3]
 set --global tree      $argv[4]
-set --local  email     $argv[5]
+set --local  url       ( string trim --right --chars / -- $argv[5] )
+set --local  email     $argv[6]
 set --local  files     /tmp/gitofish-example-etc
 
-if test -z "$host_name" -o -z "$site" -o -z "$group" -o -z "$tree"
-	echo "usage: provision.fish <host name> <repo> <runtime group> <tree> [<email for Let's Encrypt>]" >&2
+if test -z "$host_name" -o -z "$site" -o -z "$group" -o -z "$tree" -o -z "$url"
+	echo "usage: provision.fish <host name> <repo> <runtime group> <tree> <site address> [<email for Let's Encrypt>]" >&2
 	exit 2
 end
 
@@ -65,7 +67,8 @@ usermod --append --groups $group www-data                                       
 #
 # The database password and WordPress's keys live in /etc/wordpress/<repo>.php, readable by the site's
 # group: the site's wp-config.php includes it (the PHP pool names it), so no secret is in the site's
-# repo. The etc repo tracks it: keep its clones private.
+# repo. The etc repo tracks it: keep its clones private. It also has what differs from one server to the
+# next: the site's address, WP_HOME. Then the same repo runs on a VM of your machine and live.
 #
 set --local secrets /etc/wordpress/$site.php
 
@@ -83,6 +86,9 @@ if not test -e $secrets
 		"define( 'DB_USER'    , '$db' );" \
 		"define( 'DB_PASSWORD', '"( random 24 )"' );" \
 		"define( 'DB_HOST'    , 'localhost' );" \
+		"" \
+		"// The site's address on this server, without a / at the end." \
+		"define( 'WP_HOME', '$url' );" \
 		""
 
 	for key in AUTH_KEY SECURE_AUTH_KEY LOGGED_IN_KEY NONCE_KEY AUTH_SALT SECURE_AUTH_SALT LOGGED_IN_SALT NONCE_SALT

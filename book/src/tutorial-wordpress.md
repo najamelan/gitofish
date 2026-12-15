@@ -38,6 +38,11 @@ can read them. The database password and WordPress's keys are in `/etc/wordpress
 that group can read. The blog's `wp-config.php` includes it (the PHP pool gives its path), so there is
 no secret in the blog's repo.
 
+The same file gives the site's address on that server, WordPress's `WP_HOME`: `http://localhost:8080`
+on the VM, `https://blog.example.org` with HTTPS. So the blog's repo is the same on every server. To
+change it, edit the file in the etc repo (see [step 6](#step-6-nginx-and-php)): if Vagrant forwarded
+another port, say.
+
 These names come from `server.yml`: the repo's name (`blog`) names the nginx site, the PHP pool, the
 database and its secrets file; PHP runs as the repo's `runtime_group` (`web-blog`), and a user of that
 name, created if missing. The tutorial uses the example's names: if you change them, change them in the
@@ -152,8 +157,8 @@ git push origin deploy
 - **`.gitignore`** keeps uploads out of git: they are the site's data, written on the server.
 - **`.gitofish.yml`** lets PHP write to `wp-content/uploads` (`2770`), and keeps gitofish quiet about
   new uploads.
-- **`wp-config.php`** reads the secrets on the server, and sets `DISALLOW_FILE_MODS`: WordPress doesn't
-  install or update anything on the server. You do that in git.
+- **`wp-config.php`** reads the secrets and the address on the server, and sets `DISALLOW_FILE_MODS`:
+  WordPress doesn't install or update anything on the server. You do that in git.
 
 Open `http://localhost:8080/`: WordPress asks for the site's name and its first user. The database is
 already set up.

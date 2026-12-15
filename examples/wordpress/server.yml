@@ -1,9 +1,10 @@
 # The example's gitofish installer configuration: the full list of settings is in installer/example.yml.
 #
-# Set your host name and your ssh key, below. Everything else is set up by `vagrant up`.
+# Set your host name and your ssh key, below. Everything else is set up by `vagrant up`, or by
+# tofu/local/up.fish with OpenTofu.
 #
 server:
-  host:       blog-vm               # the VM's name for ssh: install.fish writes it in ~/.config/gitofish/ssh/
+  host:       blog-vm               # the VM's name for ssh: ssh.fish writes it in ~/.config/gitofish/ssh/
   host_name:  blog.example.org      # your site's name: nginx answers it, and HTTPS needs it
 
 binary: build/gitofish              # built by install.fish

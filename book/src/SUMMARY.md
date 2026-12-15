@@ -4,6 +4,7 @@
 [How gitofish works](how-it-works.md)
 [Tutorial: a basic site from scratch](tutorial.md)
 [Tutorial: a WordPress blog with Vagrant](tutorial-wordpress.md)
+[Tutorial: a WordPress blog with OpenTofu](tutorial-wordpress-tofu.md)
 
 # For developers
 

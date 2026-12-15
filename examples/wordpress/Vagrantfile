@@ -59,14 +59,18 @@ Vagrant.configure( '2' ) do |config|
 	config.vm.provision 'clean', type: 'shell', inline: 'rm -rf /tmp/gitofish-example-etc'
 	config.vm.provision 'files', type: 'file' , source: 'etc', destination: '/tmp/gitofish-example-etc'
 
-	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name, name, group, tree, LETSENCRYPT_EMAIL.to_s ]
+	# The site's address: WordPress's WP_HOME. Over HTTPS, its public name; otherwise the forwarded port.
+	#
+	url = LETSENCRYPT_EMAIL ? "https://#{host_name}" : 'http://localhost:8080'
+
+	config.vm.provision 'server', type: 'shell', path: 'provision.fish', args: [ host_name, name, group, tree, url, LETSENCRYPT_EMAIL.to_s ]
 
 
 	# gitofish's installer runs on your machine, after the VM is provisioned.
 	#
 	config.trigger.after [ :up, :provision ] do |t|
 		t.name = 'gitofish'
-		t.run  = { inline: "fish #{File.join( __dir__, 'install.fish' )}" }
+		t.run  = { inline: "fish #{File.join( __dir__, 'install.fish' )} --vagrant" }
 	end
 
 end

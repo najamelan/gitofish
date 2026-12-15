@@ -2,7 +2,8 @@
 
 This chapter sets up a complete WordPress server on a virtual machine: nginx, PHP-FPM, MariaDB and
 gitofish, with one command. Then you clone the blog's repo, add WordPress, your theme and your plugins,
-and push.
+and push. To make the VM with OpenTofu and libvirt in place of Vagrant and VirtualBox, see [the OpenTofu
+tutorial](tutorial-wordpress-tofu.md).
 
 Nothing is configured by hand on the server. `vagrant up` runs the scripts in
 [`examples/wordpress/`](https://github.com/najamelan/gitofish/tree/dev/examples/wordpress), and you can
@@ -29,6 +30,7 @@ You need:
 | `etc/` | that configuration, for any site: the nginx site and the PHP pool, named after the repo when they are written |
 | `server.yml` | gitofish's installer configuration: the repo `blog`, the etc module, you as admin |
 | `install.fish` | runs on your machine after the VM is provisioned: builds gitofish and runs its installer |
+| `ssh.fish` | writes the VM's ssh settings, for `install.fish` |
 | `blog/` | the files your blog repo starts with: `wp-config.php`, `.gitignore`, `.gitofish.yml` |
 
 PHP runs as `web-blog`, and gitofish gives the blog's files to that group: no other site on the server

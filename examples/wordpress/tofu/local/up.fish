@@ -138,6 +138,8 @@ ssh $host cloud-init status --wait > /dev/null; or die "cloud-init failed on $ho
 
 # 5. Provisioning: the files of etc/, then provision.fish, as root.
 #
+echo "up.fish: provisioning $host: nginx, PHP-FPM, MariaDB (the packages take a few minutes)"
+
 ssh $host 'rm -rf /tmp/gitofish-example-etc && mkdir /tmp/gitofish-example-etc'  ; or die "uploading etc/"
 tar --create --directory=$example/etc . | ssh $host tar --extract --directory=/tmp/gitofish-example-etc
 or die "uploading etc/"
@@ -148,6 +150,8 @@ or die "provision.fish failed"
 
 # 6. gitofish.
 #
+echo "up.fish: installing gitofish (building it takes a few minutes the first time)"
+
 fish $example/install.fish; or exit 1
 
 echo

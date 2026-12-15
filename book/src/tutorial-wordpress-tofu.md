@@ -105,6 +105,11 @@ The site is at `http://localhost:8080/`. The ports are on `127.0.0.1`: ssh on 22
 HTTPS on 8443. If one is taken on your machine, `tofu apply` fails: choose others in
 `local.auto.tfvars`, for example `ssh_port = 2223`, and run `./up.fish` again.
 
+If `up.fish` stops because libvirt's daemon "can't make core files": the shell it was started from
+limits core files (under `sudo`, for example), and libvirt can't then raise QEMU's limit to unlimited,
+its default. `up.fish` shows the line that tells libvirt to make none, `max_core = 0` in
+`~/.config/libvirt/qemu.conf`, and the daemon to stop, so that it reads it.
+
 `up.fish` is safe to run again. tofu compares `main.tf` with its state and changes nothing if they
 agree, and `provision.fish` and the installer leave alone what is set up.
 

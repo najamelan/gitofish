@@ -56,6 +56,36 @@ end
 #
 virsh --connect qemu:///session version > /dev/null                          ; or die "libvirt's session daemon doesn't start"
 
+# libvirt sets QEMU's core file size limit to "unlimited", unless its qemu.conf says otherwise (max_core).
+# A daemon started from a shell whose hard limit is lower, as under sudo, can't: the VM doesn't start
+# ("cannot limit core file size"). The daemon has the limits of the shell it was first started from.
+#
+set --local libvirt_conf $XDG_CONFIG_HOME
+test -n "$libvirt_conf"; or set libvirt_conf $HOME/.config
+set libvirt_conf $libvirt_conf/libvirt/qemu.conf
+
+set --local daemon   ( cat $XDG_RUNTIME_DIR/libvirt/virtqemud.pid 2> /dev/null )
+set --local core     unlimited
+set --local max_core
+
+test -n "$daemon" -a -r /proc/$daemon/limits
+and set core ( string match --regex --groups-only '^Max core file size\s+\S+\s+(\S+)' < /proc/$daemon/limits )
+
+test -f $libvirt_conf
+and set max_core ( string match --regex '^\s*max_core\s*=.*' < $libvirt_conf )
+
+if test "$core" != unlimited -a -z "$max_core"
+
+	echo "up.fish: libvirt's daemon can't make core files (its hard limit is $core), and then QEMU doesn't start." >&2
+	echo "Either tell libvirt to make none, for your user's VMs:" >&2
+	echo >&2
+	echo "  mkdir -p "( path dirname $libvirt_conf )"; echo 'max_core = 0' >> $libvirt_conf" >&2
+	echo >&2
+	echo "or run up.fish from a shell without that limit: `ulimit -Hc` says unlimited there. Either way, stop" >&2
+	echo "the daemon first, so that it starts again with the change: kill $daemon" >&2
+	exit 1
+end
+
 
 # 3. The VM. tofu shows what it will change and asks first (unless -auto-approve).
 #

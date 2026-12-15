@@ -147,14 +147,16 @@ pub const BUILT_IN: &[BuiltIn] =
 	},
 
 	// The check tests each PHP-FPM version installed, with its own configuration: the pattern doesn't say
-	// which one changed, and the program has the version in its name.
+	// which one changed, and the program has the version in its name. The unit is a glob for the same
+	// reason, with its suffix: systemctl adds `.service` to a name, not to a glob, and a glob that
+	// matches nothing succeeds.
 	//
 	BuiltIn
 	{
 		name : "php-fpm",
 		when : &["php/*/fpm/**"],
-		check: Some( &[ "sh"       , "-c"                   , PHP_FPM_TEST ] ) ,
-		run  : Some( &[ "systemctl", "try-reload-or-restart", "php*-fpm"   ] ) ,
+		check: Some( &[ "sh"       , "-c"                   , PHP_FPM_TEST       ] ) ,
+		run  : Some( &[ "systemctl", "try-reload-or-restart", "php*-fpm.service" ] ) ,
 		unit : None,
 	},
 

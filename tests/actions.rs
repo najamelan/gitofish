@@ -317,3 +317,31 @@ fn actions_that_never_ran_reported()
 
 	assert!( text.contains("its actions never ran: reload"), "{text}" );
 }
+
+
+
+/// A unit that a built-in entry gives systemctl as a glob has its suffix: systemctl adds `.service` to a
+/// name, not to a glob, and a glob that matches nothing succeeds. `php*-fpm` reloaded no PHP-FPM, without
+/// an error (found in the VM). Reads the table only: runs nothing.
+//
+#[ test ]
+//
+fn built_in_glob_units_have_a_suffix()
+{
+	let globs: Vec<&str> = actions::BUILT_IN
+
+		.iter()
+		.filter_map( |b| b.run )
+		.filter( |r| r.first() == Some( &"systemctl" ) )
+		.flat_map( |r| r[1..].iter().copied() )
+		.filter( |a| a.contains( ['*', '?', '['] ) )
+		.collect();
+
+
+	assert!( !globs.is_empty(), "php-fpm's unit is a glob" );
+
+	for g in globs
+	{
+		assert!( g.ends_with(".service"), "{g}: a glob without its suffix matches nothing" );
+	}
+}

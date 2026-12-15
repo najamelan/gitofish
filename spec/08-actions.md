@@ -115,7 +115,7 @@ until one file owner per site (Q74 (c)) makes it safe.
 What a Debian server needs after the usual changes to `/etc`, so that nobody has to write it. A
 built-in entry is **skipped when what it needs isn't installed**: its programs (on the fixed `PATH`),
 and for a service, its unit (known to systemd: `systemctl try-reload-or-restart` fails with
-status 5 for an unknown unit, found in the VM). A glob unit (`php*-fpm`) matching nothing is fine. An entry of the file is never skipped: a missing
+status 5 for an unknown unit, found in the VM). A glob unit (`php*-fpm.service`) matching nothing is fine; it needs its suffix: systemctl adds `.service` to a name, not to a glob, so `php*-fpm` matched nothing, with status 0 (found in the VM: the entry reloaded no PHP-FPM). An entry of the file is never skipped: a missing
 program fails it, since that is a typo.
 
 | Name | When | Check | Run |
@@ -126,7 +126,7 @@ program fails it, since that is a typo.
 | `sshd` | `ssh/sshd_config`, `ssh/sshd_config.d/**` | (the validator, §7.7) | `systemctl try-reload-or-restart ssh` |
 | `nginx` | `nginx/**` | `nginx -t` | `systemctl try-reload-or-restart nginx` |
 | `apache2` | `apache2/**` | `apache2ctl configtest` | `systemctl try-reload-or-restart apache2` |
-| `php-fpm` | `php/*/fpm/**` | `php-fpm<version> --test`, for each version installed | `systemctl try-reload-or-restart php*-fpm` |
+| `php-fpm` | `php/*/fpm/**` | `php-fpm<version> --test`, for each version installed | `systemctl try-reload-or-restart php*-fpm.service` |
 | `postfix` | `postfix/**` | `postfix check` | `systemctl try-reload-or-restart postfix` |
 | `aliases` | `aliases` | | `newaliases` |
 

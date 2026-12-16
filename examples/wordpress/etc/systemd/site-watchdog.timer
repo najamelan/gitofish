@@ -1,0 +1,13 @@
+# The site's watchdog, every 5 minutes: see site-watchdog.service. Written by the gitofish WordPress
+# example when it set the server up: from then on, change it in the etc repo.
+#
+[Unit]
+Description=Check the site every 5 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

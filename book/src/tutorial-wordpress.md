@@ -67,6 +67,25 @@ And the server:
 - log rotation (`logrotate`): nginx's and PHP-FPM's logs are files, which Debian's cloud images
   don't rotate on their own. The rest goes to the journal, which keeps itself to 10% of the disk.
 
+It is sized for a small server, 512 MB of memory, where a blog runs at some 150 MB:
+
+- nginx's page cache (`/etc/nginx/conf.d/cache.conf`): a visitor who isn't logged in gets a page PHP
+  made at most 10 minutes ago, without PHP or the database. Logged in, and for the admin, the login
+  and the REST API, PHP answers every time. When the database is down, visitors still get the pages
+  as they were. A post you change shows to visitors within 10 minutes (the file says how to empty
+  the cache). The `X-Cache` header says what it did: `HIT`, `MISS`, `BYPASS`;
+- at most 4 PHP workers: more requests wait their turn, instead of filling the memory;
+- MariaDB's caches sized for a blog's few MB (`/etc/mysql/mariadb.conf.d/99-memory.cnf`): raise them
+  for a large database;
+- a watchdog (`site-watchdog.timer`): every 5 minutes it asks for the home page through PHP and the
+  database. After 3 failures in a row it restarts MariaDB, PHP-FPM and nginx; after 6 it reboots the
+  server, but not in the 30 minutes after a boot, and at most once a day. `journalctl -u
+  site-watchdog` says what it did. It doesn't tell you: a check from outside does that (your
+  provider's uptime checks, say).
+
+On a VM of 512 MB, 500 requests for pages that weren't cached, 50 at a time, all came back, in 2
+seconds each: memory stayed under 190 MB. From the cache, it answered 9000 requests a second.
+
 Each file says why, with its sources. A plugin that runs programs, or needs another extension, needs a
 change there: in the etc repo, once gitofish is installed (see [step 6](#step-6-nginx-and-php)). So
 does a site that needs XML-RPC (the mobile apps, Jetpack).

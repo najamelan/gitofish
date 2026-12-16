@@ -1,0 +1,20 @@
+# The site's watchdog: see /usr/local/sbin/site-watchdog. Run by site-watchdog.timer. Written by the
+# gitofish WordPress example when it set the server up: from then on, change it in the etc repo.
+#
+[Unit]
+Description=Check that the site answers; restart its services, or reboot, when it doesn't
+After=network-online.target nginx.service php@PHP_VERSION@-fpm.service mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/site-watchdog
+
+# The home page, with ?site-watchdog: nginx's page cache always passes it to PHP.
+Environment=SITE_WATCHDOG_URL=@WATCHDOG_URL@
+
+# Failed checks before a restart of the services, and before a reboot; the time after a boot during
+# which it doesn't reboot, and the time between two reboots, in seconds.
+Environment=SITE_WATCHDOG_RESTART_AFTER=3
+Environment=SITE_WATCHDOG_REBOOT_AFTER=6
+Environment=SITE_WATCHDOG_MIN_UPTIME=1800
+Environment=SITE_WATCHDOG_REBOOT_EVERY=86400

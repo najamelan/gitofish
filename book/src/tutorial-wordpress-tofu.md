@@ -105,6 +105,9 @@ The site is at `http://localhost:8080/`. The ports are on `127.0.0.1`: ssh on 22
 HTTPS on 8443. If one is taken on your machine, `tofu apply` fails: choose others in
 `local.auto.tfvars`, for example `ssh_port = 2223`, and run `./up.fish` again.
 
+The VM has 2 GiB of memory and 2 CPUs. To try a small server, the size of DigitalOcean's smallest
+droplet: `./up.fish -var memory=512 -var cpus=1`.
+
 Port 2222 forwards to the VM's sshd, on 22, or on `server.sshd_port` if `server.yml` sets one. That
 setting is the server's port, not your machine's: cloud-init sets it at the first boot, before `up.fish`
 connects, and `provision.fish` opens it in the firewall. Changing it later means a new VM, or the etc

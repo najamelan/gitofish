@@ -43,6 +43,12 @@ variable "ssh_port"   { default = 2222 }
 variable "http_port"  { default = 8080 }
 variable "https_port" { default = 8443 }
 
+# The VM's size: 2 GiB and 2 CPUs by default. `-var memory=512 -var cpus=1` makes it the size of
+# DigitalOcean's smallest droplet, to try a small server.
+#
+variable "memory" { default = 2048 }   # MiB
+variable "cpus"   { default = 2    }
+
 
 # What server.yml says, the same file the installer reads: the VM's name is server.host, and its admin
 # user gets your key, the first content admin's.
@@ -152,9 +158,9 @@ resource "libvirt_volume" "seed" {
 resource "libvirt_domain" "vm" {
   name        = local.name
   type        = "kvm"
-  memory      = 2
-  memory_unit = "GiB"
-  vcpu        = 2
+  memory      = var.memory
+  memory_unit = "MiB"
+  vcpu        = var.cpus
   running     = true
 
   # The host's CPU, not libvirt's default (qemu64). ACPI, so that the VM shuts down when asked.

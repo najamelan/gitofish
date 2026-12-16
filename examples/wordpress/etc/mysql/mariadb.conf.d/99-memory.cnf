@@ -1,0 +1,24 @@
+# MariaDB's memory, for a small server: a blog's database is a few MB, and Debian's defaults reserve
+# some 300 MB for much larger ones. Written by the gitofish WordPress example when it set the server up:
+# from then on, change it in the etc repo. A change needs `systemctl restart mariadb`.
+#
+# For a larger database, raise innodb_buffer_pool_size first: it should hold the data that is read
+# often (SELECT SUM(data_length + index_length) FROM information_schema.tables gives the size).
+#
+# See https://mariadb.com/kb/en/mariadb-memory-allocation/ and
+# https://mariadb.com/kb/en/server-system-variables/
+
+[mysqld]
+# InnoDB's cache of tables and indexes: WordPress's tables. Debian's default is 128M.
+innodb_buffer_pool_size = 32M
+
+# Aria's and MyISAM's caches: MariaDB's own temporary tables use Aria. 128M each by default.
+aria_pagecache_buffer_size = 8M
+key_buffer_size            = 8M
+
+# Connections: one per PHP worker at a time, a few for the admin. Each one has buffers of its own.
+max_connections   = 30
+thread_cache_size = 8
+
+# Tables kept open: WordPress has a dozen or so, with a plugin's few. 2000 by default.
+table_open_cache = 200

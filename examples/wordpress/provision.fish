@@ -27,7 +27,11 @@
 # - a swap file of 1 GiB, if there is no swap: a server short of memory slows down, instead of the kernel
 #   killing what it can;
 # - Debian's security updates, installed every day (unattended-upgrades).
-# - log rotation (logrotate), for nginx's and PHP-FPM's log files.
+# - log rotation (logrotate), for nginx's and PHP-FPM's log files;
+# - for a small server (512 MB): MariaDB's caches sized for a blog, at most 4 PHP workers, and nginx's
+#   page cache, which answers visitors who aren't logged in without PHP;
+# - a watchdog (site-watchdog.timer): every 5 minutes it asks for the home page through PHP and the
+#   database. It restarts the services after 3 failures in a row, and reboots after 6, at most once a day.
 #
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
@@ -69,6 +73,12 @@ set server_names ( string join ' ' -- ( printf '%s\n' $server_names | awk '!seen
 set --global permit_root_login prohibit-password
 set -q SUDO_USER; and test -n "$SUDO_USER" -a "$SUDO_USER" != root; and set permit_root_login no
 
+# What the watchdog asks for: the home page, past nginx's page cache. Over HTTPS once the site has a
+# certificate (with an email address for Let's Encrypt).
+#
+set --global watchdog_url http://$host_name/?site-watchdog
+test -n "$email"; and set watchdog_url https://$host_name/?site-watchdog
+
 # The database's name and user: MariaDB's identifiers, without the dots and dashes a repo name may have.
 #
 set --local db ( string replace --all --regex '[^A-Za-z0-9_]' '_' -- $site )
@@ -91,7 +101,7 @@ apt-get -q update > /dev/null                                                   
 # for as long as the server runs. The rest logs to the journal, which keeps itself to 10% of the disk.
 #
 apt-get -q -y install nginx mariadb-server certbot php-fpm php-mysql php-curl php-gd php-intl \
-	php-mbstring php-xml php-zip nftables unattended-upgrades logrotate > /dev/null     ; or die "apt-get install"
+	php-mbstring php-xml php-zip nftables unattended-upgrades logrotate curl > /dev/null ; or die "apt-get install"
 
 
 # ---- The site's users and group ---------------------------------------------------------------------
@@ -189,6 +199,7 @@ function put --argument-names source target
 		| string replace --all '@GROUP@'             $group             \
 		| string replace --all '@PHP_USER@'          $php_user          \
 		| string replace --all '@PHP_VERSION@'       $php_version       \
+		| string replace --all '@WATCHDOG_URL@'      $watchdog_url      \
 		| string replace --all '@TREE@'              $tree > $target.new
 	test -s $target.new                                                             ; or die "writing $target"
 	chmod 0644 $target.new                                                          ; or die "chmod $target"
@@ -207,6 +218,10 @@ set --local  php_fpm     php$php_version-fpm
 # Let's Encrypt's challenges: see the nginx site.
 #
 install --directory --mode 0755 /var/www/letsencrypt                               ; or die "mkdir /var/www/letsencrypt"
+
+# nginx's page cache (conf.d/cache.conf): nginx makes the last folder, not those above it.
+#
+install --directory --mode 0755 /var/cache/nginx                                   ; or die "mkdir /var/cache/nginx"
 
 function restart_nginx
 	nginx -t 2> /dev/null; or begin; nginx -t; die "nginx -t"; end
@@ -246,6 +261,7 @@ if not test -e /etc/gitofish
 	# nginx's hardening, for every site: see the files.
 	#
 	put $files/nginx/conf.d/hardening.conf          /etc/nginx/conf.d/hardening.conf
+	put $files/nginx/conf.d/cache.conf              /etc/nginx/conf.d/cache.conf
 	put $files/nginx/snippets/security-headers.conf /etc/nginx/snippets/security-headers.conf
 	put $files/nginx/sites-available/catch-all      /etc/nginx/sites-available/catch-all
 
@@ -287,6 +303,7 @@ if not test -e /etc/gitofish
 	# MariaDB: no TCP port, and kept alive. Restarted, for both.
 	#
 	put $files/mysql/mariadb.conf.d/99-hardening.cnf /etc/mysql/mariadb.conf.d/99-hardening.cnf
+	put $files/mysql/mariadb.conf.d/99-memory.cnf    /etc/mysql/mariadb.conf.d/99-memory.cnf
 
 	install --directory --mode 0755 /etc/systemd/system/mariadb.service.d          ; or die "mkdir mariadb.service.d"
 	put $files/systemd/mariadb.service.d/resilience.conf /etc/systemd/system/mariadb.service.d/resilience.conf
@@ -311,7 +328,21 @@ if not test -e /etc/gitofish
 	nft --check --file /etc/nftables.conf                                           ; or die "nft --check"
 	systemctl enable --quiet nftables                                               ; or die "enabling nftables"
 	systemctl restart nftables                                                      ; or die "loading the firewall"
+
+
+	# The watchdog's timer: see /usr/local/sbin/site-watchdog.
+	#
+	put $files/systemd/site-watchdog.service /etc/systemd/system/site-watchdog.service
+	put $files/systemd/site-watchdog.timer   /etc/systemd/system/site-watchdog.timer
+
+	systemctl daemon-reload                                                         ; or die "systemctl daemon-reload"
+	systemctl enable --quiet --now site-watchdog.timer                              ; or die "enabling the watchdog"
 end
+
+
+# The watchdog itself: a program, not configuration, so not in the etc repo. Written at every run.
+#
+install --mode 0755 $files/site-watchdog.fish /usr/local/sbin/site-watchdog        ; or die "installing the watchdog"
 
 
 rm -rf $files

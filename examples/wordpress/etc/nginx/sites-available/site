@@ -16,33 +16,50 @@ server {
 
     include snippets/security-headers.conf;
 
+    # HIT, MISS, BYPASS…: what the page cache did, for PHP's pages.
+    add_header X-Cache $upstream_cache_status always;
+
     # Let's Encrypt's challenges (certbot certonly --webroot), also once the site is on HTTPS.
     location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+
+    # WordPress's files are matched in any folder: a site may keep WordPress in one of its own (core/,
+    # say), and its content elsewhere than wp-content/.
 
     # Files nobody needs to fetch: dotfiles (the tree's .git file, a .htaccess) but Let's Encrypt's,
     # WordPress's readme and license (they give its version away), its configuration, and backups, dumps
     # and logs that end up in the tree.
-    location ~ /\.(?!well-known/)                                        { deny all; }
-    location ~* ^/(readme\.html|license\.txt|wp-config(-sample)?\.php)$ { deny all; }
-    location ~* \.(sql|log|bak|old|orig|swp)$                            { deny all; }
+    location ~ /\.(?!well-known/)                                          { deny all; }
+    location ~* (^|/)(readme\.html|license\.txt|wp-config(-sample)?\.php)$ { deny all; }
+    location ~* \.(sql|log|bak|old|orig|swp)$                              { deny all; }
 
     # Uploads are data, never code.
-    location ~* ^/wp-content/uploads/.*\.php$ { deny all; }
+    location ~* /uploads/.*\.php$ { deny all; }
 
     # XML-RPC: for the mobile apps, pingbacks and Jetpack. Without them, it only serves password guessing
     # (hundreds of tries in one request) and pingback spam. A site that needs it removes this line.
-    location = /xmlrpc.php { deny all; }
+    location ~ (^|/)xmlrpc\.php$ { deny all; }
 
     # The login: 10 tries a minute from one address (the zone is in conf.d/hardening.conf).
-    location = /wp-login.php {
+    location ~ (^|/)wp-login\.php$ {
         limit_req    zone=wp_login burst=5 nodelay;
         include      snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/@SITE@.sock;
     }
 
+    # PHP, through nginx's page cache (conf.d/cache.conf). With a burst of requests for a page that
+    # isn't cached, one goes to PHP and the others wait for it (lock). When PHP fails, or the database
+    # does, visitors get the page as it was (use_stale): the site stays readable.
     location ~ \.php$ {
         include      snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/@SITE@.sock;
+
+        fastcgi_cache                  wordpress;
+        fastcgi_cache_valid            200 301 302 10m;
+        fastcgi_cache_bypass           $wp_cache_skip_method $wp_cache_skip_cookie $wp_cache_skip_uri;
+        fastcgi_no_cache               $wp_cache_skip_method $wp_cache_skip_cookie $wp_cache_skip_uri;
+        fastcgi_cache_lock             on;
+        fastcgi_cache_use_stale        error timeout updating http_500 http_503;
+        fastcgi_cache_background_update on;
     }
 
     location / { try_files $uri $uri/ /index.php?$args; }

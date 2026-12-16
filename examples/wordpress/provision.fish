@@ -27,6 +27,7 @@
 # - a swap file of 1 GiB, if there is no swap: a server short of memory slows down, instead of the kernel
 #   killing what it can;
 # - Debian's security updates, installed every day (unattended-upgrades).
+# - log rotation (logrotate), for nginx's and PHP-FPM's log files.
 #
 # With an email address, the site gets a certificate from Let's Encrypt and is served over HTTPS. That
 # needs <host name> to point at this server, reachable from the internet on port 80: not a VM on your
@@ -85,8 +86,12 @@ set --export DEBIAN_FRONTEND noninteractive
 
 apt-get -q update > /dev/null                                                       ; or die "apt-get update"
 
+# logrotate: nginx's and PHP-FPM's logs are files, with rules in /etc/logrotate.d/, but Debian's cloud
+# images don't have the program, and no package here pulls it in. Without it, nginx's access log grows
+# for as long as the server runs. The rest logs to the journal, which keeps itself to 10% of the disk.
+#
 apt-get -q -y install nginx mariadb-server certbot php-fpm php-mysql php-curl php-gd php-intl \
-	php-mbstring php-xml php-zip nftables unattended-upgrades > /dev/null               ; or die "apt-get install"
+	php-mbstring php-xml php-zip nftables unattended-upgrades logrotate > /dev/null     ; or die "apt-get install"
 
 
 # ---- The site's users and group ---------------------------------------------------------------------

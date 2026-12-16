@@ -64,6 +64,8 @@ And the server:
   establishing a database connection" until someone restarts it;
 - a swap file of 1 GiB, if there is no swap;
 - Debian's security updates, every day (`unattended-upgrades`).
+- log rotation (`logrotate`): nginx's and PHP-FPM's logs are files, which Debian's cloud images
+  don't rotate on their own. The rest goes to the journal, which keeps itself to 10% of the disk.
 
 Each file says why, with its sources. A plugin that runs programs, or needs another extension, needs a
 change there: in the etc repo, once gitofish is installed (see [step 6](#step-6-nginx-and-php)). So
